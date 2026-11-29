@@ -56,12 +56,14 @@ test('keeps console tabs and public-to-console navigation horizontally aligned',
     await consoleNav.getByRole('link', { name: 'Administrators', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Administrators', exact: true })).toBeVisible()
     const accounts = await position(page)
-    const footer = page.locator('.admin-shell .brand-footer')
-    await expect(footer).toHaveText('CPA Usage Ranking')
+    const footer = page.locator('.admin-shell .site-footer')
+    await expect(footer.locator('.footer-brand')).toHaveText('© 2026 CPA Usage Ranking')
     await expect(footer.locator('img')).toHaveAttribute('src', '/assets/brand/logo.svg')
+    await expect(footer.getByRole('link', { name: 'License' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking/blob/main/LICENSE')
+    await expect(footer.getByRole('link', { name: 'GitHub repository' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
     const footerBox = (await footer.boundingBox())!
-    const footerBrand = (await footer.locator('span').boundingBox())!
-    expect(Math.abs(footerBrand.x + footerBrand.width / 2 - footerBox.x - footerBox.width / 2)).toBeLessThan(1)
+    const footerLine = (await footer.locator('.footer-line').boundingBox())!
+    expect(Math.abs(footerLine.x + footerLine.width / 2 - footerBox.x - footerBox.width / 2)).toBeLessThan(1)
     sameHorizontal(longMain, users); sameHorizontal(users, accounts)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     expect(longSub.scroll).toBe(true)

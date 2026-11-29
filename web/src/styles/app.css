@@ -124,12 +124,13 @@
 .primary-link:hover { background: #e9e9ed; }
 .empty-caption { font-size: 12px; color: var(--subtle); margin-top: 14px; }
 .ranking-bottom { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; padding: 16px 4px 0; border-top: 1px solid #f0f0f2; font-size: 12px; color: var(--subtle); font-variant-numeric: tabular-nums; }
-.site-footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 0; border-top: 1px solid var(--line); font-size: 13px; }
-.site-footer > span { font-weight: 600; }
-.site-footer p { color: var(--subtle); font-size: 12px; }
-.brand-footer { justify-content: center; }
-.brand-footer > span { display: inline-flex; align-items: center; gap: 8px; }
-.brand-footer .project-icon { width: 22px; height: 22px; }
+.site-footer { display: flex; align-items: center; justify-content: center; padding: 16px 0 18px; border-top: 1px solid var(--line); color: var(--subtle); font-size: 12px; line-height: 1.5; text-align: center; }
+.footer-line { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 7px; }
+.footer-brand { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.site-footer .project-icon { width: 16px; height: 16px; flex-shrink: 0; }
+.footer-line a { display: inline-flex; align-items: center; border-radius: 4px; color: inherit; text-decoration: none; transition: color 140ms ease; }
+.footer-line a:hover { color: var(--accent); }
+.footer-github svg { display: block; width: 15px; height: 15px; }
 @media (min-width: 1800px) { .ranking-empty { min-height: 520px; } .overview { padding-top: 56px; padding-bottom: 40px; } }
 @media (max-width: 1100px) {
   .site-header { gap: 20px; }
@@ -162,7 +163,7 @@
   .primary-link { gap: 14px; min-height: 38px; margin-top: 19px; padding: 8px 16px; font-size: 12px; }
   .empty-caption { font-size: 11px; margin-top: 11px; }
   .ranking-bottom { padding-block: 14px; font-size: 12px; }
-  .site-footer { padding-block: 19px; font-size: 12px; }
+  .site-footer { padding-block: 15px 17px; }
 }
 @media (max-width: 760px) {
   .page-width { width: calc(100% - 40px); }
@@ -184,7 +185,6 @@
   .ranking-empty p { font-size: 13px; }
   .empty-caption { font-size: 11px; }
   .ranking-bottom { padding: 14px 16px; font-size: 12px; }
-  .site-footer { flex-wrap: wrap; gap: 10px; padding: 22px 0; }
 }
 @media (max-width: 374px) {
   .header-actions { gap: 6px; }
