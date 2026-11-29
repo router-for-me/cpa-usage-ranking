@@ -15,6 +15,7 @@ import (
 
 	"cpa-usage-ranking/internal/auth"
 	"cpa-usage-ranking/internal/clients"
+	"cpa-usage-ranking/internal/profiles"
 	"cpa-usage-ranking/internal/registration"
 	"github.com/gin-gonic/gin"
 )
@@ -123,7 +124,12 @@ func MountRegistration(router *gin.Engine, service *registration.Service, github
 			if result.Created {
 				status = http.StatusCreated
 			}
-			c.JSON(status, gin.H{"client_id": strconv.FormatInt(result.Client.ID, 10), "display_name": result.Client.DisplayName, "avatar_id": strconv.FormatInt(result.Client.AvatarID, 10)})
+			c.JSON(status, gin.H{
+				"client_id":    strconv.FormatInt(result.Client.ID, 10),
+				"display_name": result.Client.DisplayName,
+				"avatar_id":    strconv.FormatInt(result.Client.AvatarID, 10),
+				"avatar_url":   profiles.OptionalGitHubAvatarURL(result.Client.AvatarURL),
+			})
 		}
 	})
 	mountGitHubBrowser(router, service, github)

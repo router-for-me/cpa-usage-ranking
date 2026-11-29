@@ -67,9 +67,12 @@ def require_current_schema(db):
                 "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts"}
     require(expected <= tables and "schema_migrations" not in tables, f"unexpected database schema: {tables}")
     columns = {row[1] for row in db.execute("PRAGMA table_info(clients)")}
-    require({"github_id", "server_id", "withdrawn", "ranking_hidden"} <= columns
+    require({"github_id", "server_id", "avatar_id", "avatar_url", "withdrawn", "ranking_hidden"} <= columns
             and "token_hash" not in columns and "cpa_uuid" not in columns,
             "unexpected seat columns")
+    reg_columns = {row[1] for row in db.execute("PRAGMA table_info(registration_requests)")}
+    require({"id", "server_id", "avatar_id", "avatar_url"} <= reg_columns,
+            "unexpected registration_requests columns")
 
 
 def request(base, path, method="GET", body=None, secret=None):
@@ -185,7 +188,9 @@ class Smoke:
         path = self.database_copy(stopped, self.workdir / "before-complete")
         with closing(sqlite3.connect(path)) as db:
             changed = db.execute("UPDATE registration_requests SET stage='approved',github_id=42,"
-                                 "display_name='Docker Smoke',state=NULL,browser_hash=NULL,verifier=NULL "
+                                 "display_name='Docker Smoke',"
+                                 "avatar_url='https://avatars.githubusercontent.com/u/42?v=4',"
+                                 "state=NULL,browser_hash=NULL,verifier=NULL "
                                  "WHERE id=? AND stage='authorizing'", (request_id,)).rowcount
             require(changed == 1, "failed to approve test transaction")
             db.commit()
@@ -304,7 +309,9 @@ class Smoke:
         base = self.ready(first)
         registered = expect_json(base, complete, 201, "POST", completion, secret)
         client_id = registered["client_id"]
-        require(client_id.isdecimal() and int(client_id) > 0 and registered["display_name"] == "Docker Smoke",
+        expected_avatar_url = "https://avatars.githubusercontent.com/u/42?v=4"
+        require(client_id.isdecimal() and int(client_id) > 0 and registered["display_name"] == "Docker Smoke"
+                and registered["avatar_url"] == expected_avatar_url,
                 "registration completion")
         require(request(base, "/v1/clients/register", "POST", {}, secret)[0] == 404, "old registration route")
         day = dt.datetime.now(dt.timezone.utc).date().isoformat()
@@ -346,6 +353,7 @@ class Smoke:
         require(conflict.get("revision") == "7", "revision conflict after restart")
         board = expect_json(base, "/v1/leaderboards/usage/all", 200)
         require(any(row["client_id"] == str(client_id) and row["metric"] == "120"
+                    and row["avatar_url"] == expected_avatar_url
                     for row in board["entries"]), "recreated container lost usage metrics")
         for _ in range(2):
             require(request(base, "/v1/clients/withdraw", "POST", secret=secret)[0] == 204, "idempotent withdrawal")

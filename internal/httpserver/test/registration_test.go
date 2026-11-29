@@ -313,9 +313,18 @@ func (f *registrationFixture) open(t *testing.T, id string) browserGrant {
 
 func (f *registrationFixture) approve(t *testing.T, id string, githubID int64, name, login, dest string) {
 	t.Helper()
+	f.approveWithAvatar(t, id, githubID, name, login, fmt.Sprintf("https://avatars.githubusercontent.com/u/%d?v=4", githubID), dest)
+}
+
+func (f *registrationFixture) approveWithAvatar(t *testing.T, id string, githubID int64, name, login, avatarURL, dest string) {
+	t.Helper()
 	browser := f.open(t, id)
 	code := "test-" + id
-	user, err := json.Marshal(map[string]any{"id": githubID, "name": name, "login": login})
+	payload := map[string]any{"id": githubID, "name": name, "login": login}
+	if avatarURL != "" {
+		payload["avatar_url"] = avatarURL
+	}
+	user, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,9 +341,11 @@ func (f *registrationFixture) callback(t *testing.T, state, cookie, result strin
 }
 
 type publicIdentity struct {
-	ID       int64  `json:"client_id,string"`
-	Name     string `json:"display_name"`
-	AvatarID int64  `json:"avatar_id,string"`
+	ID           int64
+	Name         string
+	AvatarID     int64
+	AvatarURL    string
+	HasAvatarURL bool
 }
 
 func identity(t *testing.T, r registrationResponse) publicIdentity {
@@ -342,10 +353,23 @@ func identity(t *testing.T, r registrationResponse) publicIdentity {
 	if r.status != 200 && r.status != 201 {
 		t.Fatalf("not a success: %d %s", r.status, r.body)
 	}
-	var result publicIdentity
+	var raw struct {
+		ID        int64   `json:"client_id,string"`
+		Name      string  `json:"display_name"`
+		AvatarID  int64   `json:"avatar_id,string"`
+		AvatarURL *string `json:"avatar_url"`
+	}
 	var fields map[string]any
-	if json.Unmarshal(r.body, &result) != nil || json.Unmarshal(r.body, &fields) != nil || len(fields) != 3 || result.ID <= 0 || result.AvatarID <= 0 {
+	if json.Unmarshal(r.body, &raw) != nil || json.Unmarshal(r.body, &fields) != nil || len(fields) != 4 || raw.ID <= 0 || raw.AvatarID <= 0 {
 		t.Fatalf("unsafe public identity response: %s", r.body)
+	}
+	if _, ok := fields["avatar_url"]; !ok {
+		t.Fatalf("missing avatar_url field: %s", r.body)
+	}
+	result := publicIdentity{ID: raw.ID, Name: raw.Name, AvatarID: raw.AvatarID}
+	if raw.AvatarURL != nil {
+		result.HasAvatarURL = true
+		result.AvatarURL = *raw.AvatarURL
 	}
 	return result
 }

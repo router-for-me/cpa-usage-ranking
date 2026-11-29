@@ -23,9 +23,9 @@ class SmokeSafetyTests(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.executescript("""
-            CREATE TABLE clients(id INTEGER PRIMARY KEY, github_id INTEGER, server_id TEXT, withdrawn INTEGER, ranking_hidden INTEGER);
+            CREATE TABLE clients(id INTEGER PRIMARY KEY, github_id INTEGER, server_id TEXT, avatar_id INTEGER, avatar_url TEXT, withdrawn INTEGER, ranking_hidden INTEGER);
             CREATE TABLE client_writers(id INTEGER);
-            CREATE TABLE registration_requests(id TEXT);
+            CREATE TABLE registration_requests(id TEXT, server_id TEXT, avatar_id INTEGER, avatar_url TEXT);
             CREATE TABLE models(id INTEGER);
             CREATE TABLE report_window(id INTEGER);
             CREATE TABLE daily_reports(day TEXT);
@@ -55,6 +55,13 @@ class SmokeSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "unexpected seat columns"):
             docker_smoke.require_current_schema(db)
         db.execute("ALTER TABLE clients ADD COLUMN server_id TEXT")
+        with self.assertRaisesRegex(AssertionError, "unexpected seat columns"):
+            docker_smoke.require_current_schema(db)
+
+    def test_current_schema_rejects_missing_avatar_url_column(self):
+        db = self.schema_fixture()
+        db.execute("DROP TABLE clients")
+        db.execute("CREATE TABLE clients(id INTEGER PRIMARY KEY, github_id INTEGER, server_id TEXT, avatar_id INTEGER, withdrawn INTEGER, ranking_hidden INTEGER)")
         with self.assertRaisesRegex(AssertionError, "unexpected seat columns"):
             docker_smoke.require_current_schema(db)
 

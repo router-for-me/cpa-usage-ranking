@@ -314,3 +314,44 @@ func TestGitHubAuthorizeReopenRateLimitedPerRequestID(t *testing.T) {
 		t.Fatalf("callback after rate-limited reopen: %d %s", cb.status, cb.body)
 	}
 }
+
+func TestGitHubAvatarURLSyncAndFallbackDegradation(t *testing.T) {
+	var refreshes atomic.Int32
+	settings := defaultRegistrationSettings()
+	settings.service.RequestRefresh = func() { refreshes.Add(1) }
+	f := newRegistrationFixture(t, settings)
+
+	// 1. Valid GitHub avatar_url is normalized (scheme/host lowercased) and persisted alongside fallback avatar_id.
+	secret := testSecret(1)
+	id1 := f.startWithBody(t, secret, startBodyWithAvatar(serverID, returnURL, "12"))
+	f.approveWithAvatar(t, id1, 777, "Octo", "octo", "  HTTPS://Avatars.GitHubUserContent.com/u/777?v=4  ", returnURL)
+	seat := identity(t, f.complete(t, secret, id1))
+	if seat.AvatarID != 12 || !seat.HasAvatarURL || seat.AvatarURL != "https://avatars.githubusercontent.com/u/777?v=4" {
+		t.Fatalf("normalized GitHub avatar not synced: %+v", seat)
+	}
+
+	// 2. Re-authorizing with an updated GitHub avatar_url updates clients.avatar_url and triggers refresh, preserving fallback avatar_id.
+	id2 := f.start(t, secret, serverID, returnURL)
+	f.approveWithAvatar(t, id2, 777, "Octo", "octo", "https://avatars.githubusercontent.com/u/777?v=5", returnURL)
+	updated := identity(t, f.complete(t, secret, id2))
+	if updated.ID != seat.ID || updated.AvatarID != 12 || !updated.HasAvatarURL || updated.AvatarURL != "https://avatars.githubusercontent.com/u/777?v=5" || refreshes.Load() != 1 {
+		t.Fatalf("updated GitHub avatar sync: %+v refreshes=%d", updated, refreshes.Load())
+	}
+
+	// 3. Untrusted or non-HTTPS avatar_url from GitHub degrades safely to null without failing OAuth.
+	for i, badURL := range []string{
+		"https://evil.example/avatar.png",
+		"http://avatars.githubusercontent.com/u/777?v=4",
+		"https://avatars.githubusercontent.com.evil.example/u/777?v=4",
+		"",
+	} {
+		otherServer := "550e8400-e29b-41d4-a716-44665544001" + string(rune('0'+i))
+		s := testSecret(byte(20 + i))
+		reqID := f.startWithBody(t, s, startBodyWithAvatar(otherServer, returnURL, "9"))
+		f.approveWithAvatar(t, reqID, int64(800+i), "User", "user", badURL, returnURL)
+		got := identity(t, f.complete(t, s, reqID))
+		if got.AvatarID != 9 || got.HasAvatarURL || got.AvatarURL != "" {
+			t.Fatalf("untrusted/empty avatar_url %q did not degrade to null: %+v", badURL, got)
+		}
+	}
+}

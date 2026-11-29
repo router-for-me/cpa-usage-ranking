@@ -100,6 +100,31 @@ func TestFormerClientSchemaIsNotMigratedOrBackfilled(t *testing.T) {
 			t.Fatal("failed initialization touched the legacy cpa_uuid schema or data")
 		}
 	})
+
+	// 缺少 avatar_url 列的旧版 clients 表必须被拒绝并完整回滚。
+	t.Run("legacy pre-avatar-url clients table", func(t *testing.T) {
+		db := openDatabase(t, filepath.Join(t.TempDir(), "legacy-pre-avatar-url.db"))
+		execSQL(t, db.Writer, `CREATE TABLE clients(
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			github_id INTEGER NOT NULL,
+			server_id TEXT NOT NULL,
+			display_name TEXT NOT NULL,
+			avatar_id INTEGER NOT NULL,
+			disabled INTEGER NOT NULL DEFAULT 0,
+			created_at_ms INTEGER NOT NULL,
+			ranking_hidden INTEGER NOT NULL DEFAULT 0,
+			withdrawn INTEGER NOT NULL DEFAULT 0
+		);
+		INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms)
+			VALUES(7,100,'550e8400-e29b-41d4-a716-446655440000','legacy',1,456)`)
+		if err := storage.InitSchema(context.Background(), db.Writer); err == nil {
+			t.Fatal("legacy pre-avatar-url clients table was accepted")
+		}
+		if queryInt(t, db.Reader, "SELECT count(*) FROM clients WHERE id=7 AND github_id=100 AND server_id='550e8400-e29b-41d4-a716-446655440000' AND display_name='legacy' AND created_at_ms=456") != 1 ||
+			queryInt(t, db.Reader, "SELECT count(*) FROM sqlite_schema WHERE name IN ('client_writers','registration_requests','clients_github_server_id')") != 0 {
+			t.Fatal("failed initialization touched the legacy pre-avatar-url schema or data")
+		}
+	})
 }
 
 func TestClientSchemaEnforcesCredentialAndStateShape(t *testing.T) {
@@ -107,14 +132,26 @@ func TestClientSchemaEnforcesCredentialAndStateShape(t *testing.T) {
 	if err := storage.InitSchema(context.Background(), db.Writer); err != nil {
 		t.Fatal(err)
 	}
-	const insert = `INSERT INTO clients(github_id,server_id,display_name,avatar_id,disabled,withdrawn,created_at_ms) VALUES(?,?,'test',1,?,?,0)`
+	const insert = `INSERT INTO clients(github_id,server_id,display_name,avatar_id,avatar_url,disabled,withdrawn,created_at_ms) VALUES(?,?,'test',1,?,?,?,0)`
 	const serverID = "550e8400-e29b-41d4-a716-446655440000"
-	if _, err := db.Writer.Exec(insert, 42, serverID, 0, 0); err != nil {
+	const validAvatarURL = "https://avatars.githubusercontent.com/u/42?v=4"
+	if _, err := db.Writer.Exec(insert, 42, serverID, validAvatarURL, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]any{{42, serverID, 0, 0}, {0, serverID, 0, 0}, {"nonnumeric", serverID, 0, 0}, {43, "bad", 0, 0}, {43, serverID, 2, 0}, {43, serverID, 0, 2}} {
+	for _, args := range [][]any{
+		{42, serverID, "", 0, 0},
+		{0, serverID, "", 0, 0},
+		{"nonnumeric", serverID, "", 0, 0},
+		{43, "bad", "", 0, 0},
+		{43, serverID, "", 2, 0},
+		{43, serverID, "", 0, 2},
+		{43, serverID, "http://avatars.githubusercontent.com/u/43?v=4", 0, 0},
+		{43, serverID, "https://evil.example/u/43.png", 0, 0},
+		{43, serverID, "https://avatars.githubusercontent.com/", 0, 0},
+		{43, serverID, 123, 0, 0},
+	} {
 		if _, err := db.Writer.Exec(insert, args...); err == nil {
-			t.Fatal("invalid or duplicate seat persisted")
+			t.Fatalf("invalid or duplicate seat persisted: %#v", args)
 		}
 	}
 	for _, hash := range []any{nil, []byte{1}, "01234567890123456789012345678901"} {
@@ -125,17 +162,22 @@ func TestClientSchemaEnforcesCredentialAndStateShape(t *testing.T) {
 	if queryInt(t, db.Reader, "SELECT COUNT(*) FROM clients") != 1 || queryInt(t, db.Reader, "SELECT COUNT(*) FROM client_writers") != 0 {
 		t.Fatal("failed inserts left rows")
 	}
-	const insertReq = `INSERT INTO registration_requests(id,token_hash,server_id,return_to,avatar_id,expires_at_ms,stage) VALUES(?,?,?,?,?,1,'pending')`
+	const insertReq = `INSERT INTO registration_requests(id,token_hash,server_id,return_to,avatar_id,avatar_url,expires_at_ms,stage) VALUES(?,?,?,?,?,?,1,'pending')`
 	hash := make([]byte, 32)
-	if _, err := db.Writer.Exec(insertReq, "valid-req", hash, serverID, "https://app.example/cb", 42); err != nil {
+	if _, err := db.Writer.Exec(insertReq, "valid-req", hash, serverID, "https://app.example/cb", 42, validAvatarURL); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Writer.Exec(insertReq, "null-avatar-req", hash, serverID, "", nil); err != nil {
+	if _, err := db.Writer.Exec(insertReq, "null-avatar-req", hash, serverID, "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, avatar := range []any{0, -1, "nonnumeric", 1.5} {
-		if _, err := db.Writer.Exec(insertReq, "bad-req", hash, serverID, "https://app.example/cb", avatar); err == nil {
+		if _, err := db.Writer.Exec(insertReq, "bad-req", hash, serverID, "https://app.example/cb", avatar, nil); err == nil {
 			t.Fatalf("invalid registration_requests.avatar_id %#v persisted", avatar)
+		}
+	}
+	for _, avatarURL := range []any{"http://avatars.githubusercontent.com/u/1", "https://evil.example/a.png", "https://avatars.githubusercontent.com/", 123} {
+		if _, err := db.Writer.Exec(insertReq, "bad-url-req", hash, serverID, "https://app.example/cb", 1, avatarURL); err == nil {
+			t.Fatalf("invalid registration_requests.avatar_url %#v persisted", avatarURL)
 		}
 	}
 	if queryInt(t, db.Reader, "SELECT COUNT(*) FROM registration_requests") != 2 {

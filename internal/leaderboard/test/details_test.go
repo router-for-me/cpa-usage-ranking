@@ -13,6 +13,9 @@ import (
 func TestOverallDetailsSameAggregateAndWhitelist(t *testing.T) {
 	s := snapshot()
 	add(&s, 1, reports.Metrics{TotalTokens: 9007199254740993, RequestCount: 800, SuccessCount: 201, InputTokens: 800, CacheReadTokens: 201, TTFTSamples: 3, TTFTSumMS: 31, LatencySamples: 2, LatencySumMS: 401})
+	p := s.Profiles[1]
+	p.AvatarURL = "https://avatars.githubusercontent.com/u/1?v=4"
+	s.Profiles[1] = p
 	boards := build(t, s)
 	d := boards[leaderboard.Overall][0].Details
 	if d == nil || d.TotalTokens != "9007199254740993" || d.RequestCount != "800" || d.SuccessRate != "25.13" || d.CacheReadRate == nil || *d.CacheReadRate != "25.13" || d.TTFTMeanMS == nil || *d.TTFTMeanMS != "10.33" || d.LatencyMeanMS == nil || *d.LatencyMeanMS != "200.50" {
@@ -31,13 +34,16 @@ func TestOverallDetailsSameAggregateAndWhitelist(t *testing.T) {
 			if err := json.Unmarshal(encoded, &public); err != nil {
 				t.Fatal(err)
 			}
+			if string(public["avatar_url"]) != `"https://avatars.githubusercontent.com/u/1?v=4"` {
+				t.Fatalf("unexpected avatar_url in %s: %s", board, encoded)
+			}
 			if board != leaderboard.Overall {
-				if entry.Details != nil || len(public) != 5 {
+				if entry.Details != nil || len(public) != 6 {
 					t.Fatalf("details leaked to %s: %s", board, encoded)
 				}
 				continue
 			}
-			if len(public) != 6 {
+			if len(public) != 7 {
 				t.Fatal(string(encoded))
 			}
 			var details map[string]json.RawMessage

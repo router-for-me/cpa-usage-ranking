@@ -19,6 +19,7 @@
       "client_id": "42",
       "display_name": "Example",
       "avatar_id": "1",
+      "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4",
       "metric": "9007199254740993"
     }
   ]
@@ -27,9 +28,9 @@
 
 - `start` is inclusive and `end` is exclusive in UTC dates (`all` uses `start: "0001-01-01"` and `end: null`).
 - `generated_at` is the UTC start time of the published cache build round, not a client's last report time.
-- `client_id`, `avatar_id`, and `metric` are decimal strings to preserve exact precision. Except for integer `usage` tokens, metrics have two decimal places. `rank` is a JSON integer. Display names are plain text; avatar IDs reference the [avatar catalog](catalogs.md#avatar-catalog).
+- `client_id`, `avatar_id`, and `metric` are decimal strings to preserve exact precision. Except for integer `usage` tokens, metrics have two decimal places. `rank` is a JSON integer. Display names are plain text. `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` when synced via GitHub OAuth, or `null` when unavailable); clients render `avatar_url` by default and fall back to `avatar_id` in the built-in [avatar catalog](catalogs.md#avatar-catalog) when `avatar_url` is `null` or fails to load.
 - Empty views return `200` with `entries: []`. Before the first complete cache round finishes, the endpoint returns `503` (`leaderboard_unavailable`). Invalid board or period returns `400` (`invalid_parameter`); extra query parameters are ignored. Subsequent failed cache refreshes retain the previous complete snapshot along with its original period bounds and `generated_at`.
-- Responses never expose credentials, digests, GitHub IDs, CPA server IDs, IP addresses, or score breakdowns.
+- Responses never expose credentials, digests, dedicated `github_id` fields, CPA `server_id`s, IP addresses, or score breakdowns (note that standard GitHub `avatar_url` paths on `avatars.githubusercontent.com` may embed the user's public GitHub numeric ID).
 
 ### Overall Detail Values
 
@@ -102,6 +103,7 @@ Each weighted component is rounded **half-up to `0.01` points** before summation
 ## Web UI Presentation
 
 - The web dashboard exposes all five boards across `today`, `yesterday`, `week`, and `month` (defaulting to `overall/today`), with distinct loading, empty, and error states. While a reload is pending or failing, any retained table keeps its own board, period, and `generated_at` label.
+- Participant avatars default to the seat's allowlisted GitHub `avatar_url` (loaded with `referrerpolicy="no-referrer"`), falling back cleanly through the seat's built-in catalog `avatar_id`, the catalog default avatar, and the neutral brand mark if GitHub's avatar is absent or fails to load.
 - Numeric columns use aligned tabular figures. Token and request counts use compact `K` (`1,000`), `M` (`1,000,000`), and `B` (`1,000,000,000`) units computed with exact `BigInt` integer arithmetic before rounding to two decimals—never converting int64 counters through JavaScript `Number`.
 - Durations adapt across `ms`, `s`, `m`, `h`, and `d`; positive sub-millisecond values show `<1 ms`, measured zero shows `0 ms`, and missing values show `—`. Numbers and units are separated by a space (`1.20 B`, `99.00 %`, `1.75 s`).
 - Compact formatting is display-only and does not affect API precision, scoring, or tie-breaking.

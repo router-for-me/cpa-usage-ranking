@@ -29,7 +29,7 @@ func TestLeaderboardAPICacheOnlyAndPublicWhitelist(t *testing.T) {
 	if err := storage.InitSchema(ctx, db.Writer); err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Writer.Exec(`INSERT INTO clients(github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(1,'550e8400-e29b-41d4-a716-446655440000','<script>plain</script>',1,0);
+	_, err = db.Writer.Exec(`INSERT INTO clients(github_id,server_id,display_name,avatar_id,avatar_url,created_at_ms) VALUES(1,'550e8400-e29b-41d4-a716-446655440000','<script>plain</script>',1,'https://avatars.githubusercontent.com/u/1?v=4',0);
 INSERT INTO daily_reports(day,client_id,received_at_ms) VALUES('2026-12-31',1,0);
 INSERT INTO daily_stats VALUES('2026-12-31',1,0,9007199254740993,10,0,0,0,0,1,1,0,0,0,0)`)
 	if err != nil {
@@ -131,15 +131,15 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,9007199254740993,10,0,0,0,0,1,1,
 				t.Fatal(err, string(obj["entries"]))
 			}
 			for _, row := range rows {
-				fields := 5
+				fields := 6
 				if board == "overall" {
-					fields = 6
+					fields = 7
 					details, ok := row["details"].(map[string]any)
 					if !ok || len(details) != 6 || details["total_tokens"] != "9007199254740993" {
 						t.Fatalf("overall cached details: %+v", row)
 					}
 				}
-				if len(row) != fields || row["rank"] == nil || row["client_id"] == nil || row["display_name"] != "<script>plain</script>" || row["avatar_id"] != "1" || row["metric"] == nil {
+				if len(row) != fields || row["rank"] == nil || row["client_id"] == nil || row["display_name"] != "<script>plain</script>" || row["avatar_id"] != "1" || row["avatar_url"] != "https://avatars.githubusercontent.com/u/1?v=4" || row["metric"] == nil {
 					t.Fatal(row)
 				}
 			}
@@ -170,4 +170,58 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,9007199254740993,10,0,0,0,0,1,1,
 		t.Fatalf("HEAD ready leaderboard: %d %q %+v", headReady.Code, headReady.Body.String(), headReady.Header())
 	}
 	assertPublicCORS(t, headReady)
+}
+
+func TestLeaderboardAPIAvatarURLNullWhenUnset(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "boards-null-avatar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Writer.Exec(`INSERT INTO clients(github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(2,'550e8400-e29b-41d4-a716-446655440000','fallback-only',5,0);
+INSERT INTO daily_reports(day,client_id,received_at_ms) VALUES('2026-12-31',1,0);
+INSERT INTO daily_stats VALUES('2026-12-31',1,0,100,10,0,0,0,0,1,1,0,0,0,0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := statistics.NewReader(db.Reader, 10, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := cache.DefaultOptions()
+	opts.Interval = time.Hour
+	opts.Now = func() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC) }
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	service, err := cache.New(reader, leaderboard.Items(), opts, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- service.Run(worker) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := service.Current(); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cache did not initialize")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	router := httpserver.NewRouter(logger)
+	httpserver.MountLeaderboards(router, service)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/leaderboards/usage/today", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"avatar_id":"5"`) || !strings.Contains(w.Body.String(), `"avatar_url":null`) {
+		t.Fatalf("expected explicit null avatar_url with catalog fallback id: %s", w.Body.String())
+	}
 }

@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { BrandMark } from './Brand'
-import type { AvatarCatalog, Board, Entry, Leaderboard, OverallDetails } from '../api/leaderboards'
+import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type Entry, type Leaderboard, type OverallDetails } from '../api/leaderboards'
 import { exactMetric, formatMetric, type MetricKind } from '../formatMetrics'
 import { useI18n, type Locale } from '../i18n'
 
@@ -16,14 +16,19 @@ const kinds: Record<Board, MetricKind> = { overall: 'points', usage: 'count', ca
 const unitSplitPattern = /(pts|ms|[KMB%分dhms])/
 const unitTokenPattern = /^(pts|ms|[KMB%分dhms])$/
 
-export function Avatar({ id, catalog }: { id: string; catalog: AvatarCatalog | null }) {
-  const src = catalog?.paths.get(id) ?? catalog?.defaultPath
-  return <span className="avatar" aria-hidden="true"><BrandMark />{src && <img key={src} src={src} alt="" width="44" height="44" onError={(event) => {
-    const image = event.currentTarget
-    if (catalog && image.getAttribute('src') !== catalog.defaultPath && !image.dataset.fallback) {
-      image.dataset.fallback = 'true'
-      image.src = catalog.defaultPath
-    } else image.hidden = true
+export function Avatar({ id, url, catalog }: { id: string; url?: string | null; catalog: AvatarCatalog | null }) {
+  const primarySrc = normalizeGitHubAvatarURL(url)
+  const sourceKey = `${primarySrc ?? ''}\0${id}`
+  const [failure, setFailure] = useState<{ key: string; failed: string[] }>({ key: sourceKey, failed: [] })
+  const failed = failure.key === sourceKey ? failure.failed : []
+  const candidates = [primarySrc, catalog?.paths.get(id) ?? null, catalog?.defaultPath ?? null]
+    .filter((value, index, list): value is string => Boolean(value) && list.indexOf(value) === index)
+  const src = candidates.find((candidate) => !failed.includes(candidate)) ?? null
+  return <span className="avatar" aria-hidden="true"><BrandMark />{src && <img key={src} src={src} alt="" width="44" height="44" referrerPolicy="no-referrer" onError={() => {
+    setFailure((current) => {
+      const list = current.key === sourceKey ? current.failed : []
+      return list.includes(src) ? current : { key: sourceKey, failed: [...list, src] }
+    })
   }} />}</span>
 }
 
@@ -49,7 +54,7 @@ export function LeaderboardTable({ data, avatars, renderAction }: { data: Leader
       return <tbody key={entry.client_id} role="rowgroup" className="leaderboard-group">
         <tr role="row" className="leaderboard-row">
           <td role="cell" className="rank-cell"><span className={`rank-number${entry.rank <= 3 ? ` rank-leading rank-${entry.rank}` : ''}`}>{entry.rank}</span></td>
-          <td role="cell" className="participant-cell"><div className="participant"><Avatar id={entry.avatar_id} catalog={avatars} /><span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span></div></td>
+          <td role="cell" className="participant-cell"><div className="participant"><Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} /><span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span></div></td>
           <td role="cell" className="metric-value" data-label={m.boards[data.board].metric}><Amount value={entry.metric} kind={kinds[data.board]} locale={locale} /></td>
           {overall && columns.map(({ key, kind }) => <td key={key} role="cell" className="detail-cell" data-label={m.table.details[key]}><Amount value={entry.details?.[key]} kind={kind} locale={locale} /></td>)}
           {renderAction && <td role="cell" className="admin-row-action">{renderAction(entry)}</td>}

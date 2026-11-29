@@ -6,7 +6,18 @@ import { oauthOrigin } from './test-paths'
 const start = '/v1/clients/register/start'
 const complete = '/v1/clients/register/complete'
 
+const tinyPNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
+  'base64',
+)
+
 test('registers and safely retries against the real binary without adding account UI', async ({ page, request }) => {
+  const githubAvatarURL = 'https://avatars.githubusercontent.com/u/42001?v=4'
+  await page.route('https://avatars.githubusercontent.com/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'image/png',
+    body: tinyPNG,
+  }))
   await page.goto('/')
   const ticket = await page.evaluate(async (startPath) => {
     const raw = crypto.getRandomValues(new Uint8Array(32))
@@ -42,14 +53,19 @@ test('registers and safely retries against the real binary without adding accoun
   // GitHub redirect. Go tests exercise the entire callback with fake transport.
   const approved = withTestDatabase((db) => db.prepare(`UPDATE registration_requests SET stage='approved',
     github_id=(SELECT coalesce(max(github_id),0)+1 FROM clients),display_name='Browser 🙂',
-    state=NULL,browser_hash=NULL,verifier=NULL WHERE id=? AND stage='authorizing'`).run(id).changes)
+    avatar_url=?,state=NULL,browser_hash=NULL,verifier=NULL WHERE id=? AND stage='authorizing'`).run(githubAvatarURL, id).changes)
   expect(approved).toBe(1)
   const first = await completeInBrowser()
   const retry = await completeInBrowser()
   expect(first.status).toBe(201)
   expect(first.cache).toBe('no-store')
   expect(retry.status).toBe(200)
-  expect(JSON.parse(first.body)).toEqual({ avatar_id: '1', client_id: expect.stringMatching(/^\d+$/), display_name: 'Browser 🙂' })
+  expect(JSON.parse(first.body)).toEqual({
+    avatar_id: '1',
+    avatar_url: githubAvatarURL,
+    client_id: expect.stringMatching(/^\d+$/),
+    display_name: 'Browser 🙂',
+  })
   expect(JSON.parse(retry.body)).toEqual(JSON.parse(first.body))
   const result = await page.evaluate(async () => {
     const day = new Date().toISOString().slice(0, 10)
@@ -88,6 +104,9 @@ test('registers and safely retries against the real binary without adding accoun
   }).toBe(true)
   await page.reload()
   await expect(page.getByText('Browser 🙂')).toBeVisible()
+  const avatarImg = page.getByRole('row', { name: /Browser 🙂/ }).locator('.avatar img')
+  await expect(avatarImg).toHaveAttribute('src', githubAvatarURL)
+  await expect(avatarImg).toHaveAttribute('referrerpolicy', 'no-referrer')
   await expect(page.getByRole('button', { name: /Sign up|Sign in|注册|登录/ })).toHaveCount(0)
 })
 
@@ -122,6 +141,7 @@ test('registers a new seat with an explicit catalog avatar_id and rejects unknow
   expect(completed.status()).toBe(201)
   expect(await completed.json()).toEqual({
     avatar_id: '42',
+    avatar_url: null,
     client_id: expect.stringMatching(/^\d+$/),
     display_name: 'Custom Avatar',
   })

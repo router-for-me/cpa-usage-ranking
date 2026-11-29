@@ -18,6 +18,7 @@ import (
 
 	"cpa-usage-ranking/internal/avatars"
 	"cpa-usage-ranking/internal/clients"
+	"cpa-usage-ranking/internal/profiles"
 	"cpa-usage-ranking/internal/storage"
 )
 
@@ -253,11 +254,12 @@ func (s *Service) Complete(ctx context.Context, hash clients.CredentialHash, id 
 	var avatarID sql.NullInt64
 	var githubID sql.NullInt64
 	var name sql.NullString
+	var avatarURL sql.NullString
 	checkRequest := func(queryRow func(context.Context, string, ...any) *sql.Row) (Result, error) {
 		var savedHash []byte
 		var clientID sql.NullInt64
-		err := queryRow(ctx, `SELECT token_hash,expires_at_ms,stage,server_id,avatar_id,github_id,display_name,client_id
-			FROM registration_requests WHERE id=?`, id).Scan(&savedHash, &expiry, &stage, &serverID, &avatarID, &githubID, &name, &clientID)
+		err := queryRow(ctx, `SELECT token_hash,expires_at_ms,stage,server_id,avatar_id,github_id,display_name,avatar_url,client_id
+			FROM registration_requests WHERE id=?`, id).Scan(&savedHash, &expiry, &stage, &serverID, &avatarID, &githubID, &name, &avatarURL, &clientID)
 		if errors.Is(err, sql.ErrNoRows) {
 			// 过期清理后的编号与未签发编号不可区分，也没有额外的找回入口。
 			return Result{}, ErrExpired
@@ -331,32 +333,34 @@ func (s *Service) Complete(ctx context.Context, hash clients.CredentialHash, id 
 	}
 	rejoined := seat.Withdrawn
 	profileChanged := false
+	nextAvatarURL := profiles.NormalizeGitHubAvatarURL(avatarURL.String)
 	if newSeat {
 		seatAvatarID := s.catalog.DefaultID()
 		if avatarID.Valid {
 			seatAvatarID = avatarID.Int64
 		}
-		seat = clients.Client{DisplayName: name.String, AvatarID: seatAvatarID, CreatedAt: time.UnixMilli(now.UnixMilli()).UTC()}
-		err = tx.QueryRowContext(ctx, `INSERT INTO clients(github_id,server_id,display_name,avatar_id,created_at_ms)
-			VALUES(?,?,?,?,?) RETURNING id`, githubID.Int64, serverID, seat.DisplayName, seat.AvatarID, now.UnixMilli()).Scan(&seat.ID)
+		seat = clients.Client{DisplayName: name.String, AvatarID: seatAvatarID, AvatarURL: nextAvatarURL, CreatedAt: time.UnixMilli(now.UnixMilli()).UTC()}
+		err = tx.QueryRowContext(ctx, `INSERT INTO clients(github_id,server_id,display_name,avatar_id,avatar_url,created_at_ms)
+			VALUES(?,?,?,?,?,?) RETURNING id`, githubID.Int64, serverID, seat.DisplayName, seat.AvatarID, seat.AvatarURL, now.UnixMilli()).Scan(&seat.ID)
 		if err != nil {
 			return Result{}, err
 		}
 	} else {
-		// 已有席位授权完成时自动同步最新昵称；仅显式提交 avatar_id 时更新头像。
+		// 已有席位授权完成时自动同步最新 GitHub 昵称与头像 URL；仅显式提交 avatar_id 时更新回退头像编号。
 		nextName := name.String
 		nextAvatarID := seat.AvatarID
 		if avatarID.Valid {
 			nextAvatarID = avatarID.Int64
 		}
-		profileChanged = nextName != seat.DisplayName || nextAvatarID != seat.AvatarID
+		profileChanged = nextName != seat.DisplayName || nextAvatarID != seat.AvatarID || nextAvatarURL != seat.AvatarURL
 		if rejoined || profileChanged {
-			if _, err := tx.ExecContext(ctx, `UPDATE clients SET withdrawn=0, display_name=?, avatar_id=? WHERE id=?`, nextName, nextAvatarID, seat.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE clients SET withdrawn=0, display_name=?, avatar_id=?, avatar_url=? WHERE id=?`, nextName, nextAvatarID, nextAvatarURL, seat.ID); err != nil {
 				return Result{}, err
 			}
 			seat.Withdrawn = false
 			seat.DisplayName = nextName
 			seat.AvatarID = nextAvatarID
+			seat.AvatarURL = nextAvatarURL
 		}
 	}
 	if boundID == 0 {
@@ -364,7 +368,7 @@ func (s *Service) Complete(ctx context.Context, hash clients.CredentialHash, id 
 			return Result{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE registration_requests SET stage='completed',client_id=?,github_id=NULL,display_name=NULL WHERE id=?`, seat.ID, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE registration_requests SET stage='completed',client_id=?,github_id=NULL,display_name=NULL,avatar_url=NULL WHERE id=?`, seat.ID, id); err != nil {
 		return Result{}, err
 	}
 	if expiry <= s.options.Now().UnixMilli() {
@@ -379,12 +383,12 @@ func (s *Service) Complete(ctx context.Context, hash clients.CredentialHash, id 
 	return Result{Client: seat, Created: newSeat}, nil
 }
 
-const seatFields = `SELECT id,display_name,avatar_id,disabled,withdrawn,ranking_hidden,created_at_ms FROM clients`
+const seatFields = `SELECT id,display_name,avatar_id,avatar_url,disabled,withdrawn,ranking_hidden,created_at_ms FROM clients`
 
 func readSeat(row *sql.Row) (clients.Client, error) {
 	var c clients.Client
 	var created int64
-	if err := row.Scan(&c.ID, &c.DisplayName, &c.AvatarID, &c.Disabled, &c.Withdrawn, &c.RankingHidden, &created); err != nil {
+	if err := row.Scan(&c.ID, &c.DisplayName, &c.AvatarID, &c.AvatarURL, &c.Disabled, &c.Withdrawn, &c.RankingHidden, &created); err != nil {
 		return clients.Client{}, err
 	}
 	c.CreatedAt = time.UnixMilli(created).UTC()

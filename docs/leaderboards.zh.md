@@ -19,6 +19,7 @@
       "client_id": "42",
       "display_name": "Example",
       "avatar_id": "1",
+      "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4",
       "metric": "9007199254740993"
     }
   ]
@@ -27,9 +28,9 @@
 
 - `start` 包含、`end` 不包含，均为 UTC 日期（`all` 使用 `start: "0001-01-01"`、`end: null`）。
 - `generated_at` 为本轮缓存构建的 UTC 开始时间，而非客户端最后上报时间。
-- `client_id`、`avatar_id` 与 `metric` 均为十进制字符串以保留完整精度；除 `usage` 为整数外，其余指标保留两位小数。`rank` 为 JSON 整数。昵称按纯文本渲染，头像 ID 对应[头像目录](catalogs.zh.md#头像目录)。
+- `client_id`、`avatar_id` 与 `metric` 均为十进制字符串以保留完整精度；除 `usage` 为整数外，其余指标保留两位小数。`rank` 为 JSON 整数。昵称按纯文本渲染。`avatar_url` 为可空的白名单 GitHub 头像地址（经 GitHub OAuth 同步时为 `https://avatars.githubusercontent.com/...`，不可用时为 `null`）；客户端默认优先展示 `avatar_url`，仅当其为 `null` 或加载失败时回退至内置[头像目录](catalogs.zh.md#头像目录)中的 `avatar_id`。
 - 空榜返回 `200` 与 `entries: []`；首轮缓存构建完成前返回 `503`（`leaderboard_unavailable`）；非法 `board` 或 `period` 返回 `400`（`invalid_parameter`），附加查询参数会被静默忽略。后续刷新失败时保留上一轮完整快照及其原始周期边界与 `generated_at`。
-- 响应不暴露凭据、摘要、GitHub ID、CPA `server_id`、IP 地址或各分项得分拆解。
+- 响应不暴露凭据、摘要、独立的 `github_id` 字段、CPA `server_id`、IP 地址或各分项得分拆解（注：来自 `avatars.githubusercontent.com` 的标准 GitHub `avatar_url` 路径本身可能包含公开的 GitHub 数字用户编号）。
 
 ### 综合总榜明细（`details`）
 
@@ -102,6 +103,7 @@
 ## Web 前端展示规则
 
 - 前端页面提供全部五个榜单的 `today`、`yesterday`、`week`、`month` 视图（默认 `overall/today`），清晰区分加载、空榜与错误状态；切换或重试失败时，已保留的结果始终保持自身对应的榜单、周期与 `generated_at` 标签。
+- 参与者头像默认优先加载经白名单校验的 GitHub `avatar_url`（附带 `referrerpolicy="no-referrer"`）；当 GitHub 头像缺失或加载失败时，依次平滑回退至席位内置头像库 `avatar_id`、目录默认头像与品牌中性图标。
 - 数值列使用等宽数字对齐。Token 与请求数采用紧凑 `K`（`1,000`）、`M`（`1,000,000`）、`B`（`1,000,000,000`）单位，通过精确 `BigInt` 整数缩放后保留两位小数，不经过 JavaScript `Number` 转换 int64 计数。
 - 耗时在 `ms`、`s`、`m`、`h`、`d` 间自适应切换；正的亚毫秒值显示 `<1 ms`，实测零显示 `0 ms`，缺失值显示 `—`。数字与单位以空格分隔（如 `1.20 B`、`99.00 %`、`1.75 s`）。
 - 紧凑格式仅用于页面展示，不影响 API 原始精度、评分或并列判定。

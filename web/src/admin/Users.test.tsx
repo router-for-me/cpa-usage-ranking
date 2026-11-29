@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Users } from './Users'
@@ -154,4 +154,29 @@ it('shows server_id metadata, clear withdrawn/banned statuses, and exclude/resto
   expect(putCalls).toHaveLength(1)
   expect(String(putCalls[0][0])).toBe('/v1/admin/users/1/ranking-visibility')
   expect(JSON.parse(String(putCalls[0][1]?.body))).toEqual({ hidden: true })
+})
+
+it('prefers synced GitHub avatar_url on admin users and falls back to catalog avatar on load failure', async () => {
+  const rows = [
+    { id: '1', github_id: '101', server_id: '550e8400-e29b-41d4-a716-446655440001', display_name: 'GitHub User', avatar_id: '2', avatar_url: 'https://avatars.githubusercontent.com/u/101?v=4', created_at: '2026-11-16T00:00:00Z', disabled: false, withdrawn: false, ranking_hidden: false },
+    { id: '2', github_id: '102', server_id: '550e8400-e29b-41d4-a716-446655440002', display_name: 'Fallback User', avatar_id: '2', avatar_url: null, created_at: '2026-11-16T00:00:00Z', disabled: false, withdrawn: false, ranking_hidden: false },
+  ]
+  const catalog = { default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }, { avatar_id: 2, path: 'images/002.webp' }] }
+  vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL) => Promise.resolve(json(String(path).includes('avatars') ? catalog : { users: rows, next_cursor: '' }))))
+  const { container } = render(<Users session={{ enabled: true, authenticated: true, csrf_token: 'csrf' }} onExpired={vi.fn()} />)
+  await screen.findByText('GitHub User')
+  await waitFor(() => {
+    const imgs = Array.from(container.querySelectorAll('.avatar img'))
+    expect(imgs.map((img) => img.getAttribute('src'))).toEqual([
+      'https://avatars.githubusercontent.com/u/101?v=4',
+      '/avatars/images/002.webp',
+    ])
+  })
+  const firstImg = container.querySelectorAll('.avatar img')[0]
+  expect(firstImg.getAttribute('referrerpolicy')).toBe('no-referrer')
+  fireEvent.error(firstImg)
+  await waitFor(() => {
+    const imgs = Array.from(container.querySelectorAll('.avatar img'))
+    expect(imgs[0]?.getAttribute('src')).toBe('/avatars/images/002.webp')
+  })
 })

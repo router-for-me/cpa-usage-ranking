@@ -2,6 +2,7 @@ package test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
@@ -324,7 +325,7 @@ func TestRegistrationAvatarSelectionAndProfileSync(t *testing.T) {
 		t.Fatalf("explicit avatar sync should trigger refresh, got %d", refreshes)
 	}
 
-	// Re-completing with unchanged name and omitted avatar triggers no extra refresh.
+	// Re-completing with unchanged name, avatar_id and avatar_url triggers no extra refresh.
 	unchangedID, err := svc.Start(ctx, digest(4), otherServerID, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -333,15 +334,46 @@ func TestRegistrationAvatarSelectionAndProfileSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	unchanged, err := svc.Complete(ctx, digest(4), unchangedID)
-	if err != nil || unchanged.Created || unchanged.Client.AvatarID != 15 || unchanged.Client.DisplayName != "Different Name" || refreshes != 2 {
+	if err != nil || unchanged.Created || unchanged.Client.AvatarID != 15 || unchanged.Client.AvatarURL != "" || unchanged.Client.DisplayName != "Different Name" || refreshes != 2 {
 		t.Fatalf("unchanged re-auth: %+v err=%v refreshes=%d", unchanged, err, refreshes)
+	}
+
+	// Syncing GitHub avatar_url on re-auth updates clients.avatar_url and triggers refresh while preserving fallback avatar_id.
+	const ghAvatar1 = "https://avatars.githubusercontent.com/u/42?v=4"
+	avatarSyncID, err := svc.Start(ctx, digest(4), otherServerID, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`UPDATE registration_requests SET stage='approved',github_id=42,display_name='Different Name',avatar_url=? WHERE id=?`, ghAvatar1, avatarSyncID); err != nil {
+		t.Fatal(err)
+	}
+	avatarSynced, err := svc.Complete(ctx, digest(4), avatarSyncID)
+	if err != nil || avatarSynced.Created || avatarSynced.Client.AvatarID != 15 || avatarSynced.Client.AvatarURL != ghAvatar1 || refreshes != 3 {
+		t.Fatalf("avatar_url sync: %+v err=%v refreshes=%d", avatarSynced, err, refreshes)
+	}
+	var clearedAvatarURL sql.NullString
+	if err := db.Reader.QueryRow(`SELECT avatar_url FROM registration_requests WHERE id=?`, avatarSyncID).Scan(&clearedAvatarURL); err != nil || clearedAvatarURL.Valid {
+		t.Fatalf("completed registration_requests.avatar_url should be cleared: %+v %v", clearedAvatarURL, err)
+	}
+
+	// Re-auth with empty avatar_url clears clients.avatar_url back to fallback catalog and triggers refresh.
+	clearSyncID, err := svc.Start(ctx, digest(4), otherServerID, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`UPDATE registration_requests SET stage='approved',github_id=42,display_name='Different Name',avatar_url='' WHERE id=?`, clearSyncID); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := svc.Complete(ctx, digest(4), clearSyncID)
+	if err != nil || cleared.Created || cleared.Client.AvatarID != 15 || cleared.Client.AvatarURL != "" || refreshes != 4 {
+		t.Fatalf("avatar_url clear sync: %+v err=%v refreshes=%d", cleared, err, refreshes)
 	}
 
 	// Zero compact UUID is rejected.
 	if _, err := svc.Start(ctx, digest(5), "00000000000000000000000000000000", "", nil); !errors.Is(err, registration.ErrInvalidRequest) {
 		t.Fatalf("zero compact UUID accepted: %v", err)
 	}
-	counts(t, db, 2, 4, 5)
+	counts(t, db, 2, 4, 7)
 }
 
 func TestGitHubOriginValidationAndCookieSecurity(t *testing.T) {

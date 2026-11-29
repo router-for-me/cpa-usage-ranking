@@ -10,13 +10,13 @@ All paths are relative to the deployment's HTTPS origin (for example `https://ra
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/v1/clients/register/start` | Writer `Bearer <secret>` | Submit CPA `server_id`, optional `return_to`, and optional `avatar_id`; receive `request_id` and `authorize_url` |
-| `POST` | `/v1/clients/register/complete` | Same `Bearer <secret>` | Complete registration after GitHub authorization (syncs display name and explicit avatar) |
+| `POST` | `/v1/clients/register/start` | Writer `Bearer <secret>` | Submit CPA `server_id`, optional `return_to`, and optional fallback `avatar_id`; receive `request_id` and `authorize_url` |
+| `POST` | `/v1/clients/register/complete` | Same `Bearer <secret>` | Complete registration after GitHub authorization (syncs display name, GitHub `avatar_url`, and explicit fallback `avatar_id`) |
 | `POST` | `/v1/clients/withdraw` | Registered `Bearer <secret>` | Withdraw the entire seat |
 | `PUT` | `/v1/clients/report/{utc_day}` | Registered `Bearer <secret>` | Atomically replace the seat's full cumulative snapshot for one UTC day |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | None | Fetch the latest published Top-100 leaderboard cache (public read-only CORS enabled) |
-| `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
-| `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch an avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
+| `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the built-in fallback avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
+| `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch a fallback avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
 | `GET` / `HEAD` | `/healthz` | None | Liveness probe (`200 {"status":"ok"}`) |
 | `GET` / `HEAD` | `/readyz` | None | Readiness probe (`200` when DB, catalogs, and initial cache are ready; `503` otherwise) |
 
@@ -57,7 +57,7 @@ sequenceDiagram
     B->>G: User approves or denies
     G-->>B: Redirect to /auth/github/callback
     B->>R: GET /auth/github/callback
-    R->>G: Exchange code & read numeric GitHub user ID
+    R->>G: Exchange code & read GitHub user ID, display name, and avatar_url
     R-->>B: Record decision & redirect to return_to (or render static completion page if omitted)
     C->>R: POST /v1/clients/register/complete (request_id, same Bearer)
     R-->>C: 201 new seat / 200 reused or recovered / 202 pending / error
@@ -79,7 +79,7 @@ Content-Type: application/json
 
 - `server_id`: Persistent, nonzero UUID identifying the CPA instance. Outer whitespace is trimmed, and both standard 36-character hyphenated (`8-4-4-4-12`) and 32-character compact hex UUIDs are accepted (normalized to 36-character lowercase hyphenated; all-zero UUID is rejected). Matches CPA's `server.server-id`, readable from CPA's `GET /v8/management/server/server-id` or the `X-CPA-SERVER-ID` header on authenticated management responses. Multiple collectors reporting for the same CPA instance must submit its shared `server_id` rather than inventing independent UUIDs.
 - `return_to` (optional): Omit, pass `null`, or pass a blank string for headless/CLI flows—after callback verification, Ranking renders a minimal static completion or cancellation page (`200 OK`, `text/html; charset=utf-8`, strict CSP) instructing the user to close the tab. When non-empty, must be an absolute `http` or `https` URL without userinfo (`localhost`, LAN IPs, public IPs, and DNS names are allowed; ports, paths, query strings, and fragments are preserved). Never put secrets in `return_to`.
-- `avatar_id` (optional): Positive int64 decimal string without leading zeros (for example `"12"`, outer whitespace tolerated) or positive JSON integer (`12`) matching an entry in `GET /avatars/catalog.json`. Omit or pass `null` when the user did not actively pick an avatar (for example headless mode, automatic recovery, or adding another writer)—new seats fall back to `default_avatar_id` (`"1"`), while existing seats preserve their current avatar instead of overwriting it. Malformed values (`""`, `"0"`, `0`, negative numbers, leading zeros, non-numeric) return `400 invalid_request`; valid positive IDs absent from the catalog return `422 invalid_avatar`.
+- `avatar_id` (optional): Positive int64 decimal string without leading zeros (for example `"12"`, outer whitespace tolerated) or positive JSON integer (`12`) matching an entry in `GET /avatars/catalog.json`. Sets the seat's **fallback** built-in catalog avatar used when the synced GitHub avatar (`avatar_url`) is unavailable or fails to load. Omit or pass `null` when the user did not actively pick a fallback avatar (for example headless mode, automatic recovery, or adding another writer)—new seats fall back to `default_avatar_id` (`"1"`), while existing seats preserve their current fallback `avatar_id` instead of overwriting it. Malformed values (`""`, `"0"`, `0`, negative numbers, leading zeros, non-numeric) return `400 invalid_request`; valid positive IDs absent from the catalog return `422 invalid_avatar`.
 - `200 OK` returns `{"request_id":"...","authorize_url":"https://ranking.example.com/auth/github/authorize?request_id=..."}`. Save `request_id` (valid for up to 10 minutes; when the server-wide 2,000-transaction capacity is full, terminal `denied`, `failed`, or oldest `completed` records may be evicted early, causing `complete` to return `410 registration_request_expired` so clients can start a new registration with the original Bearer secret without waiting out the 10 minutes) and open `authorize_url` unchanged in the user's browser. This step grants no write permission.
 
 #### Step 2: Browser Authorization
@@ -87,7 +87,7 @@ Content-Type: application/json
 - Ranking binds the browser flow using an `HttpOnly; SameSite=Lax` cookie (`__Host-ranking-github-<state>` with `Secure` on HTTPS origins; `ranking-github-<state>` without `Secure` only for local loopback HTTP development origins), per-attempt state, and `S256` PKCE.
 - Link-preview or browser prefetch requests (`Purpose` or `Sec-Purpose` containing `prefetch`) receive `204 No Content` (`Cache-Control: no-store`) without consuming or rotating authorization state.
 - While a request is still in `pending` or `authorizing` stage and unexpired, reopening `authorize_url` rotates `(state, browser cookie, PKCE)` cleanly so a misfired tab or chat preview does not strand the user (rapid loops are bounded at `6` opens per minute per `request_id`, returning `429 registration_rate_limited` with `Retry-After`); once callback verification begins (`verifying` and terminal stages), reopening is rejected.
-- The server exchanges the authorization code server-side to read the authenticated GitHub user—requesting no repository or email scopes and storing no GitHub token.
+- The server exchanges the authorization code server-side to read the authenticated GitHub user (`id`, `name`/`login`, and `avatar_url`)—requesting no repository or email scopes and storing no GitHub token. GitHub `avatar_url` values are strictly allowlisted to `https://avatars.githubusercontent.com/<path>[?<query>]` (`<= 512` bytes, no port, userinfo, fragment, traversal, or control characters); missing or unrecognized URLs degrade smoothly to empty/`null` without failing OAuth.
 - After recording approval or denial, Ranking redirects `302 Found` to the exact saved `return_to` with no added query parameters (or renders a static bilingual completion/cancellation HTML page when `return_to` was omitted) and sets `Referrer-Policy: no-referrer`. Ranking never makes a server-side HTTP request to `return_to`, and a browser return is **not** proof of registration.
 
 #### Step 3: Complete Registration
@@ -104,15 +104,15 @@ Content-Type: application/json
 - `201 Created`: new ranking seat created.
 - `200 OK`: existing seat reused or committed completion recovered.
 
-Success response (`client_id` and `avatar_id` are positive int64 decimal strings):
+Success response (`client_id` and `avatar_id` are positive int64 decimal strings; `avatar_url` is a nullable allowlisted GitHub avatar URL):
 
 ```json
-{"client_id": "42", "display_name": "Alice", "avatar_id": "12"}
+{"client_id": "42", "display_name": "Alice", "avatar_id": "12", "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4"}
 ```
 
 **Seat identity, profile sync, and recovery rules:**
 - **Seat key**: Uniquely identified by **`(GitHub numeric user ID, server_id)`**. Additional writers for the same pair share the seat; a credential can never be rebound to another seat.
-- **Profile sync on authorization**: Every completed GitHub authorization (`201 Created` new seat, or `200 OK` active reuse / withdrawn rejoin) normalizes the current GitHub `name` (falling back to `login` when empty or invisible) using Unicode NFKC, cleaning control/line-separator/bidi characters, trimming outer whitespace, and safely truncating to `≤32` code points / `≤128` UTF-8 bytes on rune boundaries (requiring at least one visible character) and syncs it to `clients.display_name`. If `avatar_id` was explicitly passed in `start`, `clients.avatar_id` updates to that selection; if `avatar_id` was omitted or `null`, new seats use the catalog default (`"1"`) and existing seats keep their current avatar unchanged. Clients should **omit `avatar_id`** (rather than hardcoding `"1"`) whenever the user did not actively pick an avatar. Any rejoin or actual name/avatar change triggers an asynchronous leaderboard cache refresh. Duplicate names are allowed; render `display_name` as escaped plain text. There is no GitHub avatar sync or separate post-registration profile-edit endpoint.
+- **Profile sync on authorization**: Every completed GitHub authorization (`201 Created` new seat, or `200 OK` active reuse / withdrawn rejoin) normalizes the current GitHub `name` (falling back to `login` when empty or invisible) using Unicode NFKC, cleaning control/line-separator/bidi characters, trimming outer whitespace, and safely truncating to `≤32` code points / `≤128` UTF-8 bytes on rune boundaries (requiring at least one visible character) and syncs it to `clients.display_name`. It also validates and syncs the GitHub user's `avatar_url` (strictly allowlisted to `https://avatars.githubusercontent.com/...`, `≤512` bytes; missing or invalid values degrade to empty / JSON `null` without failing authorization) to `clients.avatar_url`. Leaderboards and user views display `avatar_url` by default and fall back to the built-in avatar catalog (`avatar_id` → `default_avatar_id` → neutral brand icon) when `avatar_url` is `null` or fails to load. If `avatar_id` was explicitly passed in `start`, `clients.avatar_id` updates to that fallback selection; if `avatar_id` was omitted or `null`, new seats use the catalog default (`"1"`) and existing seats keep their current fallback `avatar_id` unchanged. Clients should **omit `avatar_id`** (rather than hardcoding `"1"`) whenever the user did not actively pick a fallback avatar. Any rejoin or actual `display_name`, `avatar_url`, or `avatar_id` change triggers an asynchronous leaderboard cache refresh. Duplicate names are allowed; render `display_name` as escaped plain text. There is no separate post-registration profile-edit endpoint.
 - **Closed registration vs. existing credentials**: When `RANKING_REGISTRATION_ENABLED=false` (with GitHub OAuth configured), already-bound writer credentials can still run `start` → `authorize` → `complete` to recover lost responses or rejoin a withdrawn seat; only unbound credentials receive `503 registration_closed`.
 - **Lost-response recovery**: If a `start` response is lost, call `start` again with the same secret. If a `complete` response is lost or times out, retry `complete` with the same `request_id` and secret while the record is retained; if it has expired or was evicted early when the 2,000-transaction table filled (`410 registration_request_expired`), keep the **same secret** and run `start` → authorize → `complete` again with the same GitHub account and `server_id` (no need to wait out the 10 minutes).
 - **GitHub exchange failure**: If the server-side GitHub token exchange or user lookup fails, that transaction is marked `failed`: retrying the same `request_id` returns `500 internal_error` while the record remains retained, or `410 registration_request_expired` once expired or evicted early under capacity pressure. Once GitHub recovers, start a **new `request_id`** with the **original Bearer** and authorize again without waiting out the 10-minute window.
@@ -127,7 +127,7 @@ Authorization: Bearer <registered-writer-secret>
 
 - `204 No Content` confirms the seat is marked withdrawn in SQLite (idempotent if repeated by any writer of that seat; any optional query parameters or small request body such as `{}` are ignored and never override Bearer authentication).
 - Withdrawal immediately blocks reports from **every writer** on the seat. Retrying an already completed registration while the seat is withdrawn returns `403 client_withdrawn` and does not restore it. The next successful cache build excludes the seat from all leaderboards and scoring references. Other seats are unaffected.
-- **To rejoin**, run `start` → GitHub authorization → `complete` with the same GitHub account and `server_id`, using an existing writer's Bearer or a new one. For an unbanned seat, `complete` returns `200` with the original `client_id`, syncs the latest GitHub display name (and updates the avatar only if `avatar_id` was explicitly supplied), and preserves `ranking_hidden`, historical stats, and existing writers' revisions. All bound writers can report again.
+- **To rejoin**, run `start` → GitHub authorization → `complete` with the same GitHub account and `server_id`, using an existing writer's Bearer or a new one. For an unbanned seat, `complete` returns `200` with the original `client_id`, syncs the latest GitHub display name and `avatar_url` (and updates the fallback `avatar_id` only if explicitly supplied), and preserves `ranking_hidden`, historical stats, and existing writers' revisions. All bound writers can report again.
 
 ## Daily Cumulative Snapshot Reporting
 
@@ -252,7 +252,7 @@ SECRET=$(cat "$SECRET_FILE")
 BASE=https://ranking.example.com
 SERVER_ID='replace-with-your-cpa-server-id'
 
-# 2. Start registration (avatar_id is optional; omit to use the catalog default)
+# 2. Start registration (avatar_id is optional fallback avatar; omit to use the catalog default)
 #    Save request_id and open authorize_url in a browser
 curl -sS -X POST "$BASE/v1/clients/register/start" \
   -H "Authorization: Bearer $SECRET" \
@@ -304,12 +304,13 @@ GET /v1/leaderboards/{board}/{period}
 - `period`: `today`, `yesterday`, `week` (previous complete Monday-start UTC week), `month` (previous complete UTC calendar month), `year` (current UTC year), `all` (all-time)
 - Supports `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), emitting anonymous read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`, `Access-Control-Expose-Headers: ETag, Retry-After`) so third-party browser dashboards can fetch standings directly.
 - Extra URL query parameters are ignored (there is no pagination or model filter).
-- `client_id`, `avatar_id`, and `metric` are decimal strings (`usage` is an integer; other metrics have two decimal places); `rank` is an integer with competition ranking (`1, 1, 3`). Only `overall` entries include a `details` object (`total_tokens`, `request_count`, `success_rate`, `cache_read_rate`, `ttft_mean_ms`, `latency_mean_ms`).
+- `client_id`, `avatar_id`, and `metric` are decimal strings (`usage` is an integer; other metrics have two decimal places); `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` or `null`); `rank` is an integer with competition ranking (`1, 1, 3`). Only `overall` entries include a `details` object (`total_tokens`, `request_count`, `success_rate`, `cache_read_rate`, `ttft_mean_ms`, `latency_mean_ms`).
 - Full response examples, scoring formulas, and UI formatting rules are in [Leaderboards and Scoring](leaderboards.md).
 
 ### Fetching Avatars
 
-- `GET` / `HEAD` / `OPTIONS` `/avatars/catalog.json` returns `{"default_avatar_id": 1, "avatars": [{"avatar_id": 1, "path": "images/001.webp"}, ...]}`. Use it to render a registration avatar picker with `default_avatar_id` preselected; note `avatar_id` is a JSON integer in the catalog, while `POST /v1/clients/register/start` accepts either a decimal string (recommended, matching registration and leaderboard responses) or a positive JSON integer.
+- Leaderboards and user views default to rendering each entry's synced GitHub `avatar_url` (validate the origin against `https://avatars.githubusercontent.com` and load with `referrerpolicy="no-referrer"`). When `avatar_url` is `null` or fails to load, fall back to the built-in avatar catalog (`avatar_id` → `default_avatar_id` → neutral icon).
+- `GET` / `HEAD` / `OPTIONS` `/avatars/catalog.json` returns `{"default_avatar_id": 1, "avatars": [{"avatar_id": 1, "path": "images/001.webp"}, ...]}`. Use it to resolve fallback avatars and optionally render a fallback avatar picker with `default_avatar_id` preselected; note `avatar_id` is a JSON integer in the catalog, while `POST /v1/clients/register/start` accepts either a decimal string (recommended, matching registration and leaderboard responses) or a positive JSON integer.
 - Resolve each `path` relative to `/avatars/` (for example `/avatars/images/001.webp`) and request with `GET` (`Content-Type: image/webp`, binary WebP) or `HEAD`. Do not guess image paths from IDs. Both catalog and image endpoints support `ETag` conditional requests (`304 Not Modified`), public read-only CORS headers, and `Cross-Origin-Resource-Policy: cross-origin` for embedding in external web apps. See [Model, Avatar, and Brand Catalogs](catalogs.md#avatar-catalog).
 
 ### Completion Signals vs. Non-Guarantees

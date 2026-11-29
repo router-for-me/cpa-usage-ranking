@@ -16,21 +16,21 @@ export function withTestDatabase<T>(write: (db: DatabaseSync) => T): T {
   } finally { db.close() }
 }
 
-export function insertTestSeat(db: DatabaseSync, name: string, avatar: number, disabled = false) {
-  const insert = db.prepare(`INSERT INTO clients(github_id,server_id,display_name,avatar_id,disabled,created_at_ms)
-    SELECT coalesce(max(github_id),0)+1,?,?,?,?,? FROM clients`)
+export function insertTestSeat(db: DatabaseSync, name: string, avatar: number, disabled = false, avatarUrl = '') {
+  const insert = db.prepare(`INSERT INTO clients(github_id,server_id,display_name,avatar_id,avatar_url,disabled,created_at_ms)
+    SELECT coalesce(max(github_id),0)+1,?,?,?,?,?,? FROM clients`)
   insert.setReadBigInts(true)
-  return insert.run(serverID, name, avatar, Number(disabled), Date.now()).lastInsertRowid
+  return insert.run(serverID, name, avatar, avatarUrl, Number(disabled), Date.now()).lastInsertRowid
 }
 
 // UI tests submit real reports but do not exercise OAuth. External OAuth is
 // covered separately by a fake transport in Go, never by a production bypass.
-export function seedReportingSeat(name: string, avatar: number) {
+export function seedReportingSeat(name: string, avatar: number, avatarUrl = '') {
   const raw = randomBytes(32)
   const secret = raw.toString('base64url')
   const hash = createHash('sha256').update(raw).digest()
   const id = withTestDatabase((db) => {
-    const id = insertTestSeat(db, name, avatar)
+    const id = insertTestSeat(db, name, avatar, false, avatarUrl)
     db.prepare('INSERT INTO client_writers(client_id,token_hash) VALUES(?,?)').run(id, hash)
     return String(id)
   })
