@@ -9,7 +9,26 @@ import (
 	"time"
 
 	"github.com/mattn/go-sqlite3"
+
+	"cpa-usage-ranking/internal/models"
 )
+
+// RegisterModels 在可取消的 SQLite 写锁等待循环内注册模型目录，避免在外部锁竞争时按默认 busy_timeout 阻塞单写队列。
+func RegisterModels(ctx context.Context, writer *sql.DB, catalog *models.Catalog) (*models.Registry, error) {
+	if writer == nil || catalog == nil {
+		return nil, errors.New("invalid model registration arguments")
+	}
+	var reg *models.Registry
+	err := withReportWriter(ctx, writer, func(conn *sql.Conn) error {
+		var regErr error
+		reg, regErr = models.RegisterConn(ctx, conn, catalog)
+		return regErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	return reg, nil
+}
 
 // withReportWriter shares cancellable SQLite lock waiting between report,
 // window and settlement writes. Each attempt must finish or roll back its

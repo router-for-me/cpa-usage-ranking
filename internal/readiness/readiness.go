@@ -23,7 +23,7 @@ type probeFlight struct {
 
 type Check struct {
 	db      *storage.DB
-	models  *models.Registry
+	models  func() *models.Registry
 	avatars *avatars.Catalog
 	cache   *cache.Cache
 
@@ -36,6 +36,15 @@ type Check struct {
 }
 
 func New(db *storage.DB, registry *models.Registry, catalog *avatars.Catalog, snapshots *cache.Cache) *Check {
+	var provider func() *models.Registry
+	if registry != nil {
+		provider = func() *models.Registry { return registry }
+	}
+	return NewWithRegistry(db, provider, catalog, snapshots)
+}
+
+// NewWithRegistry 动态校验模型目录注册表是否可用，适配运行期无锁热更新。
+func NewWithRegistry(db *storage.DB, registry func() *models.Registry, catalog *avatars.Catalog, snapshots *cache.Cache) *Check {
 	return &Check{
 		db:       db,
 		models:   registry,
@@ -48,7 +57,7 @@ func New(db *storage.DB, registry *models.Registry, catalog *avatars.Catalog, sn
 
 // Ready 不构建缓存，也不争抢唯一 SQLite 写连接；仅校验缓存可用与只读连接探针（1s 短时复用与并发合并）。
 func (c *Check) Ready(ctx context.Context) bool {
-	if c.db == nil || c.db.Reader == nil || c.db.Writer == nil || c.models == nil || c.avatars == nil || c.cache == nil {
+	if c.db == nil || c.db.Reader == nil || c.db.Writer == nil || c.models == nil || c.models() == nil || c.avatars == nil || c.cache == nil {
 		return false
 	}
 	if ctx.Err() != nil {

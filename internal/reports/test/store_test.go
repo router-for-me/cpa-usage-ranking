@@ -7,10 +7,12 @@ import (
 	"errors"
 	"math"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"cpa-usage-ranking/internal/clients"
+	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/reports"
 	"cpa-usage-ranking/internal/storage"
 	"cpa-usage-ranking/internal/testfixture"
@@ -223,5 +225,42 @@ func TestTransactionCrossingMidnightDoesNotCommit(t *testing.T) {
 	var watermark string
 	if err := db.Reader.QueryRow(`SELECT closed_before_day FROM report_window WHERE id=1`).Scan(&watermark); err != nil || watermark != "2026-10-31" {
 		t.Fatalf("watermark not committed separately: %s %v", watermark, err)
+	}
+}
+
+func TestStoreWithDynamicRegistryHotSwap(t *testing.T) {
+	db := reportDB(t)
+	firstReg := reportRegistry(t, db, `{"model_name":"alpha","alias":[],"prices":{}}`)
+	var current atomic.Pointer[models.Registry]
+	current.Store(firstReg)
+
+	client := createReportClient(t, db)
+	store := reports.NewStoreWithRegistry(db.Writer, current.Load, func() time.Time { return instant("2026-11-01T12:00:00Z") })
+	ctx, day := context.Background(), "2026-11-01"
+
+	// 初始目录下 beta 未收录，会被静默跳过。
+	rev1 := prepared(t, 1, usage("alpha", 10, 5, 5), usage("beta", 20, 10, 10))
+	if _, err := store.Apply(ctx, client, day, rev1); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, db.Reader, `SELECT total_tokens FROM daily_stats WHERE day=? AND client_id=? AND model_id=0`, day, client); got != 10 {
+		t.Fatalf("initial total_tokens = %d, want 10", got)
+	}
+
+	// 热切换至包含 beta 的新目录：旧修订幂等重试不重算，新修订立即按新目录纳入 beta。
+	secondReg := reportRegistry(t, db, `{"model_name":"alpha","alias":[],"prices":{}},{"model_name":"beta","alias":[],"prices":{}}`)
+	current.Store(secondReg)
+
+	if _, err := store.Apply(ctx, client, day, rev1); err != nil {
+		t.Fatalf("idempotent retry after hot swap: %v", err)
+	}
+	if got := scalar(t, db.Reader, `SELECT total_tokens FROM daily_stats WHERE day=? AND client_id=? AND model_id=0`, day, client); got != 10 {
+		t.Fatalf("idempotent retry changed total_tokens to %d", got)
+	}
+	if _, err := store.Apply(ctx, client, day, prepared(t, 2, usage("alpha", 10, 5, 5), usage("beta", 20, 10, 10))); err != nil {
+		t.Fatalf("new revision after hot swap: %v", err)
+	}
+	if got := scalar(t, db.Reader, `SELECT total_tokens FROM daily_stats WHERE day=? AND client_id=? AND model_id=0`, day, client); got != 30 {
+		t.Fatalf("hot-swapped total_tokens = %d, want 30", got)
 	}
 }
