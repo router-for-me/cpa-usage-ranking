@@ -477,7 +477,20 @@ func TestSlowReportBodyDoesNotOccupyDecoder(t *testing.T) {
 		t.Fatal("server did not start reading body")
 	}
 	expectRevision(t, f.report(t, day, testSecret(2), reportJSON, nil), 200, "1")
-	<-done
+	const wait = 8 * time.Second // client timeout is 9s; the server should answer after its 5s body deadline
+	select {
+	case <-done:
+	case <-time.After(wait):
+		// Unblock the client's body read before waiting for the request goroutine;
+		// otherwise a regressed deadline would leave this test hanging.
+		pipe.CloseWithError(errors.New("slow body test timed out"))
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("slow body request did not finish after closing the pipe")
+		}
+		t.Fatalf("slow body: request did not finish within %s", wait)
+	}
 	if requestErr != nil || status != http.StatusRequestTimeout {
 		t.Fatalf("slow body: got %d %v, want 408", status, requestErr)
 	}
