@@ -61,14 +61,19 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+CURRENT_SCHEMA_VERSION = 1
+
+
 def require_current_schema(db):
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-    expected = {"clients", "client_writers", "registration_requests", "models", "report_window",
+    expected = {"schema_migrations", "clients", "client_writers", "registration_requests", "models", "report_window",
                 "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts"}
-    require(expected <= tables and "schema_migrations" not in tables, f"unexpected database schema: {tables}")
+    require(expected <= tables, f"unexpected database schema: {tables}")
+    versions = [row[0] for row in db.execute("SELECT version FROM schema_migrations ORDER BY version")]
+    require(versions == list(range(1, CURRENT_SCHEMA_VERSION + 1)),
+            f"unexpected database migrations: {versions}")
     columns = {row[1] for row in db.execute("PRAGMA table_info(clients)")}
-    require({"github_id", "server_id", "avatar_id", "avatar_url", "withdrawn", "ranking_hidden"} <= columns
-            and "token_hash" not in columns and "cpa_uuid" not in columns,
+    require({"github_id", "server_id", "avatar_id", "avatar_url", "withdrawn", "ranking_hidden"} <= columns,
             "unexpected seat columns")
     reg_columns = {row[1] for row in db.execute("PRAGMA table_info(registration_requests)")}
     require({"id", "server_id", "avatar_id", "avatar_url"} <= reg_columns,

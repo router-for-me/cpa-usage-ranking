@@ -2,7 +2,7 @@
 
 [English](storage.md) · [返回 README](../README.zh.md)
 
-服务端仅依赖单个本地 SQLite 数据库，启动时直接初始化当前表结构——无需外部数据库服务，也不创建示例参与者或迁移旧版表结构。
+服务端仅依赖单个本地 SQLite 数据库，启动时自动完成基线表结构初始化与按序事务版本迁移——无需外部数据库服务，也不预置示例参与者。
 
 ## 存储引擎、文件位置与连接池
 
@@ -22,10 +22,11 @@
 
 ## 核心表结构概览
 
-启动时在单事务内幂等创建当前表结构与索引，并在提交前校验 `clients` 与 `registration_requests` 的必需列；不兼容的旧版表结构会整体回滚并拒绝启动，结构不兼容变更需使用全新数据库。
+启动时先在 `IMMEDIATE` 事务内幂等创建 `v1.0.0` 基线表结构与 `schema_migrations` 版本账本，随后按序逐版本在独立 `IMMEDIATE` 事务中执行未应用的增量迁移（结构/数据变更与版本号写入原子提交），并校验 `clients` 与 `registration_requests` 的必需列。已有的 `v1.0.0` 数据库可就地无损升级（第 `1` 版迁移为 `clients` 与 `registration_requests` 补齐 `avatar_url` 列，完整保留既有席位与历史统计）；缺失必需列或高于当前二进制版本的数据库会回滚当前未完成事务并拒绝启动。
 
 | 表名 | 主键与职责 |
 | --- | --- |
+| `schema_migrations` | 正整数主键 `version`；记录已应用的 `v1.0.0` 之后增量事务迁移版本（当前最新版本 `1`：补齐 `clients.avatar_url` 与 `registration_requests.avatar_url`） |
 | `clients` | 自增正整数 `id`；唯一席位 `(github_id, server_id)`；`display_name`、回退 `avatar_id`、同步的 GitHub `avatar_url`（不可用时为空串 `""`，有效时限 `https://avatars.githubusercontent.com/...` 且 `≤512` 字节）、`created_at_ms`；独立的 `disabled`、`ranking_hidden`、`withdrawn` 标志 |
 | `client_writers` | `(id, client_id)` 与全局唯一 32 字节 `SHA-256` `token_hash`（不存凭据原文，不跨席位改绑） |
 | `registration_requests` | `WITHOUT ROWID`（主键 `id`）；有界 OAuth 请求（最长 `10m` 有效、全站最多 `2,000` 笔未过期；容量满时 `denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，提前回收后 `complete` 返回 `410 registration_request_expired`），保存 `server_id`、`return_to`（省略时为空串 `""`）、可空正整数 `avatar_id`（省略时为 `NULL`）、临时 `github_id` / `display_name` / 白名单 `avatar_url`（完成后清空为 `NULL`）、摘要、state/PKCE 与完成结果 |

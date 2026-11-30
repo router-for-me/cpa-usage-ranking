@@ -2,7 +2,7 @@
 
 [简体中文](storage.zh.md) · [README](../README.md)
 
-The server uses a single local SQLite database initialized directly to the current schema on startup—no external database server is required, and no sample participants or legacy-schema migrations are performed.
+The server uses a single local SQLite database initialized on startup with the baseline schema and ordered transactional migrations—no external database server is required, and no sample participants are seeded.
 
 ## Engine, File Location, and Connection Pools
 
@@ -22,10 +22,11 @@ Read transactions run on independent WAL snapshots without blocking writes. Both
 
 ## Schema Overview
 
-Schema initialization runs inside one transaction on startup, creates the current tables idempotently, and verifies required columns on `clients` and `registration_requests` before committing. Incompatible legacy schemas are rolled back and rejected on startup; deploy against a fresh database when the schema changes incompatibly.
+On startup, schema initialization creates the `v1.0.0` baseline tables and `schema_migrations` ledger inside an `IMMEDIATE` transaction, then applies each unapplied incremental migration (`Migration{Version, Apply}`) atomically in its own `IMMEDIATE` transaction—recording the version alongside its schema/data changes and verifying required columns on `clients` and `registration_requests`. Existing `v1.0.0` databases upgrade in place (migration `1` adds `avatar_url` to `clients` and `registration_requests` while preserving seats and historical stats). Databases missing required columns or created by newer schema versions roll back the failing transaction and fail startup cleanly.
 
 | Table | Key & Purpose |
 | --- | --- |
+| `schema_migrations` | Positive integer `PRIMARY KEY` `version`; records applied post-`v1.0.0` transactional migrations (current version `1`: `clients.avatar_url` and `registration_requests.avatar_url`) |
 | `clients` | Positive `AUTOINCREMENT` `id`; unique `(github_id, server_id)` seat; `display_name`, fallback `avatar_id`, synced GitHub `avatar_url` (`""` when unavailable or `https://avatars.githubusercontent.com/...`, `<= 512` bytes), `created_at_ms`; independent `disabled`, `ranking_hidden`, `withdrawn` flags |
 | `client_writers` | `(id, client_id)` and globally unique 32-byte `SHA-256` `token_hash` per writer (never raw credentials, never rebound across seats) |
 | `registration_requests` | `WITHOUT ROWID` keyed by `id`; bounded OAuth requests (up to `10m`, max `2,000` unexpired; when full, terminal `denied`, `failed`, or oldest `completed` rows may be evicted early so `complete` returns `410 registration_request_expired`) storing `server_id`, `return_to` (`""` when omitted), nullable positive `avatar_id` (`NULL` when omitted), transient `github_id` / `display_name` / allowlisted `avatar_url` (cleared to `NULL` on completion), writer digest, state/PKCE, and completion result |

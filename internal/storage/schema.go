@@ -6,9 +6,26 @@ import (
 	"fmt"
 )
 
-// InitSchema atomically initializes a new database or reopens the current schema.
-// It does not upgrade or convert databases from other schemas.
+// CurrentSchemaVersion 为当前二进制内置的最新 schema_migrations 版本号。
+const CurrentSchemaVersion = 1
+
+var schemaMigrations = []Migration{
+	{Version: 1, Apply: migrateV1AddAvatarURL},
+}
+
+// InitSchema 初始化 v1.0.0 基线表结构与 schema_migrations 账本，并按顺序执行增量迁移。
+// 缺失必需列或高于当前二进制版本的数据库会回滚当前未完成事务并拒绝启动。
 func InitSchema(ctx context.Context, writer *sql.DB) error {
+	if err := initBaselineSchema(ctx, writer); err != nil {
+		return err
+	}
+	if err := Migrate(ctx, writer, schemaMigrations); err != nil {
+		return err
+	}
+	return verifyCurrentSchema(ctx, writer)
+}
+
+func initBaselineSchema(ctx context.Context, writer *sql.DB) error {
 	tx, err := writer.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin schema initialization: %w", err)
@@ -21,7 +38,6 @@ func InitSchema(ctx context.Context, writer *sql.DB) error {
 		server_id TEXT NOT NULL CHECK (length(server_id) = 36),
 		display_name TEXT NOT NULL,
 		avatar_id INTEGER NOT NULL CHECK (avatar_id > 0),
-		avatar_url TEXT NOT NULL DEFAULT '' CHECK (typeof(avatar_url) = 'text' AND length(avatar_url) <= 512 AND (avatar_url = '' OR avatar_url GLOB 'https://avatars.githubusercontent.com/?*')),
 		disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
 		created_at_ms INTEGER NOT NULL,
 		ranking_hidden INTEGER NOT NULL DEFAULT 0 CHECK (ranking_hidden IN (0, 1)),
@@ -49,7 +65,6 @@ func InitSchema(ctx context.Context, writer *sql.DB) error {
 		verifier TEXT,
 		github_id INTEGER,
 		display_name TEXT,
-		avatar_url TEXT CHECK (avatar_url IS NULL OR (typeof(avatar_url) = 'text' AND length(avatar_url) <= 512 AND (avatar_url = '' OR avatar_url GLOB 'https://avatars.githubusercontent.com/?*'))),
 		client_id INTEGER REFERENCES clients(id)
 	) WITHOUT ROWID;
 	CREATE INDEX IF NOT EXISTS registration_requests_expiry ON registration_requests(expires_at_ms);
@@ -124,20 +139,29 @@ func InitSchema(ctx context.Context, writer *sql.DB) error {
 		username TEXT NOT NULL UNIQUE,
 		password_hash BLOB NOT NULL,
 		created_at_ms INTEGER NOT NULL
+	);
+	CREATE TABLE IF NOT EXISTS schema_migrations (
+		version INTEGER PRIMARY KEY CHECK (typeof(version) = 'integer' AND version > 0)
 	)`)
 	if err != nil {
 		return fmt.Errorf("initialize schema: %w", err)
 	}
-	for _, check := range []struct {
-		table   string
-		columns []string
-	}{
-		{"clients", []string{"id", "github_id", "server_id", "display_name", "avatar_id", "avatar_url", "disabled", "created_at_ms", "ranking_hidden", "withdrawn"}},
-		{"registration_requests", []string{"id", "token_hash", "server_id", "return_to", "avatar_id", "expires_at_ms", "stage", "state", "browser_hash", "verifier", "github_id", "display_name", "avatar_url", "client_id"}},
-	} {
-		if err := requireColumns(ctx, tx, check.table, check.columns); err != nil {
-			return err
-		}
+	if err := requireColumns(ctx, tx, "clients",
+		[]string{"id", "github_id", "server_id", "display_name", "avatar_id", "disabled", "created_at_ms", "ranking_hidden", "withdrawn"},
+	); err != nil {
+		return err
+	}
+	if err := requireColumns(ctx, tx, "registration_requests",
+		[]string{"id", "token_hash", "server_id", "return_to", "avatar_id", "expires_at_ms", "stage", "state", "browser_hash", "verifier", "github_id", "display_name", "client_id"},
+	); err != nil {
+		return err
+	}
+	var appliedMax int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&appliedMax); err != nil {
+		return fmt.Errorf("inspect migration ledger: %w", err)
+	}
+	if appliedMax > CurrentSchemaVersion {
+		return fmt.Errorf("unsupported schema migration version %d (supported up to %d)", appliedMax, CurrentSchemaVersion)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit schema initialization: %w", err)
@@ -145,25 +169,88 @@ func InitSchema(ctx context.Context, writer *sql.DB) error {
 	return nil
 }
 
-func requireColumns(ctx context.Context, tx *sql.Tx, table string, required []string) error {
+// migrateV1AddAvatarURL 为 v1.0.0 的 clients 与 registration_requests 表补齐 GitHub 头像列及约束。
+func migrateV1AddAvatarURL(ctx context.Context, tx *sql.Tx) error {
+	clientsCols, err := inspectColumns(ctx, tx, "clients")
+	if err != nil {
+		return err
+	}
+	if col, exists := clientsCols["avatar_url"]; !exists {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE clients ADD COLUMN avatar_url TEXT NOT NULL DEFAULT '' CHECK (typeof(avatar_url) = 'text' AND length(avatar_url) <= 512 AND (avatar_url = '' OR avatar_url GLOB 'https://avatars.githubusercontent.com/?*'))`); err != nil {
+			return fmt.Errorf("add clients.avatar_url: %w", err)
+		}
+	} else if col.colType != "TEXT" || col.notNull != 1 {
+		return fmt.Errorf("incompatible schema: table %q column %q has unexpected definition", "clients", "avatar_url")
+	}
+
+	reqCols, err := inspectColumns(ctx, tx, "registration_requests")
+	if err != nil {
+		return err
+	}
+	if col, exists := reqCols["avatar_url"]; !exists {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE registration_requests ADD COLUMN avatar_url TEXT CHECK (avatar_url IS NULL OR (typeof(avatar_url) = 'text' AND length(avatar_url) <= 512 AND (avatar_url = '' OR avatar_url GLOB 'https://avatars.githubusercontent.com/?*')))`); err != nil {
+			return fmt.Errorf("add registration_requests.avatar_url: %w", err)
+		}
+	} else if col.colType != "TEXT" || col.notNull != 0 {
+		return fmt.Errorf("incompatible schema: table %q column %q has unexpected definition", "registration_requests", "avatar_url")
+	}
+	return nil
+}
+
+func verifyCurrentSchema(ctx context.Context, writer *sql.DB) error {
+	tx, err := writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin schema verification: %w", err)
+	}
+	defer tx.Rollback()
+	if err := requireColumns(ctx, tx, "clients",
+		[]string{"id", "github_id", "server_id", "display_name", "avatar_id", "avatar_url", "disabled", "created_at_ms", "ranking_hidden", "withdrawn"},
+	); err != nil {
+		return err
+	}
+	if err := requireColumns(ctx, tx, "registration_requests",
+		[]string{"id", "token_hash", "server_id", "return_to", "avatar_id", "expires_at_ms", "stage", "state", "browser_hash", "verifier", "github_id", "display_name", "avatar_url", "client_id"},
+	); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit schema verification: %w", err)
+	}
+	return nil
+}
+
+type columnMeta struct {
+	colType string
+	notNull int
+}
+
+func inspectColumns(ctx context.Context, tx *sql.Tx, table string) (map[string]columnMeta, error) {
 	rows, err := tx.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
 	if err != nil {
-		return fmt.Errorf("inspect %s columns: %w", table, err)
+		return nil, fmt.Errorf("inspect %s columns: %w", table, err)
 	}
 	defer rows.Close()
-	existing := make(map[string]struct{}, len(required))
+	existing := make(map[string]columnMeta)
 	for rows.Next() {
 		var cid int
 		var name, colType string
 		var notNull, pk int
 		var defaultValue sql.NullString
 		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
-			return fmt.Errorf("scan %s column info: %w", table, err)
+			return nil, fmt.Errorf("scan %s column info: %w", table, err)
 		}
-		existing[name] = struct{}{}
+		existing[name] = columnMeta{colType: colType, notNull: notNull}
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate %s column info: %w", table, err)
+		return nil, fmt.Errorf("iterate %s column info: %w", table, err)
+	}
+	return existing, nil
+}
+
+func requireColumns(ctx context.Context, tx *sql.Tx, table string, required []string) error {
+	existing, err := inspectColumns(ctx, tx, table)
+	if err != nil {
+		return err
 	}
 	for _, column := range required {
 		if _, ok := existing[column]; !ok {
