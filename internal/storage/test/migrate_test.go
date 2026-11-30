@@ -206,14 +206,18 @@ func TestMigrationInitializationErrorIsReturned(t *testing.T) {
 	}
 }
 
-func TestNewerSchemaMigrationVersionIsRejected(t *testing.T) {
+func TestNewerSchemaMigrationVersionIsRejectedWithoutMutatingSchema(t *testing.T) {
 	db := openDatabase(t, filepath.Join(t.TempDir(), "ranking.db"))
 	if err := storage.InitSchema(context.Background(), db.Writer); err != nil {
 		t.Fatal(err)
 	}
-	execSQL(t, db.Writer, `INSERT INTO schema_migrations(version) VALUES (99)`)
+	// 模拟未来更高版本已移除某个基线索引并记录版本 99：旧二进制必须在提交前完整回滚基线 DDL。
+	execSQL(t, db.Writer, `DROP INDEX clients_ranking_hidden_id; INSERT INTO schema_migrations(version) VALUES (99)`)
 	if err := storage.InitSchema(context.Background(), db.Writer); err == nil || !strings.Contains(err.Error(), "unsupported schema migration version 99") {
 		t.Fatalf("expected newer schema version rejection, got: %v", err)
+	}
+	if queryInt(t, db.Reader, "SELECT COUNT(*) FROM sqlite_schema WHERE name='clients_ranking_hidden_id'") != 0 {
+		t.Fatal("rejected newer schema still committed baseline DDL")
 	}
 	if err := storage.Migrate(context.Background(), db.Writer, []storage.Migration{sqlMigration(1, "SELECT 1")}); err == nil || !strings.Contains(err.Error(), "unsupported schema migration version 99") {
 		t.Fatalf("expected Migrate newer version rejection, got: %v", err)
