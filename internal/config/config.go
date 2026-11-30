@@ -26,6 +26,7 @@ type Config struct {
 	TrustedProxies                   []string
 	RegistrationIPv6By64             bool
 	RegistrationRequests             registration.RequestLimits
+	MaxSeatsPerGitHubAccount         int
 	RegistrationAllowedReturnOrigins []string
 	GitHub                           *registration.GitHubOptions
 	RegistrationEnabled              bool
@@ -47,6 +48,7 @@ func Load() (Config, error) {
 		RegistrationIPv6By64: true, RegistrationEnabled: true, RegistrationMaxBodyBytes: 4096,
 		RegistrationRequests:        registration.DefaultRequestLimits(),
 		ClientAuthRequestsPerSecond: network.DefaultClientAuthRequestsPerSecond,
+		MaxSeatsPerGitHubAccount:    registration.DefaultMaxSeatsPerGitHubAccount,
 		ReportIngestion:             reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
 		DailyRetentionDays:   reports.DefaultMaintenanceOptions().DailyRetentionDays,
 		CacheRefreshInterval: cache.DefaultRefreshInterval,
@@ -109,6 +111,7 @@ func Load() (Config, error) {
 		key    string
 		target *int
 	}{
+		{"RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", &cfg.MaxSeatsPerGitHubAccount},
 		{"RANKING_REGISTRATION_SOURCE_REQUESTS", &cfg.RegistrationRequests.SourceRequests},
 		{"RANKING_REGISTRATION_GLOBAL_REQUESTS", &cfg.RegistrationRequests.GlobalRequests},
 		{"RANKING_REGISTRATION_REQUEST_MAX_SOURCES", &cfg.RegistrationRequests.MaxSources},

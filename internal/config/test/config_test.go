@@ -17,7 +17,7 @@ func clearEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, key := range []string{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", "RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
+	for _, key := range []string{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", "RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -126,11 +126,12 @@ func TestInvalidValues(t *testing.T) {
 	}
 }
 
-func TestRegistrationReturnOrigins(t *testing.T) {
+func TestRegistrationAccountSecurityOptions(t *testing.T) {
 	clearEnvironment(t)
+	t.Setenv("RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "2")
 	t.Setenv("RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", "https://app.example, http://internal.test:8000")
 	cfg, err := config.Load()
-	if err != nil || len(cfg.RegistrationAllowedReturnOrigins) != 2 {
+	if err != nil || cfg.MaxSeatsPerGitHubAccount != 2 || len(cfg.RegistrationAllowedReturnOrigins) != 2 {
 		t.Fatalf("account options: %+v %v", cfg, err)
 	}
 	for _, invalid := range []string{"https://app.example/return", "https://app.example?", "https://login@app.example"} {
@@ -148,7 +149,7 @@ func TestClientAuthLimit(t *testing.T) {
 	if err != nil || cfg.ClientAuthRequestsPerSecond != 600 {
 		t.Fatalf("limit configuration: %+v %v", cfg, err)
 	}
-	for _, name := range []string{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND"} {
+	for _, name := range []string{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT"} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, "0")
 			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), name) {

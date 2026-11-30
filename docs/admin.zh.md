@@ -34,7 +34,8 @@
 主管理员与普通管理员均可访问 `/admin/users` 与 `/admin/leaderboards`。
 
 - **用户管理（`/admin/users`）**：列出所有已注册席位（含未上报、正常、封禁及主动退出席位，不含管理员账号），显示内部 ID、头像/昵称（默认优先展示经白名单校验的 GitHub `avatar_url` 并附带 `referrerpolicy="no-referrer"`，缺失或加载失败时依次回退至席位内置 `avatar_id`、目录默认头像与品牌中性图标）与实例 `server_id`、注册 UTC 时间、席位状态（正常 / 已封禁 / 已退出）与榜单状态（正常在榜 / 已下榜 / 未在榜）。`GET /v1/admin/users` 返回 `id`、`github_id`、`server_id`、`display_name`、`avatar_id`、可空 `avatar_url`、`disabled`、`withdrawn`、`ranking_hidden`、`created_at`，并支持 `disabled`、`hidden`、`withdrawn` 布尔筛选。单个搜索框（`q`，自动清理首尾空白）同时支持昵称字面子串、精确正整数 `id` / `github_id` 以及不区分大小写的 `server_id` 子串查询，采用游标分页（默认每页 `50` 条，接口上限 `100` 条），绝不返回凭据、摘要或日报正文。
-- **封禁 / 解封（`disabled`）**：作用于该 `client_id` 席位及其全部上报端（同一 GitHub 账号下其他 `server_id` 的席位不受影响）。封禁后拒绝后续上报（包括已鉴权但尚在等待最终写事务的请求），并从全部五榜、六个后端周期及评分参考样本中排除，不删除历史统计。状态接口显式设置 `disabled: true/false`（幂等）。
+- **封禁 / 解封（`disabled`）**：作用于该 `client_id` 席位及其全部上报端（默认仅改变当前席位，同账号其他已有席位不受影响；但只要仍有席位封禁，该账号就不能创建新席位）。封禁后拒绝后续上报（包括已鉴权但尚在等待最终写事务的请求），并从全部五榜、六个后端周期及评分参考样本中排除，不删除历史统计。状态接口显式设置 `disabled: true/false`（幂等）。
+- **按 GitHub 账号封禁 / 解封（API）**：`PUT /v1/admin/users/{id}/ban` 传 `{"disabled":true,"scope":"github_account"}`，其中 `{id}` 为 `github_id`，一次变更全部已有席位；传 `false` 批量解封。须通过同源和 CSRF 校验，未知账号返回 `404`。省略 `scope` 时 `{id}` 仍指 `client_id`。
 - **下榜 / 恢复（`ranking_hidden`）**：同时提供于 `/admin/users` 列表操作列（方便直接治理未进入前百名的用户）以及 `/admin/leaderboards` 的**当前榜单**与**已下榜用户**视图。下榜在评分**之前**将该席位从全部五榜、六个后端周期及参考样本中排除，但仍继续接收其每日上报，直到管理员手动恢复；跨自然周期或重启不会自动清除。
 
 ### 管理状态矩阵（未主动退出时）

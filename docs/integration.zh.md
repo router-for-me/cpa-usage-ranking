@@ -112,6 +112,7 @@ Content-Type: application/json
 
 **席位归属、资料同步与恢复规则：**
 - **席位主键**：由 **`(GitHub 数字用户 ID, server_id)`** 唯一确定。同一组合新增上报端时共用席位；同一凭据不可改绑到其他席位。
+- **账号席位上限**：默认每个 GitHub 账号最多 5 个席位（含已退出席位）。已有未封禁席位可继续绑定上报端；若账号下任一席位封禁，则拒绝创建新席位。
 - **授权完成自动同步资料**：每次走完 GitHub 授权并完成绑定（含 `201 Created` 新建席位、以及 `200 OK` 已有席位重授权或退榜重回）时，服务端取本次拉取的 GitHub `name`（为空或不含可见字符时回退至 `login`），经 Unicode NFKC 规范化、清理控制/行段分隔与双向控制字符、去首尾空白并按完整码点边界安全截断至 `≤32` 码点且 `≤128` UTF-8 字节（须含可见内容），自动更新到 `clients.display_name`；同时校验并同步 GitHub 用户的 `avatar_url`（仅限 `https://avatars.githubusercontent.com/...`、`≤512` 字节；缺失或非法时降级为空串 / JSON `null`，不阻断授权）至 `clients.avatar_url`。排行榜与用户列表默认优先展示 `avatar_url`，仅当其为 `null` 或加载失败时依次回退至内置头像库（席位 `avatar_id` → 目录 `default_avatar_id` → 品牌中性图标）。若本次 `start` 显式提交了 `avatar_id`，则同步更新回退 `clients.avatar_id`；若未提交（省略或 `null`），新席位取目录默认头像（`"1"`），老席位保留原回退 `avatar_id` 不变。**客户端提醒：用户未主动选择回退头像时请省略 `avatar_id`，不要硬编码默认传 `"1"`。** 发生退榜恢复、昵称变更、`avatar_url` 变更或回退 `avatar_id` 变更时，事务提交后会自动触发异步榜单缓存刷新。允许重名，展示时按纯文本转义渲染；不单独提供日常改资料接口。
 - **关闭新注册时放行老凭据**：当已配置 GitHub OAuth 且 `RANKING_REGISTRATION_ENABLED=false` 时，已在 `client_writers` 绑定过的老凭据仍可正常执行 `start` → `authorize` → `complete`（支持老设备丢包重试与退榜重回），仅陌生未绑定凭据返回 `503 registration_closed`。
 - **丢包恢复**：`start` 响应丢失时用原凭据重新开始注册；`complete` 超时或丢包时，在记录尚未过期且未被容量淘汰前可用原 `request_id` 和原凭据重试；若已过期或在全站 2,000 笔容量满时被提前回收（返回 `410 registration_request_expired`），保留**原凭据**直接重新执行 `start` → 授权 → `complete`（须使用同一 GitHub 账号与 `server_id`，无需等满 10 分钟）。
@@ -352,6 +353,7 @@ GET /v1/leaderboards/{board}/{period}
 | `404` / `405` | `not_found`、`method_not_allowed` | 检查路径与 HTTP 方法 |
 | `408` | `request_timeout` | 上报正文未在 `5s` 内读完；退避后可重试原修订号与正文 |
 | `409` | `revision_conflict`（附带 `revision`） | 核对本地持久化状态与并发写入后再修正 |
+| `409` | `github_account_seat_limit` | 达到该 GitHub 账号席位上限，不能创建新的 `server_id` 席位 |
 | `410` | `registration_request_expired` | 请求已过期或终态记录被提前回收；保留原凭据，如需继续参榜可直接重新开始注册并授权（无需等满 10 分钟） |
 | `410` | `expired_day` | 停止补报该日期，不得把数据挪到其他日期 |
 | `413` | `request_too_large` | 精简正文体积，不得拆成增量 `PUT` |

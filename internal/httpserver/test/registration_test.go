@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/auth"
 	"cpa-usage-ranking/internal/avatars"
 	"cpa-usage-ranking/internal/clients"
@@ -648,4 +649,68 @@ func TestRegistrationHTTPInvalidAvatarInputs(t *testing.T) {
 	closed := newRegistrationFixture(t, closedSettings)
 	requireHTTPError(t, closed.send(t, withRawAvatar(`"999"`), secret, nil), 503, "registration_closed")
 	requireHTTPError(t, closed.send(t, withRawAvatar(`"0"`), secret, nil), 400, "invalid_request")
+}
+
+func TestGitHubSeatLimitThroughHTTP(t *testing.T) {
+	settings := defaultRegistrationSettings()
+	f := newRegistrationFixture(t, settings)
+	const githubID = 4242
+	register := func(i int, dest string) registrationResponse {
+		t.Helper()
+		secret := testSecret(byte(i + 1))
+		id := f.start(t, secret, fmt.Sprintf("550e8400-e29b-41d4-a716-%012d", i+1), dest)
+		f.approve(t, id, githubID, "Account", "account", dest)
+		return f.complete(t, secret, id)
+	}
+	for i := range 5 {
+		if got := register(i, returnURL); got.status != 201 {
+			t.Fatalf("seat %d: %d %s", i, got.status, got.body)
+		}
+	}
+	requireHTTPError(t, register(5, returnURL), 409, "github_account_seat_limit")
+}
+
+func TestAdminGitHubAccountBanBlocksRegistrationAndCanBeLifted(t *testing.T) {
+	f := newRegistrationFixture(t, defaultRegistrationSettings())
+	ctx := context.Background()
+	service, err := admin.New(admin.Owner{Username: "owner", Password: "isolated-test-password"}, f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refreshes int
+	if err := httpserver.MountAdmin(f.router, service, nil, quietLogger(), httpserver.AdminHTTPOptions{RequestRefresh: func() { refreshes++ }}); err != nil {
+		t.Fatal(err)
+	}
+	cookie, owner := adminLoginCookie(t, service, "owner", "isolated-test-password")
+	const githubID = 4242
+	for i := range 2 {
+		secret := testSecret(byte(i + 1))
+		id := f.start(t, secret, fmt.Sprintf("550e8400-e29b-41d4-a716-%012d", i+1), returnURL)
+		f.approve(t, id, githubID, "Account", "account", returnURL)
+		if r := f.complete(t, secret, id); r.status != 201 {
+			t.Fatal(r.status, string(r.body))
+		}
+	}
+	const path = "/v1/admin/users/4242/ban"
+	const ban = `{"disabled":true,"scope":"github_account"}`
+	if got := adminCall(f.router, "PUT", path, ban, cookie, "", "https://ranking.test", true).Code; got != 403 {
+		t.Fatal(got)
+	}
+	if got := adminCall(f.router, "PUT", path, ban, cookie, owner.CSRF, "https://ranking.test", true).Code; got != 200 {
+		t.Fatal(got)
+	}
+	var disabled int
+	if err := f.db.Reader.QueryRowContext(ctx, `SELECT count(*) FROM clients WHERE github_id=4242 AND disabled=1`).Scan(&disabled); err != nil || disabled != 2 {
+		t.Fatalf("account seats disabled: %d %v", disabled, err)
+	}
+	secret := testSecret(3)
+	id := f.start(t, secret, "550e8400-e29b-41d4-a716-000000000003", returnURL)
+	f.approve(t, id, githubID, "Account", "account", returnURL)
+	requireHTTPError(t, f.complete(t, secret, id), 403, "client_disabled")
+	if got := adminCall(f.router, "PUT", path, `{"disabled":false,"scope":"github_account"}`, cookie, owner.CSRF, "https://ranking.test", true).Code; got != 200 {
+		t.Fatal(got)
+	}
+	if r := f.complete(t, secret, id); r.status != 201 || refreshes != 2 {
+		t.Fatal(r.status, string(r.body), refreshes)
+	}
 }

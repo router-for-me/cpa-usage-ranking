@@ -27,6 +27,7 @@ var (
 	ErrInvalidRequest     = errors.New("invalid registration request")
 	ErrInvalidAvatar      = errors.New("invalid avatar selection")
 	ErrWrongCredential    = errors.New("registration credential mismatch")
+	ErrSeatLimit          = errors.New("GitHub account seat limit reached")
 	ErrRegistrationClosed = errors.New("new registration is closed")
 	ErrExpired            = errors.New("registration request expired")
 	ErrPending            = errors.New("registration authorization pending")
@@ -35,6 +36,7 @@ var (
 )
 
 const PendingRetryAfter = 2 * time.Second
+const DefaultMaxSeatsPerGitHubAccount = 5
 
 var (
 	serverIDPattern      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -65,17 +67,18 @@ type Result struct {
 }
 
 type Options struct {
-	Enabled              bool
-	TTL                  time.Duration
-	Capacity             int
-	Now                  func() time.Time
-	RequestRefresh       func()
-	PublicOrigin         string
-	AllowedReturnOrigins []string
+	Enabled                  bool
+	TTL                      time.Duration
+	Capacity                 int
+	Now                      func() time.Time
+	RequestRefresh           func()
+	MaxSeatsPerGitHubAccount int
+	PublicOrigin             string
+	AllowedReturnOrigins     []string
 }
 
 func DefaultOptions() Options {
-	return Options{Enabled: true, TTL: 10 * time.Minute, Capacity: 2000}
+	return Options{Enabled: true, TTL: 10 * time.Minute, Capacity: 2000, MaxSeatsPerGitHubAccount: DefaultMaxSeatsPerGitHubAccount}
 }
 
 type Service struct {
@@ -90,6 +93,9 @@ type Service struct {
 func NewService(db *storage.DB, catalog *avatars.Catalog, options Options) (*Service, error) {
 	if db == nil || db.Reader == nil || db.Writer == nil || catalog == nil || catalog.DefaultID() <= 0 || options.TTL < time.Millisecond || options.Capacity <= 0 {
 		return nil, fmt.Errorf("invalid registration options")
+	}
+	if options.MaxSeatsPerGitHubAccount <= 0 {
+		return nil, fmt.Errorf("invalid GitHub account seat limit")
 	}
 	origins, err := returnOriginSet(options.AllowedReturnOrigins)
 	if err != nil {
@@ -402,6 +408,17 @@ func (s *Service) Complete(ctx context.Context, hash clients.CredentialHash, id 
 	profileChanged := false
 	nextAvatarURL := profiles.NormalizeGitHubAvatarURL(avatarURL.String)
 	if newSeat {
+		var count int
+		var banned bool
+		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(disabled),0) FROM clients WHERE github_id=?`, githubID.Int64).Scan(&count, &banned); err != nil {
+			return Result{}, err
+		}
+		if banned {
+			return Result{}, clients.ErrDisabled
+		}
+		if count >= s.options.MaxSeatsPerGitHubAccount {
+			return Result{}, ErrSeatLimit
+		}
 		seatAvatarID := s.catalog.DefaultID()
 		if avatarID.Valid {
 			seatAvatarID = avatarID.Int64

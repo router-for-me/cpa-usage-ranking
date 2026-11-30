@@ -238,6 +238,8 @@ func writeRegistrationError(c *gin.Context, err error) {
 		writeError(c, http.StatusForbidden, "client_withdrawn", "Client has withdrawn")
 	case errors.Is(err, clients.ErrDisabled):
 		writeError(c, http.StatusForbidden, "client_disabled", "Client is disabled")
+	case errors.Is(err, registration.ErrSeatLimit):
+		writeError(c, http.StatusConflict, "github_account_seat_limit", "GitHub account seat limit reached")
 	case errors.Is(err, registration.ErrDenied):
 		writeError(c, http.StatusForbidden, "github_authorization_denied", "GitHub authorization was denied")
 	case errors.Is(err, registration.ErrExpired):
