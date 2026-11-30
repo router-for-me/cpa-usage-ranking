@@ -100,6 +100,7 @@ docker compose -p cpa-ranking up -d --no-build
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
+| `RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND` | `32` | 上报和退出认证前每 IPv4 或 IPv6 `/64` 的共享 `1s` 窗口额度（全站上限 `2048`） |
 | `RANKING_REPORT_MAX_BODY_BYTES` | `524288` | 单次上报 JSON 正文最大字节数（`512 KiB`；gzip 压缩流与解压后体积均受此限制） |
 | `RANKING_REPORT_MAX_ITEMS` | `1024` | 单次上报原始模型项上限（匹配目录前） |
 | `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | 上报正文并发读取与解码上限 |

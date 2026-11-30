@@ -15,13 +15,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const reportRoute = "/v1/clients/report/:utc_day"
+
 // MountReports binds identity before admission, decoding or writing. Neither
 // the JSON body nor query parameters may select a different client.
 func MountReports(router *gin.Engine, authenticator *auth.Authenticator, admission *reports.Admission, writer *reports.Writer, maxBodyBytes int64) error {
 	if authenticator == nil || admission == nil || writer == nil || maxBodyBytes <= 0 {
 		return fmt.Errorf("invalid report HTTP configuration")
 	}
-	mountExact(router, http.MethodPut, "/v1/clients/report/:utc_day", ClientAuthentication(authenticator), func(c *gin.Context) {
+	mountExact(router, http.MethodPut, reportRoute, ClientAuthentication(authenticator), func(c *gin.Context) {
 		client, ok := AuthenticatedClient(c)
 		if !ok {
 			writeError(c, http.StatusInternalServerError, "internal_error", "Internal server error")

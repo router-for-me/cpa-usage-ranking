@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -390,4 +391,36 @@ func TestReportHTTPQueueFullAndShutdown(t *testing.T) {
 		t.Fatal(result.Err)
 	}
 	requireHTTPError(t, f.report(t, "2026-11-01", testSecret(1), reportJSON, nil), 503, "report_overloaded")
+}
+
+func TestClientRequestRateLimitBeforeCredentialLookup(t *testing.T) {
+	f := reportSetup(t, defaultRegistrationSettings(), generousReportLimits(), nil)
+	httpserver.MountWithdraw(f.router, f.repo, nil)
+	// Use a well-formed but unregistered credential, so the allowed requests
+	// reach SQLite rather than failing credential syntax validation.
+	secret := testSecret(42)
+	attempt := func(method, path, peer string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, nil)
+		r.RemoteAddr = peer
+		r.Header.Set("Authorization", "Bearer "+secret)
+		w := httptest.NewRecorder()
+		f.router.ServeHTTP(w, r)
+		return w
+	}
+	const reportPath = "/v1/clients/report/2026-11-01"
+	for range 32 {
+		if got := attempt(http.MethodPut, reportPath, "[2001:db8::1]:1234").Code; got != 401 {
+			t.Fatalf("within source budget: got %d", got)
+		}
+	}
+	for _, req := range [][2]string{{http.MethodPut, reportPath}, {http.MethodPost, "/v1/clients/withdraw"}} {
+		w := attempt(req[0], req[1], "[2001:db8::2]:5678")
+		if w.Code != 429 || w.Header().Get("Retry-After") != "1" {
+			t.Fatalf("%s within exhausted /64: got %d %s", req[0], w.Code, w.Body)
+		}
+	}
+	if got := attempt(http.MethodPut, reportPath, "[2001:db8:0:1::1]:1234").Code; got != 401 {
+		t.Fatalf("independent source: got %d", got)
+	}
 }

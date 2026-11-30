@@ -17,7 +17,7 @@ func clearEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, key := range []string{"RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
+	for _, key := range []string{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -123,5 +123,22 @@ func TestInvalidValues(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestClientAuthLimit(t *testing.T) {
+	clearEnvironment(t)
+	t.Setenv("RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "600")
+	cfg, err := config.Load()
+	if err != nil || cfg.ClientAuthRequestsPerSecond != 600 {
+		t.Fatalf("limit configuration: %+v %v", cfg, err)
+	}
+	for _, name := range []string{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "0")
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("accepted nonpositive value for %s: %v", name, err)
+			}
+		})
 	}
 }

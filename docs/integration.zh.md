@@ -354,7 +354,7 @@ GET /v1/leaderboards/{board}/{period}
 | `410` | `expired_day` | 停止补报该日期，不得把数据挪到其他日期 |
 | `413` | `request_too_large` | 精简正文体积，不得拆成增量 `PUT` |
 | `415` | `unsupported_media_type` | 改用 `application/json` 及 `identity` 或 `gzip` 编码 |
-| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`report_rate_limited`、`report_capacity` | 至少等待 `Retry-After` 秒并叠加随机抖动后重试 |
+| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`client_request_rate_limited`<br>`report_rate_limited`、`report_capacity` | 至少等待 `Retry-After` 秒并叠加随机抖动后重试 |
 | `503` | `report_overloaded` | 保留原 `revision` 与正文，遵守 `Retry-After` 指数退避重试 |
 | `503` | `registration_closed` | 暂停新注册；不影响已有端上报，也不影响未过期注册请求的完成恢复 |
 | `503` | `leaderboard_unavailable` | 首轮缓存尚未就绪，延迟重试，不要伪装为空榜 |
@@ -369,6 +369,7 @@ GET /v1/leaderboards/{board}/{period}
 | 注册请求体上限 | `4,096` 字节 | 可配置 |
 | 开始注册请求额度 | 每来源 `20` 次、全局 `200` 次 / `1m` 窗口；最多 `10,000` 个活跃来源 | 可配置 |
 | 注册事务状态 | 最长 `10m` 有效；全站最多保留 `2,000` 笔未过期事务（容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，之后 `complete` 返回 `410 registration_request_expired`） | 固定常量 |
+| 上报与退出认证前额度 | 每 IP / IPv6 `/64` 共 `32` 次、全站 `2048` 次 / `1s` 窗口 | 可调整每来源额度 |
 | 上报正文与条目上限 | `524,288` 字节（`512 KiB`）；`1,024` 条原始模型项（匹配目录前） | 可配置 |
 | 单席位上报额度（同席各端共用） | 每 `10s` 补充 `1` 个令牌，突发 `10`（单席限流拒绝不消耗全局额度） | 可配置 |
 | 全局上报额度 | 每 `5ms` 补充 `1` 个令牌，突发 `400` | 可配置 |

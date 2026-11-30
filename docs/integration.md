@@ -354,7 +354,7 @@ Business API errors use the JSON envelope below. Branch on HTTP status and `erro
 | `410` | `expired_day` | Stop retrying that UTC day; never move its data into another date |
 | `413` | `request_too_large` | Reduce payload size; never split one day into incremental `PUT`s |
 | `415` | `unsupported_media_type` | Send `application/json` with `identity` or `gzip` encoding |
-| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`report_rate_limited`, `report_capacity` | Wait at least `Retry-After` seconds plus random jitter before retrying |
+| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`client_request_rate_limited`<br>`report_rate_limited`, `report_capacity` | Wait at least `Retry-After` seconds plus random jitter before retrying |
 | `503` | `report_overloaded` | Keep original `revision` and payload; obey `Retry-After` with exponential backoff |
 | `503` | `registration_closed` | Pause new registrations; existing writers and unexpired recovery retries continue |
 | `503` | `leaderboard_unavailable` | First cache round not ready yet; retry later without displaying a fake empty board |
@@ -369,6 +369,7 @@ Deployers can tune configurable defaults via [environment variables](deployment.
 | Registration request body | `4,096` bytes | Yes |
 | Registration start rate | `20`/source and `200` global per `1m` window; max `10,000` sources | Yes |
 | Registration transactions | Up to `10m` lifetime; max `2,000` unexpired transactions server-wide (when full, terminal `denied`, `failed`, or oldest `completed` records may be evicted early; `complete` then returns `410 registration_request_expired`) | Fixed |
+| Pre-authentication budget for report and withdraw | Shared `32` per IP / IPv6 `/64`, `2048` globally per `1s` window | Per-source limit is configurable |
 | Report body and items | `524,288` bytes (`512 KiB`); `1,024` raw items (before catalog matching) | Yes |
 | Report rate per seat (shared by writers) | `1` token per `10s`, burst `10` (per-seat rejections do not consume global budget) | Yes |
 | Global report rate | `1` token per `5ms`, burst `400` | Yes |

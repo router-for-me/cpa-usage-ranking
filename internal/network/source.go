@@ -1,4 +1,4 @@
-// Package network derives registration rate-limit sources, never client identities.
+// Package network derives rate-limit sources, never client identities.
 package network
 
 import (
@@ -7,6 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+const DefaultClientAuthRequestsPerSecond = 32
 
 var ErrInvalidSource = errors.New("invalid registration source address")
 

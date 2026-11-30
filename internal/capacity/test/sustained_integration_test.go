@@ -101,7 +101,7 @@ func sustainedActualHTTPAndSQLiteConservation(t *testing.T, suffix string) {
 		t.Fatal(err)
 	}
 	defer writer.Close(ctx)
-	router := httpserver.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	router := httpserver.NewRouterWithClientLimit(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, 2048)
 	if err = httpserver.MountReports(router, auth.NewAuthenticator(repo), admission, writer, int64(limits.MaxBodyBytes)); err != nil {
 		t.Fatal(err)
 	}

@@ -100,6 +100,7 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND` | `32` | Shared pre-authentication `1s` limit for report and withdraw per IPv4 or IPv6 `/64` (fixed global cap `2048`) |
 | `RANKING_REPORT_MAX_BODY_BYTES` | `524288` | Max JSON body bytes per report (`512 KiB`; applies to compressed and decompressed gzip bodies) |
 | `RANKING_REPORT_MAX_ITEMS` | `1024` | Max raw model items per report (before catalog matching) |
 | `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | Max concurrent request body reads and decodes |
