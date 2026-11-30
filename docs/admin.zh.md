@@ -53,9 +53,9 @@
 
 ## 会话安全与 Docker 挂载
 
-- **会话与 CSRF**：服务端内存会话固定 `8h`（上限 `1024` 个活跃会话，满额时淘汰最早到期的旧会话以避免锁死管理员登录；重启后清空）。Cookie 默认 `HttpOnly`、`SameSite=Strict`、`Secure`。登录（`POST /v1/admin/session`）要求同源 JSON（容忍省略 `Content-Type` 与未知扩展字段，显式非 JSON 返回 `415`）；登出及管理员账号 `DELETE` 接口仅需同源校验与 `X-CSRF-Token`，无需携带请求体。客户端 Bearer 凭据不可用于管理登录。
+- **会话与 CSRF**：服务端内存会话固定 `8h`（上限 `1024` 个活跃会话，满额时淘汰最早到期的旧会话以避免锁死管理员登录；重启后清空）。HTTPS 会话使用 `__Host-ranking_admin`（路径 `/`、无 `Domain`，`HttpOnly`、`SameSite=Strict`、`Secure`）；仅显式启用的本地 HTTP 使用 `ranking_admin`。登录（`POST /v1/admin/session`）要求同源 JSON（容忍省略 `Content-Type` 与未知扩展字段，显式非 JSON 返回 `415`）；登出及管理员账号 `DELETE` 接口仅需同源校验与 `X-CSRF-Token`，无需携带请求体。客户端 Bearer 凭据不可用于管理登录。
 - **登录限流**：每来源每分钟 `5` 次、全站每分钟 `2000` 次（防止外部扫描耗尽全局额度连坐锁死管理员），复用部署的可信代理与 IPv6 `/64` 来源解析规则（与客户端注册限流独立，详见[部署、配置与运维指南](deployment.zh.md#反向代理安全与来源识别)）。
-- **HTTPS 与反向代理**：生产环境必须经由列入 `RANKING_TRUSTED_PROXIES` 的受信任 HTTPS 反向代理访问。在可信代理连接下，同源校验自动取 `X-Forwarded-Proto` 逗号首段（不区分大小写）、采信合法单值 `X-Forwarded-Host`，并在比对 `Origin` 与目标 Host 时忽略大小写且剥离协议默认端口（`:443` / `:80`）。若开启后台但未配置 `RANKING_TRUSTED_PROXIES`（且未启用本地 HTTP 开关），启动会打印明确告警日志，前端在收到 `https_required` / `same_origin_required` 时也会展示对应的反向代理排查提示。仅本地或容器隔离 HTTP 测试可显式设置 `RANKING_ADMIN_ALLOW_INSECURE_LOCAL_HTTP=true`（仍严格校验 `Origin` 与 `X-CSRF-Token`；切勿对公网开启）。
+- **HTTPS 与反向代理**：生产环境必须经由列入 `RANKING_TRUSTED_PROXIES` 的受信任 HTTPS 反向代理访问。在可信代理连接下，同源校验自动取 `X-Forwarded-Proto` 逗号分隔的最右值（不区分大小写）、采信合法单值 `X-Forwarded-Host`，并在比对 `Origin` 与目标 Host 时忽略大小写且剥离协议默认端口（`:443` / `:80`）。若开启后台但未配置 `RANKING_TRUSTED_PROXIES`（且未启用本地 HTTP 开关），启动会打印明确告警日志，前端在收到 `https_required` / `same_origin_required` 时也会展示对应的反向代理排查提示。仅本地或容器隔离 HTTP 测试可显式设置 `RANKING_ADMIN_ALLOW_INSECURE_LOCAL_HTTP=true`（仍严格校验 `Origin` 与 `X-CSRF-Token`；切勿对公网开启）。
 
 ### Docker 只读挂载示例
 
