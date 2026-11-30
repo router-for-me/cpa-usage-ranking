@@ -7,10 +7,11 @@ import (
 )
 
 // CurrentSchemaVersion 为当前二进制内置的最新 schema_migrations 版本号。
-const CurrentSchemaVersion = 1
+const CurrentSchemaVersion = 2
 
 var schemaMigrations = []Migration{
 	{Version: 1, Apply: migrateV1AddAvatarURL},
+	{Version: 2, Apply: migrateV2AddReportingClient},
 }
 
 // InitSchema 初始化 v1.0.0 基线表结构与 schema_migrations 账本，并按顺序执行增量迁移。
@@ -197,6 +198,18 @@ func migrateV1AddAvatarURL(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// migrateV2AddReportingClient 为各上报端保存可公开的面板标识，旧上报端默认为空。
+func migrateV2AddReportingClient(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE client_writers ADD COLUMN reporting_client TEXT NOT NULL DEFAULT ''
+		CHECK (length(reporting_client) <= 64 AND reporting_client NOT GLOB '*[^a-z0-9-]*' AND reporting_client NOT GLOB '-*')`); err != nil {
+		return fmt.Errorf("add client_writers.reporting_client: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE INDEX client_writers_reporting_client ON client_writers(client_id, reporting_client) WHERE reporting_client<>''`); err != nil {
+		return fmt.Errorf("index client_writers.reporting_client: %w", err)
+	}
+	return nil
+}
+
 func verifyCurrentSchema(ctx context.Context, writer *sql.DB) error {
 	tx, err := writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -211,6 +224,9 @@ func verifyCurrentSchema(ctx context.Context, writer *sql.DB) error {
 	if err := requireColumns(ctx, tx, "registration_requests",
 		[]string{"id", "token_hash", "server_id", "return_to", "avatar_id", "expires_at_ms", "stage", "state", "browser_hash", "verifier", "github_id", "display_name", "avatar_url", "client_id"},
 	); err != nil {
+		return err
+	}
+	if err := requireColumns(ctx, tx, "client_writers", []string{"reporting_client"}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

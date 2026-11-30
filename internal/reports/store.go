@@ -128,6 +128,11 @@ func (s *Store) applyOnce(ctx context.Context, conn *sql.Conn, writerID int64, d
 		ON CONFLICT(day,writer_id) DO UPDATE SET revision=excluded.revision,digest=excluded.digest`, day, writerID, clientID, prepared.revision, prepared.digest[:]); err != nil {
 		return 0, fmt.Errorf("write report version: %w", err)
 	}
+	if prepared.reportingClient != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE client_writers SET reporting_client=? WHERE id=? AND reporting_client<>?`, prepared.reportingClient, writerID, prepared.reportingClient); err != nil {
+			return 0, fmt.Errorf("update reporting client: %w", err)
+		}
+	}
 	for _, key := range sortedKeys(old) {
 		if _, ok := rows[key]; !ok {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM daily_stats WHERE day=? AND client_id=? AND model_id=?`, day, clientID, key.ModelID); err != nil {

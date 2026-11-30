@@ -330,20 +330,24 @@ func TestReportHTTPDatabaseFailureNeverConfirms(t *testing.T) {
 	if _, err := f.db.Writer.Exec(`CREATE TRIGGER fail_report BEFORE UPDATE ON daily_stats WHEN NEW.model_id>0 BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	changed := strings.Replace(strings.Replace(reportJSON, `"revision":"1"`, `"revision":"2"`, 1), `"total_tokens":"10"`, `"total_tokens":"11"`, 1)
+	changed := strings.Replace(strings.Replace(reportJSON, `"revision":"1"`, `"reporting_client":"oh-my-cpa","revision":"2"`, 1), `"total_tokens":"10"`, `"total_tokens":"11"`, 1)
 	r := f.report(t, day, testSecret(1), changed, nil)
 	requireHTTPError(t, r, 500, "internal_error")
 	if strings.Contains(string(r.body), "injected") || strings.Contains(string(r.body), testSecret(1)) || strings.Contains(string(r.body), changed) {
 		t.Fatal("database error leaked data")
 	}
 	var revision, sum int64
+	var reportingClient string
+	if err := f.db.Reader.QueryRow(`SELECT reporting_client FROM client_writers WHERE client_id=?`, client.ID).Scan(&reportingClient); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.db.Reader.QueryRow(`SELECT revision FROM daily_writer_versions WHERE client_id=?`, client.ID).Scan(&revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.Reader.QueryRow(`SELECT sum(total_tokens) FROM daily_stats WHERE client_id=?`, client.ID).Scan(&sum); err != nil {
 		t.Fatal(err)
 	}
-	if revision != 1 || sum != 20 {
+	if revision != 1 || sum != 20 || reportingClient != "" {
 		t.Fatal("database failure left a partial report")
 	}
 }

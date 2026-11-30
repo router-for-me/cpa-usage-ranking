@@ -288,7 +288,7 @@ func lifecycleEntry(rank int, identity publicIdentity, metric string) leaderboar
 		url := identity.AvatarURL
 		avatarURL = &url
 	}
-	return leaderboard.Entry{Rank: rank, ClientID: strconv.FormatInt(identity.ID, 10), DisplayName: identity.Name, AvatarID: strconv.FormatInt(identity.AvatarID, 10), AvatarURL: avatarURL, Metric: metric}
+	return leaderboard.Entry{Rank: rank, ClientID: strconv.FormatInt(identity.ID, 10), DisplayName: identity.Name, AvatarID: strconv.FormatInt(identity.AvatarID, 10), AvatarURL: avatarURL, ReportingClients: []string{}, Metric: metric}
 }
 
 func (f *lifecycleRuntime) assertCombined(t *testing.T, when time.Time, alice, bob publicIdentity) {
@@ -313,6 +313,42 @@ func (f *lifecycleRuntime) assertCombined(t *testing.T, when time.Time, alice, b
 	a.Details = &leaderboard.OverallDetails{TotalTokens: "100", RequestCount: "4", SuccessRate: "75.00", CacheReadRate: &cacheAlice, TTFTMeanMS: &ttftAlice}
 	b.Details = &leaderboard.OverallDetails{TotalTokens: "35", RequestCount: "2", SuccessRate: "100.00", CacheReadRate: &cacheBob}
 	f.assertBoard(t, "overall", "all", "0001-01-01", "", when, []leaderboard.Entry{a, b})
+}
+
+func TestReportingClientsShareOneSeatWithoutSummingUsage(t *testing.T) {
+	dir := t.TempDir()
+	catalogPath := filepath.Join(dir, "models.json")
+	if err := os.WriteFile(catalogPath, []byte(`{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{}}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var clock atomic.Int64
+	when := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	clock.Store(when.UnixNano())
+	f := startLifecycle(t, filepath.Join(dir, "reporting-clients.db"), catalogPath, &clock, true)
+	const day = "2026-11-02"
+	a, b, c, legacy := testSecret(1), testSecret(2), testSecret(3), testSecret(4)
+	alice := f.register(t, a, 1, "Alice")
+	if second, third := f.register(t, b, 1, "Alice"), f.register(t, c, 1, "Alice"); second.ID != alice.ID || third.ID != alice.ID {
+		t.Fatal("panels using the same GitHub identity and CPA instance did not share a seat")
+	}
+	bob := f.register(t, legacy, 2, "Bob")
+	withClient := func(report, client string) string {
+		return `{"reporting_client":` + strconv.Quote(client) + `,` + report[1:]
+	}
+	expectRevision(t, f.report(t, day, a, withClient(reportJSON, "oh-my-cpa"), nil), 200, "1")
+	expectRevision(t, f.report(t, day, b, withClient(reportJSON, "cpa-usage-keeper"), nil), 200, "1")
+	expectRevision(t, f.report(t, day, c, withClient(reportJSON, "cpa-usage-keeper"), nil), 200, "1")
+	requireHTTPError(t, f.report(t, day, a, withClient(lifecycleCorrection, "https://private.test"), nil), 422, "invalid_report")
+	expectRevision(t, f.report(t, day, a, withClient(reportJSON, "other-client"), nil), 200, "1")
+	expectRevision(t, f.report(t, day, a, lifecycleCorrection, nil), 200, "2")
+	expectRevision(t, f.report(t, day, b, withClient(reportJSON, "other-client"), nil), 200, "1")
+	expectRevision(t, f.report(t, day, legacy, reportJSON, nil), 200, "1")
+	when = when.Add(time.Second)
+	clock.Store(when.UnixNano())
+	f.waitRound(t, when)
+	entry := lifecycleEntry(1, alice, "60")
+	entry.ReportingClients = []string{"cpa-usage-keeper", "oh-my-cpa"}
+	f.assertBoard(t, "usage", "today", day, "2026-11-03", when, []leaderboard.Entry{entry, lifecycleEntry(2, bob, "10")})
 }
 
 func TestCompleteIngestionLifecycle(t *testing.T) {

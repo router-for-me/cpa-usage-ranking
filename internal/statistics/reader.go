@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"cpa-usage-ranking/internal/periods"
@@ -33,9 +34,10 @@ type Selection struct {
 }
 
 type Profile struct {
-	DisplayName string
-	AvatarID    int64
-	AvatarURL   string
+	DisplayName      string
+	AvatarID         int64
+	AvatarURL        string
+	ReportingClients []string
 }
 
 type Snapshot struct {
@@ -106,7 +108,9 @@ func (r *Reader) Read(ctx context.Context, s Selection) (Snapshot, error) {
 	columns := `s.client_id,s.total_tokens,s.input_tokens,s.output_tokens,s.cache_read_tokens,s.cache_write_tokens,s.reasoning_tokens,s.request_count,s.success_count,s.ttft_sum_ms,s.ttft_samples,s.latency_sum_ms,s.latency_samples`
 	join := ""
 	if s.Public {
-		columns += `,c.display_name,c.avatar_id,c.avatar_url`
+		columns += `,c.display_name,c.avatar_id,c.avatar_url,
+			COALESCE((SELECT group_concat(DISTINCT w.reporting_client ORDER BY w.reporting_client)
+				FROM client_writers w WHERE w.client_id=c.id AND w.reporting_client<>''),'')`
 		join = ` JOIN clients c ON c.id=s.client_id AND c.disabled=0 AND c.ranking_hidden=0 AND c.withdrawn=0`
 	}
 	query := `SELECT ` + columns + ` FROM period_stats s` + join + ` WHERE s.kind=? AND s.model_id=?`
@@ -153,9 +157,10 @@ func (r *Reader) merge(ctx context.Context, tx *sql.Tx, result *Snapshot, overfl
 		var id int64
 		var m reports.Metrics
 		var profile Profile
+		var reportingClients string
 		values := []any{&id, &m.TotalTokens, &m.InputTokens, &m.OutputTokens, &m.CacheReadTokens, &m.CacheWriteTokens, &m.ReasoningTokens, &m.RequestCount, &m.SuccessCount, &m.TTFTSumMS, &m.TTFTSamples, &m.LatencySumMS, &m.LatencySamples}
 		if result.Profiles != nil {
-			values = append(values, &profile.DisplayName, &profile.AvatarID, &profile.AvatarURL)
+			values = append(values, &profile.DisplayName, &profile.AvatarID, &profile.AvatarURL, &reportingClients)
 		}
 		if err := rows.Scan(values...); err != nil {
 			return fmt.Errorf("scan statistics: %w", err)
@@ -184,7 +189,10 @@ func (r *Reader) merge(ctx context.Context, tx *sql.Tx, result *Snapshot, overfl
 			continue
 		}
 		result.Rows[id] = merged
-		if result.Profiles != nil {
+		if result.Profiles != nil && !exists {
+			if reportingClients != "" {
+				profile.ReportingClients = strings.Split(reportingClients, ",")
+			}
 			result.Profiles[id] = profile
 		}
 	}
