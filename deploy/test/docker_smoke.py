@@ -264,7 +264,11 @@ class Smoke:
         first, second = self.prefix + "-first", self.prefix + "-second"
         self.run(first, OAUTH_ENV)
         base = self.ready(first)
-        require(expect_json(base, "/healthz", 200) == {"status": "ok"}, "liveness response")
+        health = expect_json(base, "/healthz", 200)
+        require(health.get("status") == "ok" and set(health) == {"status", "version", "commit"}
+                and all(isinstance(value, str) and value for value in health.values()),
+                f"liveness response: {health}")
+        print(f"build version={health['version']} commit={health['commit']}", flush=True)
         require(expect_json(base, "/readyz", 200) == {"status": "ready"}, "readiness response")
         status, html, _ = request(base, "/")
         require(status == 200 and b"<html" in html.lower(), "frontend index missing")

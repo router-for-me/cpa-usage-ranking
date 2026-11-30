@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
+	"cpa-usage-ranking/internal/buildinfo"
 	"cpa-usage-ranking/internal/httpserver"
 	"github.com/gin-gonic/gin"
 )
@@ -52,6 +54,22 @@ func TestRouteBoundaries(t *testing.T) {
 				t.Fatalf("body = %v", body)
 			}
 		})
+	}
+}
+
+func TestHealthzReportsBuildInfo(t *testing.T) {
+	router := httpserver.NewRouter(quietLogger())
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	info := buildinfo.Get()
+	// 公开探针只允许这三个字段，新增字段须同时更新本断言。
+	want := map[string]string{"status": "ok", "version": info.Version, "commit": info.Commit}
+	if rec.Code != http.StatusOK || !reflect.DeepEqual(body, want) {
+		t.Fatalf("healthz = %d %v, want %v", rec.Code, body, want)
 	}
 }
 

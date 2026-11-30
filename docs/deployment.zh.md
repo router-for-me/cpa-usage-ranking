@@ -77,7 +77,8 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | 已日结单日总计保留天数（范围 `1`–`36500`） |
 | `RANKING_HEALTHCHECK_URL` | 镜像：`http://127.0.0.1:8080/healthz` | 仅用于容器 `HEALTHCHECK`（Go 进程不读取） |
 
-- **探针约定**：`GET` / `HEAD /healthz` 存活时返回 `200 {"status":"ok"}`（镜像默认 `HEALTHCHECK` 探测此接口，避免高写入负载下触发容器误重启；改端口时须同步更新 `RANKING_HEALTHCHECK_URL`）。`GET` / `HEAD /readyz` 在目录、首轮榜单缓存及带 `1s` 短时复用/并发合并的只读 SQLite 探针就绪后返回 `200 {"status":"ready"}`（不再争抢唯一写连接），否则返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`。
+- **探针约定**：`GET` / `HEAD /healthz` 存活时返回 `200 {"status":"ok","version":…,"commit":…}`（镜像默认 `HEALTHCHECK` 探测此接口，避免高写入负载下触发容器误重启；改端口时须同步更新 `RANKING_HEALTHCHECK_URL`）。`GET` / `HEAD /readyz` 在目录、首轮榜单缓存及带 `1s` 短时复用/并发合并的只读 SQLite 探针就绪后返回 `200 {"status":"ready"}`（不再争抢唯一写连接），否则返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`。
+- **构建信息**：服务启动时首条 `service starting` 日志输出 `version`、`commit`、`commit_time`、`go_version` 与 `platform`，匿名公开的 `/healthz` 仅返回 `version` 与 `commit`，便于核对线上部署版本且不暴露运行时细节。GHCR 发布镜像写入发布标签（或 `dev-…` 名称）与完整提交 SHA；`make build` 写入 `git describe` 结果；未注入构建信息时（例如直接 `docker build`）`version` 为 `dev`、`commit` 为 `unknown`，可通过 `--build-arg VERSION=… --build-arg COMMIT=… --build-arg COMMIT_TIME=…` 指定。
 
 ### 反向代理与 GitHub OAuth 注册
 

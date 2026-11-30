@@ -79,6 +79,11 @@ jobs:
           pull: true
           push: true
           tags: ${{ steps.policy.outputs.tags }}
+          # Validated by the policy script; reported by the startup log and /healthz.
+          build-args: |
+            VERSION=${{ steps.policy.outputs.version }}
+            COMMIT=${{ steps.policy.outputs.commit }}
+            COMMIT_TIME=${{ steps.policy.outputs.commit_time }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: |

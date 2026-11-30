@@ -16,6 +16,7 @@ import (
 	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/auth"
 	"cpa-usage-ranking/internal/avatars"
+	"cpa-usage-ranking/internal/buildinfo"
 	"cpa-usage-ranking/internal/cache"
 	"cpa-usage-ranking/internal/clients"
 	"cpa-usage-ranking/internal/config"
@@ -32,6 +33,7 @@ import (
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	logger.Info("service starting", buildinfo.Get().LogAttrs()...)
 	if err := run(logger); err != nil {
 		logger.Error("service stopped", "error", err.Error())
 		os.Exit(1)

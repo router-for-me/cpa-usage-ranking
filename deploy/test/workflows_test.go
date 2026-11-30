@@ -313,8 +313,10 @@ func TestPublicationNeedsChecksAndPolicyAndIsOnlyWriter(t *testing.T) {
 	build := findStep(t, pub, "Build and publish both architectures")
 	if !strings.HasPrefix(build.Uses, "docker/build-push-action@") || build.With["push"] != true ||
 		build.With["platforms"] != "linux/amd64,linux/arm64" || build.With["tags"] != "${{ steps.policy.outputs.tags }}" ||
-		build.With["build-args"] != nil {
-		t.Fatal("publish must use validated tags, both platforms and Dockerfile build defaults")
+		build.With["build-args"] != "VERSION=${{ steps.policy.outputs.version }}\n"+
+			"COMMIT=${{ steps.policy.outputs.commit }}\n"+
+			"COMMIT_TIME=${{ steps.policy.outputs.commit_time }}\n" {
+		t.Fatal("publish must use validated tags, both platforms and only policy-validated build metadata args")
 	}
 	policyIndex, loginIndex, buildIndex := -1, -1, -1
 	for i, s := range pub.Steps {

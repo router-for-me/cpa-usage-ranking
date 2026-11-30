@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"cpa-usage-ranking/internal/buildinfo"
 	"github.com/gin-gonic/gin"
 )
 
@@ -41,8 +42,12 @@ func NewRouterWithReadiness(logger *slog.Logger, ready func(context.Context) boo
 		}()
 		c.Next()
 	})
+	// 存活探针为匿名公开接口：仅报告版本与提交，便于核对部署；
+	// 不暴露提交时间、Go 运行时或平台等可辅助指纹识别的细节（这些仅写入启动日志）。
+	info := buildinfo.Get()
+	health := healthBody{Status: "ok", Version: info.Version, Commit: info.Commit}
 	healthz := func(c *gin.Context) {
-		writeJSON(c, http.StatusOK, gin.H{"status": "ok"})
+		writeJSON(c, http.StatusOK, health)
 	}
 	readyz := func(c *gin.Context) {
 		if ready != nil && ready(c.Request.Context()) {
@@ -63,6 +68,12 @@ func NewRouterWithReadiness(logger *slog.Logger, ready func(context.Context) boo
 		writeError(c, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed")
 	})
 	return router
+}
+
+type healthBody struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
 }
 
 // mountExact mounts a route directly without trailing-slash redirects.
