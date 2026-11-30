@@ -12,6 +12,9 @@ export const en = {
     switchToEn: 'Switch language to English',
     switchToZh: 'Switch language to Chinese',
   },
+  footer: {
+    githubAria: 'GitHub repository',
+  },
   publicPage: {
     eyebrow: 'LEADERBOARDS',
     title: 'CPA Usage',
@@ -192,6 +195,9 @@ export const zh: Messages = {
     languageGroup: '语言切换',
     switchToEn: '切换为英文',
     switchToZh: '切换为中文',
+  },
+  footer: {
+    githubAria: 'GitHub 仓库',
   },
   publicPage: {
     eyebrow: 'LEADERBOARDS',

@@ -28,12 +28,17 @@ test('loads the real leaderboard without an introduction or health card', async 
   await expect(page.getByRole('heading', { name: 'Waiting for first usage report' })).toBeVisible()
   await expect(page.getByText(/ABOUT THE RANKING|LIVE CONNECTION/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Check service connection|检查服务连接/ })).toHaveCount(0)
-  const footer = page.locator('.brand-footer')
-  await expect(footer).toHaveText('CPA Usage Ranking')
+  const footer = page.locator('.site-footer')
+  await expect(footer.locator('.footer-brand')).toHaveText('© 2026 CPA Usage Ranking')
   await expect(footer.locator('img')).toHaveAttribute('src', '/assets/brand/logo.svg')
-  const box = (await footer.locator('span').boundingBox())!
+  await expect(footer.getByRole('link', { name: 'License' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking/blob/main/LICENSE')
+  await expect(footer.getByRole('link', { name: 'GitHub repository' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
+  const lineBox = (await footer.locator('.footer-line').boundingBox())!
+  const brandBox = (await footer.locator('.footer-brand').boundingBox())!
+  const githubBox = (await footer.locator('.footer-github').boundingBox())!
   const footerBox = (await footer.boundingBox())!
-  expect(Math.abs(box.x + box.width / 2 - footerBox.x - footerBox.width / 2)).toBeLessThan(1)
+  expect(Math.abs(lineBox.x + lineBox.width / 2 - footerBox.x - footerBox.width / 2)).toBeLessThan(1)
+  expect(Math.abs((brandBox.y + brandBox.height / 2) - (githubBox.y + githubBox.height / 2))).toBeLessThan(2)
   await page.screenshot({ path: info.outputPath('desktop.png'), fullPage: true })
   expect(healthRequests).toEqual([])
   expect(errors).toEqual([])
@@ -62,12 +67,17 @@ for (const width of [320, 375, 768]) {
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByRole('navigation')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-    const footer = page.locator('.brand-footer')
-    await expect(footer).toHaveText('CPA Usage Ranking')
+    const footer = page.locator('.site-footer')
+    await expect(footer.locator('.footer-brand')).toHaveText('© 2026 CPA Usage Ranking')
     await expect(footer.locator('img')).toHaveAttribute('src', '/assets/brand/logo.svg')
-    const box = (await footer.locator('span').boundingBox())!
+    const lineBox = (await footer.locator('.footer-line').boundingBox())!
     const footerBox = (await footer.boundingBox())!
-    expect(Math.abs(box.x + box.width / 2 - footerBox.x - footerBox.width / 2)).toBeLessThan(1)
+    expect(Math.abs(lineBox.x + lineBox.width / 2 - footerBox.x - footerBox.width / 2)).toBeLessThan(1)
+    if (width >= 375) {
+      const brandBox = (await footer.locator('.footer-brand').boundingBox())!
+      const githubBox = (await footer.locator('.footer-github').boundingBox())!
+      expect(Math.abs((brandBox.y + brandBox.height / 2) - (githubBox.y + githubBox.height / 2))).toBeLessThan(2)
+    }
     await expect(page.getByText(/ABOUT THE RANKING|LIVE CONNECTION/)).toHaveCount(0)
     if (width === 375) await page.screenshot({ path: info.outputPath('mobile.png'), fullPage: true })
   })

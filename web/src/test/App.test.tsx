@@ -175,14 +175,25 @@ describe('application shell', () => {
     expect(fetcher).toHaveBeenCalledWith('/v1/leaderboards/overall/yesterday', expect.anything())
   })
 
-  it('keeps only the project logo and name in the public footer', async () => {
+  it('renders the brand, copyright, license link, and GitHub link in the public footer', async () => {
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : empty))))
+    const user = userEvent.setup()
     render(<App />)
     const footer = screen.getByRole('contentinfo')
-    expect(footer).toHaveTextContent(/^CPA Usage Ranking$/)
+    expect(footer.querySelector('.footer-brand')).toHaveTextContent(/^© 2026 CPA Usage Ranking$/)
     expect(footer.querySelector('img')).toHaveAttribute('src', '/assets/brand/logo.svg')
+    const license = within(footer).getByRole('link', { name: 'License' })
+    expect(license).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking/blob/main/LICENSE')
+    expect(license).toHaveAttribute('target', '_blank')
+    expect(license).toHaveAttribute('rel', 'noreferrer')
+    const github = within(footer).getByRole('link', { name: 'GitHub repository' })
+    expect(github).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
+    expect(github).toHaveAttribute('target', '_blank')
+    expect(github).toHaveAttribute('rel', 'noreferrer')
     expect(footer.querySelector('p')).not.toBeInTheDocument()
     await screen.findByRole('heading', { name: 'Today · Overall' })
+    await user.click(screen.getByRole('button', { name: 'Switch language to Chinese' }))
+    expect(within(footer).getByRole('link', { name: 'GitHub 仓库' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
   })
 
   it('shows only the leaderboard without an introduction or health check', async () => {
