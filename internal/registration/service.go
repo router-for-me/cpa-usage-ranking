@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -64,11 +65,13 @@ type Result struct {
 }
 
 type Options struct {
-	Enabled        bool
-	TTL            time.Duration
-	Capacity       int
-	Now            func() time.Time
-	RequestRefresh func()
+	Enabled              bool
+	TTL                  time.Duration
+	Capacity             int
+	Now                  func() time.Time
+	RequestRefresh       func()
+	PublicOrigin         string
+	AllowedReturnOrigins []string
 }
 
 func DefaultOptions() Options {
@@ -81,11 +84,23 @@ type Service struct {
 	catalog          *avatars.Catalog
 	options          Options
 	authorizeLimiter *RequestLimiter
+	returnOrigins    map[string]struct{}
 }
 
 func NewService(db *storage.DB, catalog *avatars.Catalog, options Options) (*Service, error) {
 	if db == nil || db.Reader == nil || db.Writer == nil || catalog == nil || catalog.DefaultID() <= 0 || options.TTL < time.Millisecond || options.Capacity <= 0 {
 		return nil, fmt.Errorf("invalid registration options")
+	}
+	origins, err := returnOriginSet(options.AllowedReturnOrigins)
+	if err != nil {
+		return nil, err
+	}
+	if options.PublicOrigin != "" {
+		origin, ok := parseReturnOrigin(options.PublicOrigin)
+		if !ok {
+			return nil, fmt.Errorf("invalid registration public origin")
+		}
+		origins[origin] = struct{}{}
 	}
 	if options.Now == nil {
 		options.Now = time.Now
@@ -99,7 +114,7 @@ func NewService(db *storage.DB, catalog *avatars.Catalog, options Options) (*Ser
 	if err != nil {
 		return nil, err
 	}
-	return &Service{reader: db.Reader, writer: db.Writer, catalog: catalog, options: options, authorizeLimiter: authorizeLimiter}, nil
+	return &Service{reader: db.Reader, writer: db.Writer, catalog: catalog, options: options, authorizeLimiter: authorizeLimiter, returnOrigins: origins}, nil
 }
 
 func opaqueToken() string {
@@ -140,6 +155,58 @@ func httpURL(raw string) (*url.URL, bool) {
 	return u, true
 }
 
+func originKey(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	} else {
+		n, _ := strconv.ParseUint(port, 10, 16) // checked by httpURL
+		port = strconv.FormatUint(n, 10)
+	}
+	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+func parseReturnOrigin(raw string) (string, bool) {
+	u, ok := httpURL(raw)
+	if !ok || (u.EscapedPath() != "" && u.EscapedPath() != "/") || strings.ContainsAny(raw, "?#") {
+		return "", false
+	}
+	return originKey(u), true
+}
+
+func returnOriginSet(raw []string) (map[string]struct{}, error) {
+	origins := make(map[string]struct{}, len(raw))
+	for _, item := range raw {
+		key, ok := parseReturnOrigin(item)
+		if !ok {
+			return nil, errors.New("return origins must be HTTP(S) origins without path, query or fragment")
+		}
+		origins[key] = struct{}{}
+	}
+	return origins, nil
+}
+
+func ValidateReturnOrigins(origins []string) error {
+	_, err := returnOriginSet(origins)
+	return err
+}
+
+func (s *Service) allowedReturnURL(raw string) bool {
+	u, ok := httpURL(raw)
+	if !ok {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	_, ok = s.returnOrigins[originKey(u)]
+	return ok
+}
+
 func (s *Service) isBoundCredential(ctx context.Context, queryRow func(context.Context, string, ...any) *sql.Row, tokenHash []byte) (bool, error) {
 	var exists int
 	err := queryRow(ctx, `SELECT 1 FROM client_writers WHERE token_hash=?`, tokenHash).Scan(&exists)
@@ -160,7 +227,7 @@ func (s *Service) Start(ctx context.Context, hash clients.CredentialHash, server
 	}
 	if strings.TrimSpace(returnTo) == "" {
 		returnTo = ""
-	} else if _, valid := httpURL(returnTo); !valid {
+	} else if !s.allowedReturnURL(returnTo) {
 		return "", ErrInvalidRequest
 	}
 	if !s.options.Enabled {

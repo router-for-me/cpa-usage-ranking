@@ -89,6 +89,7 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_PUBLIC_ORIGIN` | 未设置 | 公开 HTTPS 入口（`https://host[:port]`，无路径/查询/锚点；本地联调也兼容回环 `http://localhost`、`127.0.0.1`、`[::1]`） |
 | `RANKING_GITHUB_CLIENT_ID` | 未设置 | GitHub OAuth App Client ID |
 | `RANKING_GITHUB_CLIENT_SECRET` | 未设置 | GitHub OAuth App Client Secret（仅运行时注入） |
+| `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` | 空 | 逗号分隔的额外 HTTP(S) 回跳来源，填协议、主机和可选端口，不含路径、查询串或锚点 |
 | `RANKING_REGISTRATION_ENABLED` | `true` | 配置 OAuth 后是否允许新/未绑定凭据注册（设为 `false` 时仍放行已绑定老凭据恢复或退榜重回） |
 | `RANKING_REGISTRATION_MAX_BODY_BYTES` | `4096` | 注册 `start` / `complete` 请求体最大字节数 |
 | `RANKING_REGISTRATION_SOURCE_REQUESTS` | `20` | 每来源每窗口 `/register/start` 次数上限 |

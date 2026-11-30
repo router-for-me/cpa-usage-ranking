@@ -78,7 +78,7 @@ Content-Type: application/json
 ```
 
 - `server_id`：CPA 实例的持久、非零 UUID（自动清理首尾空白，同时兼容标准 36 位连字符 `8-4-4-4-12` 与 32 位无连字符十六进制 UUID，落盘规范化为 36 位小写连字符格式，仍拒绝全零 UUID；对应 CPA 配置项 `server.server-id`，可通过 CPA 的 `GET /v8/management/server/server-id` 或任意已鉴权管理接口响应头 `X-CPA-SERVER-ID` 获取）。同一 CPA 实例下的多个采集端须提交相同 `server_id`，不要各自随机生成。
-- `return_to`（可选）：无界面/CLI 客户端可直接省略、传 `null` 或空白字符串——回调核销完成后，服务端将直接返回极简静态中英双语提示页（`200 OK`、`text/html; charset=utf-8`、严格 CSP），提示授权已完成或已取消、可关闭标签页返回客户端。非空时仍须为不含用户信息的绝对 `http` 或 `https` URL（支持 `localhost`、局域网 IP、公网 IP 及域名，保留端口、路径、查询串与锚点）。切勿在其中携带密钥。
+- `return_to`（可选）：可省略、传 `null` 或空白字符串，回调后返回静态中英双语提示页（`200 OK`，严格 CSP）。非空时须为不含用户信息的绝对 HTTP(S) URL：默认只允许 `localhost`、`127.0.0.1`、`[::1]`（可带本地端口）及 `RANKING_PUBLIC_ORIGIN` 同源，其他来源须通过 `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` 显式放行。未获允许返回 `400 invalid_request`。允许时原样保留路径、查询串与锚点；切勿携带密钥。
 - `avatar_id`（可选）：无前导零的正 64 位整数十进制字符串（例如 `"12"`，字符串形式自动清理首尾空白）或正 JSON 整数（例如 `12`），须存在于 `GET /avatars/catalog.json` 目录中，用于指定当 GitHub 头像（`avatar_url`）不可用或加载失败时使用的**回退**内置头像。当用户未主动选择回退头像时（如无界面模式、自动重连恢复或同席位新增采集端），请直接**省略 `avatar_id` 或传 `null`**，切勿硬编码默认传 `"1"`——新建席位会自动使用目录默认头像（`"1"`），已有席位则会保留原回退 `avatar_id` 不被覆盖。格式错误（如 `""`、`"0"`、`0`、负数、前导零、非数字）返回 `400 invalid_request`；正整数合法但不在目录中返回 `422 invalid_avatar`。
 - `200 OK` 返回 `{"request_id":"...","authorize_url":"https://ranking.example.com/auth/github/authorize?request_id=..."}`。保存 `request_id`（最长 10 分钟有效；当全站 2,000 笔容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，提前回收后 `complete` 返回 `410 registration_request_expired`，客户端可保留原 Bearer 凭据重新开始注册，无需等满 10 分钟），并在用户浏览器中原样打开 `authorize_url`。此步骤不创建席位也不授予写入权限。
 
@@ -88,7 +88,7 @@ Content-Type: application/json
 - 带有 `Purpose` 或 `Sec-Purpose` 含 `prefetch` 的链接预览/预取请求会直接返回 `204 No Content`（`Cache-Control: no-store`），不消耗也不轮换授权状态。
 - 在进入回调核销之前（`pending` 或 `authorizing` 且未过期），用户可重复打开 `authorize_url` 重新签发最新 `(state, 浏览器 Cookie, PKCE)`，避免远程 CLI 链接被聊天预览或误关标签页作废（单笔 `request_id` 高频刷开受每分钟 `6` 次上限保护，超限返回 `429 registration_rate_limited` 及 `Retry-After`）；进入 `verifying` 及终态后仍严格拒绝重入。
 - 服务端用回调授权码向 GitHub 换取访问令牌并读取认证用户资料（`id`、`name`/`login` 与 `avatar_url`），不申请仓库或邮箱权限，也不持久化 GitHub Token。`avatar_url` 仅接受经严格白名单校验的 `https://avatars.githubusercontent.com/<path>[?<query>]`（`≤512` 字节，禁止端口、用户信息、片段、路径遍历与控制字符）；缺失或不合法时静默降级为空/`null`，不会阻断 OAuth 授权。
-- 记录同意或拒绝后，服务端带 `Referrer-Policy: no-referrer` 响应：若保存了 `return_to` 则 `302 Found` 原样跳回（不附加任何参数），若省略了 `return_to` 则直接渲染静态中英双语提示页。服务端绝不会主动请求 `return_to`，浏览器回跳**不是**注册成功的确认凭证。
+- 记录同意或拒绝后，服务端设置 `Referrer-Policy: no-referrer`。仅在保存的地址仍获当前白名单允许时才 `302 Found` 原样跳回（不附加参数）；否则展示静态提示页。服务端不主动请求该地址；浏览器回跳**不是**注册成功的凭证。
 
 #### 第三步：完成注册（Complete）
 

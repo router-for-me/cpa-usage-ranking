@@ -89,6 +89,7 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 | `RANKING_PUBLIC_ORIGIN` | unset | Public HTTPS origin (`https://host[:port]`, no path/query/fragment; loopback `http://localhost`, `127.0.0.1`, `[::1]` also accepted for local integration) |
 | `RANKING_GITHUB_CLIENT_ID` | unset | GitHub OAuth App client ID |
 | `RANKING_GITHUB_CLIENT_SECRET` | unset | GitHub OAuth App client secret (runtime only) |
+| `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` | unset | Comma-separated additional HTTP(S) return origins (scheme, host, optional port; no path, query or fragment) |
 | `RANKING_REGISTRATION_ENABLED` | `true` | Permit new/unbound credentials to register when OAuth is configured (`false` still allows already-bound credentials to recover or rejoin) |
 | `RANKING_REGISTRATION_MAX_BODY_BYTES` | `4096` | Max JSON body bytes for registration `start` and `complete` |
 | `RANKING_REGISTRATION_SOURCE_REQUESTS` | `20` | Max `/register/start` attempts per source per window |

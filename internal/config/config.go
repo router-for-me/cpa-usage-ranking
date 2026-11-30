@@ -18,25 +18,26 @@ import (
 
 // Config contains only settings used by the current service.
 type Config struct {
-	HTTPAddr                    string
-	ShutdownTimeout             time.Duration
-	WebDir                      string
-	SQLitePath                  string
-	ModelsPath                  string
-	TrustedProxies              []string
-	RegistrationIPv6By64        bool
-	RegistrationRequests        registration.RequestLimits
-	GitHub                      *registration.GitHubOptions
-	RegistrationEnabled         bool
-	RegistrationMaxBodyBytes    int
-	ClientAuthRequestsPerSecond int
-	ReportIngestion             reports.IngestionLimits
-	ReportWriter                reports.WriterOptions
-	DailyRetentionDays          int
-	CacheRefreshInterval        time.Duration
-	AdminOwner                  *admin.Owner
-	AdminConfigInsecurePerm     bool
-	AdminAllowLocalHTTP         bool
+	HTTPAddr                         string
+	ShutdownTimeout                  time.Duration
+	WebDir                           string
+	SQLitePath                       string
+	ModelsPath                       string
+	TrustedProxies                   []string
+	RegistrationIPv6By64             bool
+	RegistrationRequests             registration.RequestLimits
+	RegistrationAllowedReturnOrigins []string
+	GitHub                           *registration.GitHubOptions
+	RegistrationEnabled              bool
+	RegistrationMaxBodyBytes         int
+	ClientAuthRequestsPerSecond      int
+	ReportIngestion                  reports.IngestionLimits
+	ReportWriter                     reports.WriterOptions
+	DailyRetentionDays               int
+	CacheRefreshInterval             time.Duration
+	AdminOwner                       *admin.Owner
+	AdminConfigInsecurePerm          bool
+	AdminAllowLocalHTTP              bool
 }
 
 // Load reads environment variables. Unset or whitespace-only values keep defaults.
@@ -146,6 +147,14 @@ func Load() (Config, error) {
 	}
 	if err := cfg.ReportIngestion.Validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid report limits: %w", err)
+	}
+	if value, ok := lookupTrimmed("RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS"); ok {
+		for _, entry := range strings.Split(value, ",") {
+			cfg.RegistrationAllowedReturnOrigins = append(cfg.RegistrationAllowedReturnOrigins, strings.TrimSpace(entry))
+		}
+		if err := registration.ValidateReturnOrigins(cfg.RegistrationAllowedReturnOrigins); err != nil {
+			return Config{}, fmt.Errorf("RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS: %w", err)
+		}
 	}
 	if err := loadGitHub(&cfg); err != nil {
 		return Config{}, err
