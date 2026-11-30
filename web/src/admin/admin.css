@@ -38,7 +38,9 @@
 .admin-button--danger { color: var(--danger); }
 .admin-button--moderation { font-size: 13px; font-weight: 700; }
 .admin-view-control { margin-bottom: 24px; }
-.admin-board-generation { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.admin-board-generation { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.admin-board-generation > p { flex-basis: 100%; text-align: right; }
+.admin-sync-error { margin-bottom: 14px; }
 /* One surface and interaction style; each action retains its own text color/weight. */
 .admin-shell button:is(.admin-refresh, .admin-button--moderation, .logout-link) { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 5px 10px; border: 3px solid #f0f0f4; border-radius: 10px; background: white; box-shadow: 0 1px 4px rgba(24, 24, 27, 0.08); font-size: 13px; line-height: 1.5; }
 .admin-shell button:is(.admin-refresh, .admin-button--moderation, .logout-link):hover:not(:disabled) { background: white; box-shadow: 0 2px 8px rgba(24, 24, 27, 0.14); }
@@ -111,7 +113,8 @@
   .admin-table .status-pill { justify-self: start; }
   .admin-table .admin-button { justify-self: start; }
   .admin-pagination { padding: 10px 14px; }
-  .admin-board-generation { align-items: flex-start; }
+  .admin-board-generation { justify-content: flex-start; }
+  .admin-board-generation > p { text-align: left; }
   .admin-main { padding-block: 20px 28px; }
   .admin-card { padding: 22px 18px; }
   .admin-login { margin-top: 0; }

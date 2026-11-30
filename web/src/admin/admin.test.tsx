@@ -230,3 +230,24 @@ it('releases a superseded in-flight session probe when session state is accepted
   expect(screen.getByRole('heading', { name: 'Admin console is disabled' })).toBeVisible()
   expect(sessionCalls).toBe(3)
 })
+
+it('shows the model sync action in leaderboards for ordinary admins when models_refresh_enabled is true', async () => {
+  window.history.replaceState({}, '', '/admin/leaderboards')
+  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url === '/v1/admin/session') {
+      return Promise.resolve(json({
+        enabled: true,
+        authenticated: true,
+        user: { id: '17', username: 'staff', owner: false },
+        csrf_token: 'csrf-staff',
+        models_refresh_enabled: true,
+      }))
+    }
+    return Promise.resolve(json(url.includes('avatars') ? { default_avatar_id: 1, avatars: [] } : emptyBoard))
+  }))
+  render(<AdminApp />)
+  expect(await screen.findByRole('button', { name: 'Sync models' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Administrators' })).not.toBeInTheDocument()
+})
