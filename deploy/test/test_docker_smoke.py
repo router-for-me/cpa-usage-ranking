@@ -23,6 +23,8 @@ class SmokeSafetyTests(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.executescript("""
+            CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY);
+            INSERT INTO schema_migrations VALUES (1);
             CREATE TABLE clients(id INTEGER PRIMARY KEY, github_id INTEGER, server_id TEXT, avatar_id INTEGER, avatar_url TEXT, withdrawn INTEGER, ranking_hidden INTEGER);
             CREATE TABLE client_writers(id INTEGER);
             CREATE TABLE registration_requests(id TEXT, server_id TEXT, avatar_id INTEGER, avatar_url TEXT);
@@ -36,14 +38,20 @@ class SmokeSafetyTests(unittest.TestCase):
         """)
         return db
 
-    def test_current_schema_requires_tables_without_a_ledger(self):
+    def test_current_schema_requires_migration_ledger_and_versions(self):
         db = self.schema_fixture()
         docker_smoke.require_current_schema(db)
         db.execute("DROP TABLE admin_accounts")
         with self.assertRaisesRegex(AssertionError, "unexpected database schema"):
             docker_smoke.require_current_schema(db)
         db.execute("CREATE TABLE admin_accounts(id INTEGER)")
-        db.execute("CREATE TABLE schema_migrations(version INTEGER)")
+        db.execute("DELETE FROM schema_migrations")
+        with self.assertRaisesRegex(AssertionError, "unexpected database migrations"):
+            docker_smoke.require_current_schema(db)
+        db.execute("INSERT INTO schema_migrations VALUES (1), (2)")
+        with self.assertRaisesRegex(AssertionError, "unexpected database migrations"):
+            docker_smoke.require_current_schema(db)
+        db.execute("DROP TABLE schema_migrations")
         with self.assertRaisesRegex(AssertionError, "unexpected database schema"):
             docker_smoke.require_current_schema(db)
 
