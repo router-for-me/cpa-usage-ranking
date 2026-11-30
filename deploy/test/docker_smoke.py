@@ -80,8 +80,8 @@ def require_current_schema(db):
             "unexpected registration_requests columns")
 
 
-def request(base, path, method="GET", body=None, secret=None):
-    headers = {}
+def request(base, path, method="GET", body=None, secret=None, extra_headers=None):
+    headers = dict(extra_headers or {})
     if body is not None:
         body = json.dumps(body, separators=(",", ":")).encode()
         headers["Content-Type"] = "application/json"
@@ -129,7 +129,9 @@ class Smoke:
         if not self.args.qemu:
             args += ["--health-interval", "2s", "--health-timeout", "5s",
                      "--health-start-period", "10s", "--health-retries", "3"]
-        for variable in environment:
+        has_models_url = any(var.startswith("RANKING_MODELS_URL=") for var in environment)
+        effective_env = environment if has_models_url else ("RANKING_MODELS_URL=", *environment)
+        for variable in effective_env:
             args += ["--env", variable]
         text(*args, *self.image_args(), *self.image_command())
 
@@ -244,8 +246,13 @@ class Smoke:
         require(health["Interval"] == 30_000_000_000 and health["Timeout"] == 3_000_000_000
                 and health["StartPeriod"] == 15_000_000_000 and health["Retries"] == 3,
                 "image healthcheck defaults")
-        require("RANKING_HEALTHCHECK_URL=http://127.0.0.1:8080/healthz" in (inspect["Config"].get("Env") or []),
+        image_env = inspect["Config"].get("Env") or []
+        require("RANKING_HEALTHCHECK_URL=http://127.0.0.1:8080/healthz" in image_env,
                 "default container healthcheck URL must target /healthz")
+        require("RANKING_MODELS_URL=https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json" in image_env,
+                "default container models URL missing")
+        require("RANKING_MODELS_REFRESH_INTERVAL=30m" in image_env,
+                "default container models refresh interval missing")
         server_platform = text("version", "--format", "{{.Server.Os}}/{{.Server.Arch}}")
         if self.args.qemu:
             execution = "explicit QEMU user-mode emulation"
@@ -282,6 +289,20 @@ class Smoke:
         status, avatar, headers = request(base, "/avatars/images/001.webp")
         require(status == 200 and avatar[:4] == b"RIFF" and avatar[8:12] == b"WEBP"
                 and headers.get_content_type() == "image/webp", "avatar image")
+        status, models_raw, models_headers = request(base, "/v1/models")
+        require(status == 200 and models_headers.get_content_type() == "application/json"
+                and models_headers.get("Cache-Control") == "no-cache"
+                and models_headers.get("Access-Control-Allow-Origin") == "*"
+                and bool(models_headers.get("ETag")), "public models catalog headers")
+        models_payload = json.loads(models_raw)
+        require(isinstance(models_payload.get("models"), list)
+                and any(entry.get("model_name") == "claude-fable-5" for entry in models_payload["models"]),
+                "public models catalog body")
+        status_304, body_304, _ = request(base, "/v1/models", extra_headers={"If-None-Match": models_headers["ETag"]})
+        require(status_304 == 304 and body_304 == b"", "public models ETag revalidation")
+        status_head, body_head, head_headers = request(base, "/v1/models", method="HEAD")
+        require(status_head == 200 and body_head == b"" and head_headers.get("ETag") == models_headers["ETag"],
+                "public models HEAD response")
         require(request(base, "/missing-page")[0] == 404, "unexpected frontend fallback")
         require(self.exec_busybox(first, "id", "-u") == "10001", "service UID")
         modes = self.exec_busybox(first, "stat", "-c", "%u:%g %a", "/data", "/data/ranking.db").splitlines()
@@ -386,6 +407,8 @@ class Smoke:
 
         self.invalid("address", "RANKING_HTTP_ADDR=not-a-host-port", "RANKING_HTTP_ADDR")
         self.invalid("oauth-origin", "RANKING_PUBLIC_ORIGIN=http://ranking.example", "RANKING_PUBLIC_ORIGIN")
+        self.invalid("models-url", "RANKING_MODELS_URL=http://ranking.example/models.json", "RANKING_MODELS_URL")
+        self.invalid("models-interval", "RANKING_MODELS_REFRESH_INTERVAL=-1s", "RANKING_MODELS_REFRESH_INTERVAL")
         self.invalid("models-missing", "RANKING_MODELS_PATH=/missing/models.json", "model")
         self.invalid("web-missing", "RANKING_WEB_DIR=/missing/web", "frontend")
         self.invalid("data-permissions", "RANKING_SQLITE_PATH=/not-writable/ranking.db", "create sqlite directory")

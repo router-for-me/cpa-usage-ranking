@@ -11,6 +11,7 @@ import (
 
 	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/cache"
+	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/registration"
 	"cpa-usage-ranking/internal/reports"
 )
@@ -22,6 +23,8 @@ type Config struct {
 	WebDir                   string
 	SQLitePath               string
 	ModelsPath               string
+	ModelsURL                string
+	ModelsRefreshInterval    time.Duration
 	TrustedProxies           []string
 	RegistrationIPv6By64     bool
 	RegistrationRequests     registration.RequestLimits
@@ -41,7 +44,8 @@ type Config struct {
 func Load() (Config, error) {
 	cfg := Config{
 		HTTPAddr: "127.0.0.1:8080", ShutdownTimeout: 10 * time.Second, SQLitePath: "data/ranking.db", ModelsPath: "config/models.json",
-		RegistrationIPv6By64: true, RegistrationEnabled: true, RegistrationMaxBodyBytes: 4096,
+		ModelsRefreshInterval: models.DefaultRefreshInterval,
+		RegistrationIPv6By64:  true, RegistrationEnabled: true, RegistrationMaxBodyBytes: 4096,
 		RegistrationRequests: registration.DefaultRequestLimits(),
 		ReportIngestion:      reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
 		DailyRetentionDays:   reports.DefaultMaintenanceOptions().DailyRetentionDays,
@@ -70,8 +74,24 @@ func Load() (Config, error) {
 	if value, ok := lookupTrimmed("RANKING_SQLITE_PATH"); ok {
 		cfg.SQLitePath = value
 	}
+	if models.ConflictsWithPersistPath(cfg.SQLitePath) {
+		return Config{}, fmt.Errorf("RANKING_SQLITE_PATH must not conflict with persisted model catalog path %q", models.PersistPath(cfg.SQLitePath))
+	}
 	if value, ok := lookupTrimmed("RANKING_MODELS_PATH"); ok {
 		cfg.ModelsPath = value
+	}
+	if value, ok := lookupTrimmed("RANKING_MODELS_URL"); ok {
+		if err := models.ValidateRemoteURL(value); err != nil {
+			return Config{}, fmt.Errorf("RANKING_MODELS_URL %w", err)
+		}
+		cfg.ModelsURL = value
+	}
+	if value, ok := lookupTrimmed("RANKING_MODELS_REFRESH_INTERVAL"); ok {
+		parsed, err := time.ParseDuration(value)
+		if err != nil || parsed < 0 || strings.HasPrefix(value, "-") {
+			return Config{}, fmt.Errorf("RANKING_MODELS_REFRESH_INTERVAL must be a non-negative duration")
+		}
+		cfg.ModelsRefreshInterval = parsed
 	}
 	if value, ok := lookupTrimmed("RANKING_TRUSTED_PROXIES"); ok {
 		for _, entry := range strings.Split(value, ",") {

@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,18 +15,27 @@ import (
 	"time"
 
 	"cpa-usage-ranking/internal/admin"
+	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/network"
 	"cpa-usage-ranking/internal/registration"
+	"cpa-usage-ranking/internal/reports"
 	"github.com/gin-gonic/gin"
 )
 
 const adminCookie = "ranking_admin"
+
+// ModelRefresher 为管理后台提供手动同步模型目录能力。
+type ModelRefresher interface {
+	RefreshEnabled() bool
+	Refresh(context.Context) (models.RefreshResult, error)
+}
 
 type AdminHTTPOptions struct {
 	AllowLocalHTTP bool
 	TrustedProxies []string
 	GroupIPv6By64  bool
 	RequestRefresh func()
+	Models         ModelRefresher
 }
 
 type adminHTTP struct {
@@ -54,6 +64,7 @@ func MountAdmin(router *gin.Engine, service *admin.Service, frontend *Frontend, 
 	router.GET("/v1/admin/accounts", h.authorize, h.ownerOnly, h.accounts)
 	router.POST("/v1/admin/accounts", h.sameOrigin, h.authorize, h.ownerOnly, h.csrf, h.createAccount)
 	router.DELETE("/v1/admin/accounts/:id", h.sameOrigin, h.authorize, h.ownerOnly, h.csrf, h.deleteAccount)
+	router.POST("/v1/admin/models/refresh", h.sameOrigin, h.authorize, h.csrf, h.refreshModels)
 	if frontend != nil {
 		redirect := func(target string) gin.HandlerFunc {
 			return func(c *gin.Context) {
@@ -90,7 +101,43 @@ func (h *adminHTTP) status(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "internal_error", "Internal server error")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": true, "user": session.Identity, "csrf_token": session.CSRF, "expires_at": session.ExpiresAt})
+	c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": true, "user": session.Identity, "csrf_token": session.CSRF, "expires_at": session.ExpiresAt, "models_refresh_enabled": h.modelsRefreshEnabled()})
+}
+
+func (h *adminHTTP) modelsRefreshEnabled() bool {
+	return h.options.Models != nil && h.options.Models.RefreshEnabled()
+}
+
+func (h *adminHTTP) refreshModels(c *gin.Context) {
+	if !h.modelsRefreshEnabled() {
+		writeError(c, http.StatusConflict, "models_refresh_disabled", "Model catalog remote refresh is not configured")
+		return
+	}
+	res, err := h.options.Models.Refresh(c.Request.Context())
+	if err != nil {
+		switch {
+		case errors.Is(err, models.ErrRefreshDisabled):
+			writeError(c, http.StatusConflict, "models_refresh_disabled", "Model catalog remote refresh is not configured")
+		case errors.Is(err, models.ErrUpstreamUnavailable):
+			h.logger.Warn("admin action failed", "actor", adminIdentity(c).ID, "action", "refresh_models", "result", "upstream_unavailable")
+			writeError(c, http.StatusBadGateway, "models_upstream_unavailable", "Unable to reach model catalog upstream")
+		case errors.Is(err, models.ErrUpstreamInvalid):
+			h.logger.Warn("admin action failed", "actor", adminIdentity(c).ID, "action", "refresh_models", "result", "upstream_invalid")
+			writeError(c, http.StatusBadGateway, "models_upstream_invalid", "Model catalog upstream returned invalid content")
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, reports.ErrWriterClosed):
+			c.Header("Retry-After", "1")
+			writeError(c, http.StatusServiceUnavailable, "models_refresh_unavailable", "Model catalog refresh temporarily unavailable")
+		default:
+			h.adminError(c, err)
+		}
+		return
+	}
+	h.logger.Info("admin action", "actor", adminIdentity(c).ID, "action", "refresh_models", "updated", res.Updated, "model_count", res.ModelCount, "result", "ok")
+	c.JSON(http.StatusOK, gin.H{
+		"updated":     res.Updated,
+		"model_count": res.ModelCount,
+		"updated_at":  res.UpdatedAt.UTC().Format(time.RFC3339),
+	})
 }
 
 func (h *adminHTTP) login(c *gin.Context) {
@@ -128,7 +175,7 @@ func (h *adminHTTP) login(c *gin.Context) {
 	}
 	h.cookie(c, token, int(admin.SessionTTL/time.Second))
 	h.logger.Info("admin action", "actor", session.Identity.ID, "action", "login", "result", "ok")
-	c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": true, "user": session.Identity, "csrf_token": session.CSRF, "expires_at": session.ExpiresAt})
+	c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": true, "user": session.Identity, "csrf_token": session.CSRF, "expires_at": session.ExpiresAt, "models_refresh_enabled": h.modelsRefreshEnabled()})
 }
 
 func (h *adminHTTP) cookie(c *gin.Context, token string, maxAge int) {

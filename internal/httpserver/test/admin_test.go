@@ -2,8 +2,10 @@ package test
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,9 +14,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/httpserver"
+	"cpa-usage-ranking/internal/models"
+	"cpa-usage-ranking/internal/reports"
+	"cpa-usage-ranking/internal/storage"
 	"github.com/gin-gonic/gin"
 )
 
@@ -258,5 +264,147 @@ func TestAdminFrontendRootAndTrailingSlashRedirects(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("disabled %s: status=%d", path, rec.Code)
 		}
+	}
+}
+
+type stubModelRefresher struct {
+	enabled bool
+	result  models.RefreshResult
+	err     error
+	calls   int
+}
+
+func (s *stubModelRefresher) RefreshEnabled() bool { return s.enabled }
+
+func (s *stubModelRefresher) Refresh(context.Context) (models.RefreshResult, error) {
+	s.calls++
+	return s.result, s.err
+}
+
+func TestAdminModelsRefreshEndpointAndSessionFlag(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "admin-models.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := admin.New(admin.Owner{Username: "owner", Password: "isolated-test-password"}, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateAccount(ctx, admin.Identity{ID: "owner", Username: "owner", Owner: true}, "staff", "staff-isolated-password"); err != nil {
+		t.Fatal(err)
+	}
+
+	stub := &stubModelRefresher{
+		enabled: true,
+		result:  models.RefreshResult{Updated: true, ModelCount: 133, UpdatedAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)},
+	}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	router := httpserver.NewRouter(logger)
+	if err := httpserver.MountAdmin(router, service, nil, logger, httpserver.AdminHTTPOptions{Models: stub}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 未登录 session 响应保持不变，不暴露 models_refresh_enabled。
+	anon := adminCall(router, "GET", "/v1/admin/session", "", "", "", "", true)
+	if anon.Code != http.StatusOK || strings.Contains(anon.Body.String(), "models_refresh_enabled") {
+		t.Fatalf("unexpected anonymous session: %d %s", anon.Code, anon.Body.String())
+	}
+
+	// 普通管理员登录后可看到 models_refresh_enabled: true，并可无正文调用 POST /v1/admin/models/refresh。
+	loginRec := adminCall(router, "POST", "/v1/admin/session", `{"username":"staff","password":"staff-isolated-password"}`, "", "", "https://ranking.test", true)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("staff login: %d %s", loginRec.Code, loginRec.Body.String())
+	}
+	var loginSession struct {
+		CSRF                 string `json:"csrf_token"`
+		ModelsRefreshEnabled bool   `json:"models_refresh_enabled"`
+	}
+	if err := json.Unmarshal(loginRec.Body.Bytes(), &loginSession); err != nil || !loginSession.ModelsRefreshEnabled || loginSession.CSRF == "" {
+		t.Fatalf("unexpected login session: %+v %s", loginSession, loginRec.Body.String())
+	}
+	cookie := loginRec.Result().Cookies()[0].Name + "=" + loginRec.Result().Cookies()[0].Value
+
+	getSession := adminCall(router, "GET", "/v1/admin/session", "", cookie, "", "", true)
+	if getSession.Code != http.StatusOK || !strings.Contains(getSession.Body.String(), `"models_refresh_enabled":true`) {
+		t.Fatalf("GET session missing models_refresh_enabled: %d %s", getSession.Code, getSession.Body.String())
+	}
+
+	// 安全边界：缺 Origin、缺 CSRF、Bearer 均被拒绝。
+	if got := adminCall(router, "POST", "/v1/admin/models/refresh", "", cookie, loginSession.CSRF, "", true).Code; got != http.StatusForbidden {
+		t.Fatalf("missing origin: %d", got)
+	}
+	if got := adminCall(router, "POST", "/v1/admin/models/refresh", "", cookie, "", "https://ranking.test", true).Code; got != http.StatusForbidden {
+		t.Fatalf("missing csrf: %d", got)
+	}
+	bearerReq := httptest.NewRequest(http.MethodPost, "https://ranking.test/v1/admin/models/refresh", nil)
+	bearerReq.TLS = &tls.ConnectionState{}
+	bearerReq.Header.Set("Origin", "https://ranking.test")
+	bearerReq.Header.Set("Authorization", "Bearer client-secret-not-admin")
+	bearerRec := httptest.NewRecorder()
+	router.ServeHTTP(bearerRec, bearerReq)
+	if bearerRec.Code != http.StatusUnauthorized {
+		t.Fatalf("bearer token status: %d", bearerRec.Code)
+	}
+
+	// 不传 Content-Type 且无请求体，正常返回 200 并打印审计日志。
+	refreshReq := httptest.NewRequest(http.MethodPost, "https://ranking.test/v1/admin/models/refresh", nil)
+	refreshReq.TLS = &tls.ConnectionState{}
+	refreshReq.Header.Set("Origin", "https://ranking.test")
+	refreshReq.Header.Set("Cookie", cookie)
+	refreshReq.Header.Set("X-CSRF-Token", loginSession.CSRF)
+	refreshRec := httptest.NewRecorder()
+	router.ServeHTTP(refreshRec, refreshReq)
+	if refreshRec.Code != http.StatusOK || refreshRec.Header().Get("Cache-Control") != "no-store" || refreshRec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("refresh 200: %d headers=%+v body=%s", refreshRec.Code, refreshRec.Header(), refreshRec.Body.String())
+	}
+	var payload struct {
+		Updated    bool   `json:"updated"`
+		ModelCount int    `json:"model_count"`
+		UpdatedAt  string `json:"updated_at"`
+	}
+	if err := json.Unmarshal(refreshRec.Body.Bytes(), &payload); err != nil || !payload.Updated || payload.ModelCount != 133 || payload.UpdatedAt != "2026-11-30T10:00:00Z" {
+		t.Fatalf("unexpected refresh payload: %+v %s", payload, refreshRec.Body.String())
+	}
+	if !strings.Contains(logs.String(), `"msg":"admin action"`) || !strings.Contains(logs.String(), `"action":"refresh_models"`) {
+		t.Fatalf("missing refresh_models audit log: %s", logs.String())
+	}
+
+	// 错误码映射：502 unavailable / 502 invalid / 503 unavailable / 500 internal / 409 disabled。
+	for _, tc := range []struct {
+		err        error
+		wantStatus int
+		wantCode   string
+		wantRetry  string
+	}{
+		{models.ErrUpstreamUnavailable, http.StatusBadGateway, "models_upstream_unavailable", ""},
+		{models.ErrUpstreamInvalid, http.StatusBadGateway, "models_upstream_invalid", ""},
+		{context.DeadlineExceeded, http.StatusServiceUnavailable, "models_refresh_unavailable", "1"},
+		{reports.ErrWriterClosed, http.StatusServiceUnavailable, "models_refresh_unavailable", "1"},
+		{errors.New("sqlite error"), http.StatusInternalServerError, "internal_error", ""},
+	} {
+		stub.err = tc.err
+		rec := adminCall(router, "POST", "/v1/admin/models/refresh", "", cookie, loginSession.CSRF, "https://ranking.test", true)
+		if rec.Code != tc.wantStatus || !strings.Contains(rec.Body.String(), `"`+tc.wantCode+`"`) || rec.Header().Get("Retry-After") != tc.wantRetry {
+			t.Fatalf("error %v: status=%d retry=%q body=%s", tc.err, rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
+		}
+	}
+
+	stub.enabled = false
+	stub.err = nil
+	disabledSession := adminCall(router, "GET", "/v1/admin/session", "", cookie, "", "", true)
+	if !strings.Contains(disabledSession.Body.String(), `"models_refresh_enabled":false`) {
+		t.Fatalf("expected models_refresh_enabled=false, got %s", disabledSession.Body.String())
+	}
+	conflictRec := adminCall(router, "POST", "/v1/admin/models/refresh", "", cookie, loginSession.CSRF, "https://ranking.test", true)
+	if conflictRec.Code != http.StatusConflict || !strings.Contains(conflictRec.Body.String(), `"models_refresh_disabled"`) {
+		t.Fatalf("expected 409 models_refresh_disabled, got %d %s", conflictRec.Code, conflictRec.Body.String())
 	}
 }

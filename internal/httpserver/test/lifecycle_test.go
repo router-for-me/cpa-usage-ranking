@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/auth"
 	"cpa-usage-ranking/internal/avatars"
 	"cpa-usage-ranking/internal/cache"
@@ -541,4 +542,207 @@ func TestCompleteWeekAndMonthReadSettledAndPendingReports(t *testing.T) {
 	round = setTime("2027-01-05T00:00:01Z")
 	f.waitRound(t, round)
 	assertPeriods(round, "110", "85.00")
+}
+
+func TestModelCatalogHotSwapEndToEndPersistenceAndRestart(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "data", "ranking.db")
+	seedPath := filepath.Join(dir, "config", "models.json")
+	persistPath := models.PersistPath(dbPath)
+	v1 := `{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{}}]}`
+	v2 := `{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{}},{"model_name":"beta","alias":[],"prices":{}}]}`
+	if err := os.MkdirAll(filepath.Dir(seedPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(seedPath, []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("ETag", `"remote-v2"`)
+		_, _ = io.WriteString(w, v2)
+	}))
+	defer upstream.Close()
+
+	var clock atomic.Int64
+	nowTime := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	clock.Store(nowTime.UnixNano())
+	now := func() time.Time { return time.Unix(0, clock.Load()).UTC() }
+
+	startInstance := func(remoteURL string) (*lifecycleRuntime, *models.Manager) {
+		f := &lifecycleRuntime{reportFixture: &reportFixture{registrationFixture: &registrationFixture{}}}
+		var err error
+		f.db, err = storage.Open(ctx, dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.InitSchema(ctx, f.db.Writer); err != nil {
+			t.Fatal(err)
+		}
+		if err := reports.AdvanceWindow(ctx, f.db.Writer, now()); err != nil {
+			t.Fatal(err)
+		}
+		seed, err := models.LoadSeed(seedPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mgr *models.Manager
+		mgr, err = models.NewManager(ctx, f.db.Writer, models.ManagerOptions{
+			Seed:        &seed,
+			PersistPath: persistPath,
+			RemoteURL:   remoteURL,
+			Now:         now,
+			Register: func(regCtx context.Context, cat *models.Catalog) (*models.Registry, error) {
+				var reg *models.Registry
+				resCh, err := f.writer.EnqueueMaintenance(regCtx, func(txCtx context.Context) error {
+					var regErr error
+					reg, regErr = models.Register(txCtx, f.db.Writer, cat)
+					return regErr
+				})
+				if err != nil {
+					return nil, err
+				}
+				return reg, <-resCh
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.repo = clients.NewRepository(f.db)
+		avatarCatalog, err := avatars.Load(avatars.BuiltinFS())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.store = reports.NewStoreWithRegistry(f.db.Writer, mgr.Registry, now)
+		f.writer, err = reports.NewWriter(f.store, reports.DefaultWriterOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		limits := generousReportLimits()
+		admission, err := reports.NewAdmission(limits, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, err := statistics.NewReader(f.db.Reader, statistics.DefaultMaxCandidates, statistics.DefaultReadTimeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts := cache.DefaultOptions()
+		opts.Interval, opts.Now = 25*time.Millisecond, now
+		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		f.cache, err = cache.New(reader, leaderboard.Items(), opts, logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := readiness.NewWithRegistry(f.db, mgr.Registry, avatarCatalog, f.cache)
+		f.router = httpserver.NewRouterWithReadiness(logger, ready.Ready)
+		if err := f.router.SetTrustedProxies(nil); err != nil {
+			t.Fatal(err)
+		}
+		settings := defaultRegistrationSettings()
+		settings.service.Now = now
+		f.mountRegistration(t, settings, avatarCatalog)
+		if err := httpserver.MountReports(f.router, auth.NewAuthenticator(f.repo), admission, f.writer, int64(limits.MaxBodyBytes)); err != nil {
+			t.Fatal(err)
+		}
+		httpserver.MountLeaderboards(f.router, f.cache)
+		httpserver.MountModels(f.router, mgr)
+		adminSvc, err := admin.New(admin.Owner{Username: "owner", Password: "isolated-test-password"}, f.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := httpserver.MountAdmin(f.router, adminSvc, nil, logger, httpserver.AdminHTTPOptions{
+			AllowLocalHTTP: true,
+			Models:         mgr,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.server = httptest.NewServer(f.router)
+		f.server.Client().Timeout = 5 * time.Second
+		worker, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		f.cacheCancel, f.cacheDone = cancel, done
+		go func() { done <- f.cache.Run(worker) }()
+		f.waitRound(t, now())
+		return f, mgr
+	}
+
+	// 启动实例 1：仅收录 alpha，上报 alpha+beta 时只计入 alpha (80)。
+	f, mgr := startInstance(upstream.URL + "/models.json")
+	t.Cleanup(func() { mgr.Close(); f.close(t) })
+	secret := testSecret(21)
+	alice := f.register(t, secret, 21, "Alice")
+	expectRevision(t, f.report(t, "2026-11-02", secret, lifecycleFirst, nil), 200, "1")
+	if got := f.scalar(t, `SELECT total_tokens FROM daily_stats WHERE day='2026-11-02' AND client_id=? AND model_id=0`, alice.ID); got != 80 {
+		t.Fatalf("before refresh total_tokens=%d, want 80", got)
+	}
+	resp, err := f.server.Client().Get(f.server.URL + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawV1, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(rawV1) != v1 {
+		t.Fatalf("initial /v1/models: %d %q", resp.StatusCode, string(rawV1))
+	}
+
+	// 通过管理员接口手动同步至 v2（新增 beta），通过 writer 维护槽注册并落盘 /data/models.json。
+	loginReq, _ := http.NewRequest(http.MethodPost, f.server.URL+"/v1/admin/session", strings.NewReader(`{"username":"owner","password":"isolated-test-password"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.Header.Set("Origin", f.server.URL)
+	loginResp, err := f.server.Client().Do(loginReq)
+	if err != nil || loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("admin login: %v %v", err, loginResp)
+	}
+	var sess struct {
+		CSRF                 string `json:"csrf_token"`
+		ModelsRefreshEnabled bool   `json:"models_refresh_enabled"`
+	}
+	if err := json.NewDecoder(loginResp.Body).Decode(&sess); err != nil || !sess.ModelsRefreshEnabled {
+		t.Fatalf("login session: %+v %v", sess, err)
+	}
+	adminCookieVal := loginResp.Cookies()[0].Name + "=" + loginResp.Cookies()[0].Value
+	loginResp.Body.Close()
+
+	syncReq, _ := http.NewRequest(http.MethodPost, f.server.URL+"/v1/admin/models/refresh", nil)
+	syncReq.Header.Set("Origin", f.server.URL)
+	syncReq.Header.Set("Cookie", adminCookieVal)
+	syncReq.Header.Set("X-CSRF-Token", sess.CSRF)
+	syncResp, err := f.server.Client().Do(syncReq)
+	if err != nil || syncResp.StatusCode != http.StatusOK {
+		t.Fatalf("admin refresh: %v %v", err, syncResp)
+	}
+	var syncBody struct {
+		Updated    bool `json:"updated"`
+		ModelCount int  `json:"model_count"`
+	}
+	if err := json.NewDecoder(syncResp.Body).Decode(&syncBody); err != nil || !syncBody.Updated || syncBody.ModelCount != 2 {
+		t.Fatalf("sync body: %+v %v", syncBody, err)
+	}
+	syncResp.Body.Close()
+
+	// 上报 revision=2：此时 beta 已热生效，总计变为 80 + 40 = 120。
+	rev2 := strings.Replace(lifecycleFirst, `"revision":"1"`, `"revision":"2"`, 1)
+	expectRevision(t, f.report(t, "2026-11-02", secret, rev2, nil), 200, "2")
+	if got := f.scalar(t, `SELECT total_tokens FROM daily_stats WHERE day='2026-11-02' AND client_id=? AND model_id=0`, alice.ID); got != 120 {
+		t.Fatalf("after refresh total_tokens=%d, want 120", got)
+	}
+
+	// 关闭后离线重启（不配置远程 URL，且种子文件仍为 v1），应直接从 /data/models.json 恢复 v2。
+	mgr.Close()
+	f.close(t)
+
+	f2, mgr2 := startInstance("")
+	defer func() { mgr2.Close(); f2.close(t) }()
+	resp2, err := f2.server.Client().Get(f2.server.URL + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawV2, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK || string(rawV2) != v2 {
+		t.Fatalf("persisted /v1/models after restart: %d %q", resp2.StatusCode, string(rawV2))
+	}
 }
