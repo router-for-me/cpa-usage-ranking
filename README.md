@@ -30,12 +30,12 @@ Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registrat
 
 | Step | Endpoint | Auth | Purpose |
 | --- | --- | --- | --- |
-| Start registration | `POST /v1/clients/register/start` | Writer `Bearer` | Submit `server_id`, optional `return_to`, and optional `avatar_id`; receive `authorize_url` |
-| Complete registration | `POST /v1/clients/register/complete` | Same `Bearer` | Bind seat (`201` new, `200` reused/recovered, `202` pending); syncs GitHub display name and explicit avatar |
+| Start registration | `POST /v1/clients/register/start` | Writer `Bearer` | Submit `server_id`, optional `return_to`, and optional fallback `avatar_id`; receive `authorize_url` |
+| Complete registration | `POST /v1/clients/register/complete` | Same `Bearer` | Bind seat (`201` new, `200` reused/recovered, `202` pending); syncs GitHub display name, GitHub `avatar_url`, and explicit fallback `avatar_id` |
 | Push daily snapshot | `PUT /v1/clients/report/{utc_day}` | Registered `Bearer` | Atomically replace the seat's full UTC today/yesterday snapshot |
 | Withdraw seat | `POST /v1/clients/withdraw` | Registered `Bearer` | Withdraw the entire seat (`204`, no response body); repeat registration with the same GitHub account and `server_id` to rejoin if not banned |
 | Read leaderboards | `GET` / `HEAD` `/v1/leaderboards/{board}/{period}` | None | Fetch the published Top-100 cached standings (public read-only CORS enabled) |
-| Fetch avatars | `GET` / `HEAD` `/avatars/catalog.json`, `/avatars/{path}` | None | Read the avatar catalog and static WebP images (`ETag` and cross-origin reads supported) |
+| Fetch fallback avatars | `GET` / `HEAD` `/avatars/catalog.json`, `/avatars/{path}` | None | Read the built-in fallback avatar catalog and static WebP images (`ETag` and cross-origin reads supported) |
 
 **Key protocol guarantees:**
 - **Client-owned credentials**: Only the `SHA-256` digest of each 32-byte secret is stored; multiple writers for one `(GitHub ID, server_id)` seat hold independent credentials.

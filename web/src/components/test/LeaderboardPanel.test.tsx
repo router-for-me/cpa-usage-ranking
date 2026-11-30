@@ -26,10 +26,56 @@ describe('live leaderboard', () => {
       return found!
     })
     fireEvent.error(image)
-    expect(image.getAttribute('src')).toBe('/avatars/images/001.webp')
-    fireEvent.error(image)
-    expect(image.hidden).toBe(true)
+    const fallback = container.querySelector('.avatar img') as HTMLImageElement | null
+    expect(fallback?.getAttribute('src')).toBe('/avatars/images/001.webp')
+    fireEvent.error(fallback!)
+    expect(container.querySelector('.avatar img')).toBeNull()
     expect(screen.getByText(/Cached at 2026-12-31 12:00:00 UTC/)).toBeVisible()
+  })
+
+  it('prefers the GitHub avatar by default and falls back smoothly to catalog avatars even if catalog loads later', async () => {
+    let resolveCatalog!: (response: Response) => void
+    const githubData = {
+      ...data,
+      entries: [{ ...data.entries[0], avatar_id: '2', avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4' }],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('avatars')) return new Promise<Response>((resolve) => { resolveCatalog = resolve })
+      return Promise.resolve(json(githubData))
+    }))
+    const { container } = render(<LeaderboardPanel board="usage" period="today" />)
+    const githubImage = await waitFor(() => {
+      const found = container.querySelector('.avatar img') as HTMLImageElement | null
+      expect(found?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/42?v=4')
+      return found!
+    })
+    expect(githubImage.getAttribute('referrerpolicy')).toBe('no-referrer')
+    // GitHub avatar fails while /avatars/catalog.json is still pending: hides broken img until catalog arrives.
+    fireEvent.error(githubImage)
+    expect(container.querySelector('.avatar img')).toBeNull()
+    // Once catalog loads, Avatar automatically transitions to the seat's catalog avatar_id (002), then default (001), then BrandMark.
+    act(() => resolveCatalog(json(catalog)))
+    const seatFallback = await waitFor(() => {
+      const found = container.querySelector('.avatar img') as HTMLImageElement | null
+      expect(found?.getAttribute('src')).toBe('/avatars/images/002.webp')
+      return found!
+    })
+    fireEvent.error(seatFallback)
+    const defaultFallback = container.querySelector('.avatar img') as HTMLImageElement | null
+    expect(defaultFallback?.getAttribute('src')).toBe('/avatars/images/001.webp')
+    fireEvent.error(defaultFallback!)
+    expect(container.querySelector('.avatar img')).toBeNull()
+  })
+
+  it('ignores untrusted avatar_url hosts and uses the built-in avatar catalog instead', async () => {
+    const spoofed = {
+      ...data,
+      entries: [{ ...data.entries[0], avatar_id: '2', avatar_url: 'https://avatars.githubusercontent.com.evil.test/u/42?v=4' }],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : spoofed))))
+    const { container } = render(<LeaderboardPanel board="usage" period="today" />)
+    await screen.findByText('9007199.25')
+    await waitFor(() => expect(container.querySelector('.avatar img')?.getAttribute('src')).toBe('/avatars/images/002.webp'))
   })
 
   it('uses the catalog default for an unknown avatar and never loads a catalog URL', async () => {

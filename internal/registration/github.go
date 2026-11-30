@@ -95,6 +95,7 @@ func (g *GitHub) AuthorizeURL(auth Authorization) string {
 type githubUser struct {
 	id          int64
 	displayName string
+	avatarURL   string
 }
 
 func (g *GitHub) exchange(ctx context.Context, code, verifier string) (githubUser, error) {
@@ -126,9 +127,10 @@ func (g *GitHub) exchange(ctx context.Context, code, verifier string) (githubUse
 	userRequest.Header.Set("Accept", "application/vnd.github+json")
 	userRequest.Header.Set("Authorization", "Bearer "+token.Value)
 	var user struct {
-		ID    int64  `json:"id"`
-		Name  string `json:"name"`
-		Login string `json:"login"`
+		ID        int64  `json:"id"`
+		Name      string `json:"name"`
+		Login     string `json:"login"`
+		AvatarURL string `json:"avatar_url"`
 	}
 	if err := g.readJSON(userRequest, &user); err != nil || user.ID <= 0 {
 		return githubUser{}, ErrGitHub
@@ -140,7 +142,8 @@ func (g *GitHub) exchange(ctx context.Context, code, verifier string) (githubUse
 			return githubUser{}, ErrGitHub
 		}
 	}
-	return githubUser{id: user.ID, displayName: name}, nil
+	avatarURL := profiles.NormalizeGitHubAvatarURL(user.AvatarURL)
+	return githubUser{id: user.ID, displayName: name, avatarURL: avatarURL}, nil
 }
 
 // 请求失败一律返回无敏感内容的错误，不转发上游正文、URL、授权码或 token。

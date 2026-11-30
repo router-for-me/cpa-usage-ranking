@@ -30,7 +30,7 @@
 
 ## 头像目录
 
-服务端二进制内置 `internal/avatars/assets/catalog.json` 与 66 张 `128×128` WebP 静态头像（`images/001.webp`–`images/066.webp`，默认 ID 为 `1`，来源说明见 [PROVENANCE.md](../internal/avatars/assets/PROVENANCE.md)）。运行时无需外部目录；客户端可读取 `/avatars/catalog.json` 渲染注册头像选择器，并在 [`POST /v1/clients/register/start`](integration.zh.md#第一步开始注册start) 提交可选的十进制字符串 `avatar_id`（重新授权时若用户未主动修改头像请省略 `avatar_id`，以免覆盖老席位已有头像）；不支持自定义上传或独立修改头像接口。
+排行榜与用户列表默认优先展示每个席位经 GitHub OAuth 同步并校验的 `avatar_url`（仅限 `https://avatars.githubusercontent.com/...`）。服务端二进制内置 `internal/avatars/assets/catalog.json` 与 66 张 `128×128` WebP 静态头像（`images/001.webp`–`images/066.webp`，默认 ID 为 `1`，来源说明见 [PROVENANCE.md](../internal/avatars/assets/PROVENANCE.md)）作为内置**回退头像库**——当 `avatar_url` 为 `null` 或在浏览器中加载失败时，依次回退至席位 `avatar_id`、目录默认头像与品牌中性图标。运行时无需外部目录；客户端可读取 `/avatars/catalog.json` 解析回退头像或渲染可选回退头像选择器，并在 [`POST /v1/clients/register/start`](integration.zh.md#第一步开始注册start) 提交可选的十进制字符串 `avatar_id`（重新授权时若用户未主动修改回退头像请省略 `avatar_id`，以免覆盖老席位已有 `avatar_id`）；不支持自定义上传或独立修改头像接口。
 
 ### 公开 HTTP 接口
 

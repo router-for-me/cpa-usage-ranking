@@ -283,7 +283,12 @@ func (f *lifecycleRuntime) assertBoard(t *testing.T, board, period, start, end s
 }
 
 func lifecycleEntry(rank int, identity publicIdentity, metric string) leaderboard.Entry {
-	return leaderboard.Entry{Rank: rank, ClientID: strconv.FormatInt(identity.ID, 10), DisplayName: identity.Name, AvatarID: strconv.FormatInt(identity.AvatarID, 10), Metric: metric}
+	var avatarURL *string
+	if identity.HasAvatarURL {
+		url := identity.AvatarURL
+		avatarURL = &url
+	}
+	return leaderboard.Entry{Rank: rank, ClientID: strconv.FormatInt(identity.ID, 10), DisplayName: identity.Name, AvatarID: strconv.FormatInt(identity.AvatarID, 10), AvatarURL: avatarURL, Metric: metric}
 }
 
 func (f *lifecycleRuntime) assertCombined(t *testing.T, when time.Time, alice, bob publicIdentity) {

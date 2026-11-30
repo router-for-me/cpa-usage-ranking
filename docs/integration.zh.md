@@ -10,13 +10,13 @@
 
 | 方法 | 路径 | 鉴权 | 用途 |
 | --- | --- | --- | --- |
-| `POST` | `/v1/clients/register/start` | 本端 `Bearer <secret>` | 提交 CPA `server_id`、可选 `return_to` 与可选 `avatar_id`，获取 `request_id` 和 `authorize_url` |
-| `POST` | `/v1/clients/register/complete` | 同一 `Bearer <secret>` | GitHub 授权后完成注册（自动同步最新昵称与显式所选头像） |
+| `POST` | `/v1/clients/register/start` | 本端 `Bearer <secret>` | 提交 CPA `server_id`、可选 `return_to` 与可选回退 `avatar_id`，获取 `request_id` 和 `authorize_url` |
+| `POST` | `/v1/clients/register/complete` | 同一 `Bearer <secret>` | GitHub 授权后完成注册（自动同步最新昵称、GitHub 头像 `avatar_url` 与显式回退 `avatar_id`） |
 | `POST` | `/v1/clients/withdraw` | 已注册的 `Bearer <secret>` | 退出整个席位 |
 | `PUT` | `/v1/clients/report/{utc_day}` | 已注册的 `Bearer <secret>` | 原子替换该席位某个 UTC 日的完整累计快照 |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | 无需 | 读取最新发布的公开缓存榜单（最多 100 名；支持公开只读 CORS） |
-| `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | 无需 | 获取头像清单、默认 ID 及相对图片路径（支持 CORS 与跨站资源加载） |
-| `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | 无需 | 获取 WebP 头像二进制（`HEAD` 仅返回响应头；支持 CORS 与跨站资源加载） |
+| `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | 无需 | 获取内置回退头像清单、默认 ID 及相对图片路径（支持 CORS 与跨站资源加载） |
+| `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | 无需 | 获取回退 WebP 头像二进制（`HEAD` 仅返回响应头；支持 CORS 与跨站资源加载） |
 | `GET` / `HEAD` | `/healthz` | 无需 | 存活探针（`200 {"status":"ok"}`） |
 | `GET` / `HEAD` | `/readyz` | 无需 | 就绪探针（数据库、目录及首轮缓存就绪返回 `200`，否则 `503`） |
 
@@ -57,7 +57,7 @@ sequenceDiagram
     B->>G: 用户同意或拒绝授权
     G-->>B: 回调至 /auth/github/callback
     B->>R: GET /auth/github/callback
-    R->>G: 服务端换码并读取 GitHub 数字用户 ID
+    R->>G: 服务端换码并读取 GitHub 用户 ID、昵称与 avatar_url
     R-->>B: 记录结果后跳回 return_to（省略时展示静态完成页）
     C->>R: POST /v1/clients/register/complete（request_id、原 Bearer）
     R-->>C: 201 新席位 / 200 复用或恢复 / 202 待授权 / 业务错误
@@ -79,7 +79,7 @@ Content-Type: application/json
 
 - `server_id`：CPA 实例的持久、非零 UUID（自动清理首尾空白，同时兼容标准 36 位连字符 `8-4-4-4-12` 与 32 位无连字符十六进制 UUID，落盘规范化为 36 位小写连字符格式，仍拒绝全零 UUID；对应 CPA 配置项 `server.server-id`，可通过 CPA 的 `GET /v8/management/server/server-id` 或任意已鉴权管理接口响应头 `X-CPA-SERVER-ID` 获取）。同一 CPA 实例下的多个采集端须提交相同 `server_id`，不要各自随机生成。
 - `return_to`（可选）：无界面/CLI 客户端可直接省略、传 `null` 或空白字符串——回调核销完成后，服务端将直接返回极简静态中英双语提示页（`200 OK`、`text/html; charset=utf-8`、严格 CSP），提示授权已完成或已取消、可关闭标签页返回客户端。非空时仍须为不含用户信息的绝对 `http` 或 `https` URL（支持 `localhost`、局域网 IP、公网 IP 及域名，保留端口、路径、查询串与锚点）。切勿在其中携带密钥。
-- `avatar_id`（可选）：无前导零的正 64 位整数十进制字符串（例如 `"12"`，字符串形式自动清理首尾空白）或正 JSON 整数（例如 `12`），须存在于 `GET /avatars/catalog.json` 目录中。当用户未主动选择头像时（如无界面模式、自动重连恢复或同席位新增采集端），请直接**省略 `avatar_id` 或传 `null`**，切勿硬编码默认传 `"1"`——新建席位会自动使用目录默认头像（`"1"`），已有席位则会保留原头像不被覆盖。格式错误（如 `""`、`"0"`、`0`、负数、前导零、非数字）返回 `400 invalid_request`；正整数合法但不在目录中返回 `422 invalid_avatar`。
+- `avatar_id`（可选）：无前导零的正 64 位整数十进制字符串（例如 `"12"`，字符串形式自动清理首尾空白）或正 JSON 整数（例如 `12`），须存在于 `GET /avatars/catalog.json` 目录中，用于指定当 GitHub 头像（`avatar_url`）不可用或加载失败时使用的**回退**内置头像。当用户未主动选择回退头像时（如无界面模式、自动重连恢复或同席位新增采集端），请直接**省略 `avatar_id` 或传 `null`**，切勿硬编码默认传 `"1"`——新建席位会自动使用目录默认头像（`"1"`），已有席位则会保留原回退 `avatar_id` 不被覆盖。格式错误（如 `""`、`"0"`、`0`、负数、前导零、非数字）返回 `400 invalid_request`；正整数合法但不在目录中返回 `422 invalid_avatar`。
 - `200 OK` 返回 `{"request_id":"...","authorize_url":"https://ranking.example.com/auth/github/authorize?request_id=..."}`。保存 `request_id`（最长 10 分钟有效；当全站 2,000 笔容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，提前回收后 `complete` 返回 `410 registration_request_expired`，客户端可保留原 Bearer 凭据重新开始注册，无需等满 10 分钟），并在用户浏览器中原样打开 `authorize_url`。此步骤不创建席位也不授予写入权限。
 
 #### 第二步：浏览器授权
@@ -87,7 +87,7 @@ Content-Type: application/json
 - 服务端通过 `HttpOnly; SameSite=Lax` Cookie（生产 HTTPS 为带 `Secure` 的 `__Host-ranking-github-<state>`；本地回环 HTTP 联调自动降级为不带 `Secure` 的 `ranking-github-<state>`）、会话 `state` 与 `S256` PKCE 绑定浏览器会话。
 - 带有 `Purpose` 或 `Sec-Purpose` 含 `prefetch` 的链接预览/预取请求会直接返回 `204 No Content`（`Cache-Control: no-store`），不消耗也不轮换授权状态。
 - 在进入回调核销之前（`pending` 或 `authorizing` 且未过期），用户可重复打开 `authorize_url` 重新签发最新 `(state, 浏览器 Cookie, PKCE)`，避免远程 CLI 链接被聊天预览或误关标签页作废（单笔 `request_id` 高频刷开受每分钟 `6` 次上限保护，超限返回 `429 registration_rate_limited` 及 `Retry-After`）；进入 `verifying` 及终态后仍严格拒绝重入。
-- 服务端用回调授权码向 GitHub 换取访问令牌并读取数字用户 ID，不申请仓库或邮箱权限，也不持久化 GitHub Token。
+- 服务端用回调授权码向 GitHub 换取访问令牌并读取认证用户资料（`id`、`name`/`login` 与 `avatar_url`），不申请仓库或邮箱权限，也不持久化 GitHub Token。`avatar_url` 仅接受经严格白名单校验的 `https://avatars.githubusercontent.com/<path>[?<query>]`（`≤512` 字节，禁止端口、用户信息、片段、路径遍历与控制字符）；缺失或不合法时静默降级为空/`null`，不会阻断 OAuth 授权。
 - 记录同意或拒绝后，服务端带 `Referrer-Policy: no-referrer` 响应：若保存了 `return_to` 则 `302 Found` 原样跳回（不附加任何参数），若省略了 `return_to` 则直接渲染静态中英双语提示页。服务端绝不会主动请求 `return_to`，浏览器回跳**不是**注册成功的确认凭证。
 
 #### 第三步：完成注册（Complete）
@@ -104,15 +104,15 @@ Content-Type: application/json
 - `201 Created`：创建了新的参榜席位。
 - `200 OK`：复用了已有席位，或取回了此前已完成的结果。
 
-成功响应（`client_id` 与 `avatar_id` 均为正 64 位整数的十进制字符串）：
+成功响应（`client_id` 与 `avatar_id` 均为正 64 位整数的十进制字符串；`avatar_url` 为可空的白名单 GitHub 头像地址）：
 
 ```json
-{"client_id": "42", "display_name": "Alice", "avatar_id": "12"}
+{"client_id": "42", "display_name": "Alice", "avatar_id": "12", "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4"}
 ```
 
 **席位归属、资料同步与恢复规则：**
 - **席位主键**：由 **`(GitHub 数字用户 ID, server_id)`** 唯一确定。同一组合新增上报端时共用席位；同一凭据不可改绑到其他席位。
-- **授权完成自动同步资料**：每次走完 GitHub 授权并完成绑定（含 `201 Created` 新建席位、以及 `200 OK` 已有席位重授权或退榜重回）时，服务端取本次拉取的 GitHub `name`（为空或不含可见字符时回退至 `login`），经 Unicode NFKC 规范化、清理控制/行段分隔与双向控制字符、去首尾空白并按完整码点边界安全截断至 `≤32` 码点且 `≤128` UTF-8 字节（须含可见内容），自动更新到 `clients.display_name`。若本次 `start` 显式提交了 `avatar_id`，则同步更新 `clients.avatar_id`；若未提交（省略或 `null`），新席位取目录默认头像（`"1"`），老席位保留原头像不变。**客户端提醒：用户未主动选择头像时请省略 `avatar_id`，不要硬编码默认传 `"1"`。** 发生退榜恢复、昵称变更或头像变更时，事务提交后会自动触发异步榜单缓存刷新。允许重名，展示时按纯文本转义渲染；不同步 GitHub 头像，也不单独提供日常改资料接口。
+- **授权完成自动同步资料**：每次走完 GitHub 授权并完成绑定（含 `201 Created` 新建席位、以及 `200 OK` 已有席位重授权或退榜重回）时，服务端取本次拉取的 GitHub `name`（为空或不含可见字符时回退至 `login`），经 Unicode NFKC 规范化、清理控制/行段分隔与双向控制字符、去首尾空白并按完整码点边界安全截断至 `≤32` 码点且 `≤128` UTF-8 字节（须含可见内容），自动更新到 `clients.display_name`；同时校验并同步 GitHub 用户的 `avatar_url`（仅限 `https://avatars.githubusercontent.com/...`、`≤512` 字节；缺失或非法时降级为空串 / JSON `null`，不阻断授权）至 `clients.avatar_url`。排行榜与用户列表默认优先展示 `avatar_url`，仅当其为 `null` 或加载失败时依次回退至内置头像库（席位 `avatar_id` → 目录 `default_avatar_id` → 品牌中性图标）。若本次 `start` 显式提交了 `avatar_id`，则同步更新回退 `clients.avatar_id`；若未提交（省略或 `null`），新席位取目录默认头像（`"1"`），老席位保留原回退 `avatar_id` 不变。**客户端提醒：用户未主动选择回退头像时请省略 `avatar_id`，不要硬编码默认传 `"1"`。** 发生退榜恢复、昵称变更、`avatar_url` 变更或回退 `avatar_id` 变更时，事务提交后会自动触发异步榜单缓存刷新。允许重名，展示时按纯文本转义渲染；不单独提供日常改资料接口。
 - **关闭新注册时放行老凭据**：当已配置 GitHub OAuth 且 `RANKING_REGISTRATION_ENABLED=false` 时，已在 `client_writers` 绑定过的老凭据仍可正常执行 `start` → `authorize` → `complete`（支持老设备丢包重试与退榜重回），仅陌生未绑定凭据返回 `503 registration_closed`。
 - **丢包恢复**：`start` 响应丢失时用原凭据重新开始注册；`complete` 超时或丢包时，在记录尚未过期且未被容量淘汰前可用原 `request_id` 和原凭据重试；若已过期或在全站 2,000 笔容量满时被提前回收（返回 `410 registration_request_expired`），保留**原凭据**直接重新执行 `start` → 授权 → `complete`（须使用同一 GitHub 账号与 `server_id`，无需等满 10 分钟）。
 - **GitHub 换码失败**：若服务端换取令牌或查询 GitHub 用户失败，该事务会被标记为 `failed`；该记录仍保留期间重试同一 `request_id` 返回 `500 internal_error`，到期或在容量满时被提前回收后返回 `410 registration_request_expired`。待上游恢复后，请使用**原 Bearer 凭据 + 新 `request_id`** 重新开始注册并授权，无需等满 10 分钟。
@@ -127,7 +127,7 @@ Authorization: Bearer <已注册的 Bearer 凭据>
 
 - 返回 `204 No Content` 表示整席退出已落库（同一席位任意上报端重复调用均幂等返回 `204`；可选查询参数或如 `{}` 等小体积请求体会被忽略，绝不覆盖 Bearer 鉴权身份）。
 - 退出立即阻止该席位**所有上报端**继续上报。席位仍处于退出状态时，重试已完成的注册请求会返回 `403 client_withdrawn`，不会恢复席位。下一次成功发布榜单缓存后，该席位将从全部榜单与评分参考样本中移除；其他席位不受影响。
-- **如需恢复**，用同一 GitHub 账号和 `server_id` 重新执行 `start` → GitHub 授权 → `complete`，可使用本席位已有的 Bearer 或新凭据。席位未被封禁时，`complete` 返回 `200` 与原 `client_id`，同步最新 GitHub 昵称（仅当显式传入 `avatar_id` 时更新头像），同时保留 `ranking_hidden`、历史统计及已有上报端的 `revision`。所有已绑定的上报端均可继续上报。
+- **如需恢复**，用同一 GitHub 账号和 `server_id` 重新执行 `start` → GitHub 授权 → `complete`，可使用本席位已有的 Bearer 或新凭据。席位未被封禁时，`complete` 返回 `200` 与原 `client_id`，同步最新 GitHub 昵称与 `avatar_url`（仅当显式传入 `avatar_id` 时更新回退头像编号），同时保留 `ranking_hidden`、历史统计及已有上报端的 `revision`。所有已绑定的上报端均可继续上报。
 
 ## UTC 日累计快照上报
 
@@ -252,7 +252,7 @@ SECRET=$(cat "$SECRET_FILE")
 BASE=https://ranking.example.com
 SERVER_ID='替换为当前 CPA 实例的 server-id'
 
-# 2. 开始注册（avatar_id 可选，省略则使用目录默认头像）
+# 2. 开始注册（avatar_id 为可选回退头像，省略则使用目录默认头像）
 #    保存返回的 request_id，并在浏览器打开 authorize_url
 curl -sS -X POST "$BASE/v1/clients/register/start" \
   -H "Authorization: Bearer $SECRET" \
@@ -304,12 +304,13 @@ GET /v1/leaderboards/{board}/{period}
 - `period`：`today`、`yesterday`、`week`（上一完整 UTC 自然周，周一起）、`month`（上一完整 UTC 自然月）、`year`（当前 UTC 自然年）、`all`（累计）
 - 支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），并内置匿名公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, HEAD, OPTIONS`、`Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`、`Access-Control-Expose-Headers: ETag, Retry-After`），便于第三方纯前端面板直接在浏览器中跨站拉取榜单。
 - 附加 URL 查询参数会被忽略（不提供分页或模型筛选）。
-- `client_id`、`avatar_id`、`metric` 均为十进制字符串（用量为整数，其余保留两位小数）；`rank` 为 JSON 整数，采用竞争排名（`1, 1, 3`）。仅 `overall` 条目附带 `details` 对象（`total_tokens`、`request_count`、`success_rate`、`cache_read_rate`、`ttft_mean_ms`、`latency_mean_ms`）。
+- `client_id`、`avatar_id`、`metric` 均为十进制字符串（用量为整数，其余保留两位小数）；`avatar_url` 为可空的白名单 GitHub 头像地址（`https://avatars.githubusercontent.com/...` 或 `null`）；`rank` 为 JSON 整数，采用竞争排名（`1, 1, 3`）。仅 `overall` 条目附带 `details` 对象（`total_tokens`、`request_count`、`success_rate`、`cache_read_rate`、`ttft_mean_ms`、`latency_mean_ms`）。
 - 完整响应格式、五维评分公式与前端格式化规则见[排行榜与评分规则](leaderboards.zh.md)。
 
 ### 头像清单与图片
 
-- `GET` / `HEAD` / `OPTIONS` `/avatars/catalog.json` 返回 `{"default_avatar_id": 1, "avatars": [{"avatar_id": 1, "path": "images/001.webp"}, ...]}`。客户端可据此渲染注册头像选择器并默认选中 `default_avatar_id`；清单中 `avatar_id` 为 JSON 整数，`POST /v1/clients/register/start` 同时接受十进制字符串（推荐，与注册、榜单响应一致）与正 JSON 整数。
+- 排行榜与用户界面默认优先展示每条记录同步的 GitHub `avatar_url`（前端应校验来源为 `https://avatars.githubusercontent.com` 并携带 `referrerpolicy="no-referrer"`）；当 `avatar_url` 为 `null` 或加载失败时，依次回退至内置头像库（`avatar_id` → `default_avatar_id` → 品牌中性图标）。
+- `GET` / `HEAD` / `OPTIONS` `/avatars/catalog.json` 返回 `{"default_avatar_id": 1, "avatars": [{"avatar_id": 1, "path": "images/001.webp"}, ...]}`。客户端可据此解析回退头像，并可选渲染回退头像选择器（默认选中 `default_avatar_id`）；清单中 `avatar_id` 为 JSON 整数，`POST /v1/clients/register/start` 同时接受十进制字符串（推荐，与注册、榜单响应一致）与正 JSON 整数。
 - 将 `path` 相对 `/avatars/` 解析（例如 `/avatars/images/001.webp`），通过 `GET` 获取 `image/webp` 二进制图片或 `HEAD` 检查响应头，切勿按 ID 自行拼接路径。清单和图片均支持 `ETag` 条件请求（`304 Not Modified`）、公开只读 CORS 响应头以及 `Cross-Origin-Resource-Policy: cross-origin`，供外部网页直接跨站展示。详见[模型、头像与品牌资源目录](catalogs.zh.md#头像目录)。
 
 ### 完成标志与非保证边界

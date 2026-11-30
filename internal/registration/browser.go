@@ -92,16 +92,16 @@ func (s *Service) Callback(ctx context.Context, github *GitHub, state, browserSe
 		return "", err
 	}
 	if code == "" {
-		return s.finishCallback(ctx, id, "denied", nil, nil)
+		return s.finishCallback(ctx, id, "denied", nil, nil, nil)
 	}
 	user, err := github.exchange(ctx, code, verifier)
 	if err != nil {
-		if _, writeErr := s.finishCallback(ctx, id, "failed", nil, nil); writeErr != nil {
+		if _, writeErr := s.finishCallback(ctx, id, "failed", nil, nil, nil); writeErr != nil {
 			return "", writeErr
 		}
 		return "", err
 	}
-	return s.finishCallback(ctx, id, "approved", user.id, user.displayName)
+	return s.finishCallback(ctx, id, "approved", user.id, user.displayName, user.avatarURL)
 }
 
 func (s *Service) claimCallback(ctx context.Context, state, browserSession string) (string, string, error) {
@@ -147,7 +147,7 @@ func (s *Service) claimCallback(ctx context.Context, state, browserSession strin
 	return id, verifier, nil
 }
 
-func (s *Service) finishCallback(requestCtx context.Context, id, stage string, githubID, name any) (string, error) {
+func (s *Service) finishCallback(requestCtx context.Context, id, stage string, githubID, name, avatarURL any) (string, error) {
 	// state 已消耗；即使浏览器断线，最终落库仍使用与 SQLite 一致的写超时。
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), 5*time.Second)
 	defer cancel()
@@ -157,8 +157,8 @@ func (s *Service) finishCallback(requestCtx context.Context, id, stage string, g
 	}
 	defer tx.Rollback()
 	var returnTo string
-	err = tx.QueryRowContext(ctx, `UPDATE registration_requests SET stage=?,github_id=?,display_name=?
-		WHERE id=? AND stage='verifying' AND expires_at_ms>? RETURNING return_to`, stage, githubID, name, id, s.options.Now().UnixMilli()).Scan(&returnTo)
+	err = tx.QueryRowContext(ctx, `UPDATE registration_requests SET stage=?,github_id=?,display_name=?,avatar_url=?
+		WHERE id=? AND stage='verifying' AND expires_at_ms>? RETURNING return_to`, stage, githubID, name, avatarURL, id, s.options.Now().UnixMilli()).Scan(&returnTo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrInvalidRequest
 	}

@@ -35,6 +35,7 @@ type Selection struct {
 type Profile struct {
 	DisplayName string
 	AvatarID    int64
+	AvatarURL   string
 }
 
 type Snapshot struct {
@@ -105,7 +106,7 @@ func (r *Reader) Read(ctx context.Context, s Selection) (Snapshot, error) {
 	columns := `s.client_id,s.total_tokens,s.input_tokens,s.output_tokens,s.cache_read_tokens,s.cache_write_tokens,s.reasoning_tokens,s.request_count,s.success_count,s.ttft_sum_ms,s.ttft_samples,s.latency_sum_ms,s.latency_samples`
 	join := ""
 	if s.Public {
-		columns += `,c.display_name,c.avatar_id`
+		columns += `,c.display_name,c.avatar_id,c.avatar_url`
 		join = ` JOIN clients c ON c.id=s.client_id AND c.disabled=0 AND c.ranking_hidden=0 AND c.withdrawn=0`
 	}
 	query := `SELECT ` + columns + ` FROM period_stats s` + join + ` WHERE s.kind=? AND s.model_id=?`
@@ -154,7 +155,7 @@ func (r *Reader) merge(ctx context.Context, tx *sql.Tx, result *Snapshot, overfl
 		var profile Profile
 		values := []any{&id, &m.TotalTokens, &m.InputTokens, &m.OutputTokens, &m.CacheReadTokens, &m.CacheWriteTokens, &m.ReasoningTokens, &m.RequestCount, &m.SuccessCount, &m.TTFTSumMS, &m.TTFTSamples, &m.LatencySumMS, &m.LatencySamples}
 		if result.Profiles != nil {
-			values = append(values, &profile.DisplayName, &profile.AvatarID)
+			values = append(values, &profile.DisplayName, &profile.AvatarID, &profile.AvatarURL)
 		}
 		if err := rows.Scan(values...); err != nil {
 			return fmt.Errorf("scan statistics: %w", err)

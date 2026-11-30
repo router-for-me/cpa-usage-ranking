@@ -9,7 +9,7 @@ import (
 
 func TestAdminUserListHTTP(t *testing.T) {
 	router, service, db := adminDatabaseRouter(t)
-	if _, err := db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,disabled,withdrawn,created_at_ms) VALUES(1,1001,'550e8400-e29b-41d4-a716-446655440000','no reports',1,0,1,123),(9007199254740993,9007199254740993,'550e8400-e29b-41d4-a716-446655440001','literal %_ <img>',1,1,0,456)`); err != nil {
+	if _, err := db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,avatar_url,disabled,withdrawn,created_at_ms) VALUES(1,1001,'550e8400-e29b-41d4-a716-446655440000','no reports',1,'https://avatars.githubusercontent.com/u/1001?v=4',0,1,123),(9007199254740993,9007199254740993,'550e8400-e29b-41d4-a716-446655440001','literal %_ <img>',1,'',1,0,456)`); err != nil {
 		t.Fatal(err)
 	}
 	ownerCookie, owner := adminLoginCookie(t, service, "owner", "isolated-test-password")
@@ -24,26 +24,31 @@ func TestAdminUserListHTTP(t *testing.T) {
 		}
 		var page struct {
 			Users []struct {
-				ID        string `json:"id"`
-				GitHubID  string `json:"github_id"`
-				ServerID  string `json:"server_id"`
-				Disabled  bool   `json:"disabled"`
-				Withdrawn bool   `json:"withdrawn"`
+				ID        string  `json:"id"`
+				GitHubID  string  `json:"github_id"`
+				ServerID  string  `json:"server_id"`
+				AvatarID  string  `json:"avatar_id"`
+				AvatarURL *string `json:"avatar_url"`
+				Disabled  bool    `json:"disabled"`
+				Withdrawn bool    `json:"withdrawn"`
 			}
 			Next string `json:"next_cursor"`
 		}
 		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
 			t.Fatal(err)
 		}
-		if len(page.Users) != 1 || page.Users[0].ID != "1" || page.Users[0].GitHubID != "1001" || page.Users[0].ServerID != "550e8400-e29b-41d4-a716-446655440000" || !page.Users[0].Withdrawn || page.Next != "1" {
+		if len(page.Users) != 1 || page.Users[0].ID != "1" || page.Users[0].GitHubID != "1001" || page.Users[0].ServerID != "550e8400-e29b-41d4-a716-446655440000" || page.Users[0].AvatarID != "1" || page.Users[0].AvatarURL == nil || *page.Users[0].AvatarURL != "https://avatars.githubusercontent.com/u/1001?v=4" || !page.Users[0].Withdrawn || page.Next != "1" {
 			t.Fatalf("bad first page: %+v", page)
 		}
 		next := adminCall(router, "GET", "/v1/admin/users?after=1", "", cookie, "", "", true)
 		if err := json.Unmarshal(next.Body.Bytes(), &page); err != nil {
 			t.Fatal(err)
 		}
-		if len(page.Users) != 1 || page.Users[0].ID != "9007199254740993" || page.Users[0].GitHubID != "9007199254740993" || !page.Users[0].Disabled || page.Users[0].Withdrawn || page.Next != "" {
+		if len(page.Users) != 1 || page.Users[0].ID != "9007199254740993" || page.Users[0].GitHubID != "9007199254740993" || page.Users[0].AvatarURL != nil || !page.Users[0].Disabled || page.Users[0].Withdrawn || page.Next != "" {
 			t.Fatal("ID precision or banned user missing")
+		}
+		if !strings.Contains(next.Body.String(), `"avatar_url":null`) {
+			t.Fatalf("expected explicit null avatar_url: %s", next.Body.String())
 		}
 		for _, secret := range []string{"password", "hash", "token", "revision", "staff"} {
 			if strings.Contains(next.Body.String(), secret) {

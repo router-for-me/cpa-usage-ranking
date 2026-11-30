@@ -3,11 +3,71 @@ import { LocalizedError } from '../i18n'
 export type Board = 'overall' | 'usage' | 'cache' | 'success' | 'ttft'
 export type Period = 'today' | 'yesterday' | 'week' | 'month'
 export type OverallDetails = { total_tokens: string; request_count: string; success_rate: string; cache_read_rate: string | null; ttft_mean_ms: string | null; latency_mean_ms: string | null }
-export type Entry = { rank: number; client_id: string; display_name: string; avatar_id: string; metric: string; details?: OverallDetails }
+export type Entry = { rank: number; client_id: string; display_name: string; avatar_id: string; avatar_url?: string | null; metric: string; details?: OverallDetails }
 export type Leaderboard = { board: Board; period: Period; start: string; end: string | null; generated_at: string; entries: Entry[] }
 export type AvatarCatalog = { defaultPath: string; paths: Map<string, string> }
 
+const GITHUB_AVATAR_ORIGIN = 'https://avatars.githubusercontent.com'
+const MAX_GITHUB_AVATAR_URL_BYTES = 512
+const SAFE_AVATAR_SEGMENT = /^[A-Za-z0-9_.-]+$/
+const SAFE_AVATAR_QUERY = /^[A-Za-z0-9_.~=&%+-]*$/
+
+type OriginConstructor = {
+  from(input: unknown): { isSameOrigin(other: unknown): boolean }
+}
+
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+function isAllowedGitHubAvatarOrigin(parsed: URL): boolean {
+  const OriginCtor = (globalThis as { Origin?: OriginConstructor }).Origin
+  if (OriginCtor && typeof OriginCtor.from === 'function') {
+    try {
+      return OriginCtor.from(parsed).isSameOrigin(OriginCtor.from(GITHUB_AVATAR_ORIGIN))
+    } catch {
+      return false
+    }
+  }
+  return parsed.origin !== 'null' && parsed.origin === GITHUB_AVATAR_ORIGIN
+}
+
+// 仅接受 https://avatars.githubusercontent.com/<path>[?<query>]；非法或不可信地址返回 null，由调用方回退到内置头像库。
+export function normalizeGitHubAvatarURL(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string' || hasControlChar(raw)) return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > MAX_GITHUB_AVATAR_URL_BYTES || /[ \\#]/.test(trimmed)) return null
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return null
+  }
+  if (!isAllowedGitHubAvatarOrigin(parsed)) return null
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'avatars.githubusercontent.com' || parsed.port !== '' || parsed.username !== '' || parsed.password !== '' || parsed.hash !== '') {
+    return null
+  }
+  const afterScheme = trimmed.slice('https://'.length)
+  const authorityEnd = afterScheme.search(/[/?]/)
+  if (authorityEnd === -1) return null
+  if (afterScheme.slice(0, authorityEnd).toLowerCase() !== 'avatars.githubusercontent.com') return null
+  const pathAndQuery = afterScheme.slice(authorityEnd)
+  const queryStart = pathAndQuery.indexOf('?')
+  const rawPath = queryStart === -1 ? pathAndQuery : pathAndQuery.slice(0, queryStart)
+  const rawQuery = queryStart === -1 ? '' : pathAndQuery.slice(queryStart + 1)
+  if (!rawPath.startsWith('/') || rawPath.length <= 1 || rawPath !== parsed.pathname) return null
+  const segments = rawPath.slice(1).split('/')
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..' || !SAFE_AVATAR_SEGMENT.test(segment))) return null
+  if (!SAFE_AVATAR_QUERY.test(rawQuery)) return null
+  const normalized = `${GITHUB_AVATAR_ORIGIN}${rawPath}${rawQuery ? `?${rawQuery}` : ''}`
+  return normalized.length <= MAX_GITHUB_AVATAR_URL_BYTES ? normalized : null
+}
 
 function hasEntryShape(value: unknown): value is Entry {
   return object(value)
@@ -15,6 +75,7 @@ function hasEntryShape(value: unknown): value is Entry {
     && typeof value.client_id === 'string'
     && typeof value.display_name === 'string'
     && typeof value.avatar_id === 'string'
+    && (value.avatar_url === undefined || value.avatar_url === null || typeof value.avatar_url === 'string')
     && typeof value.metric === 'string'
 }
 

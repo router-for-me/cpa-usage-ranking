@@ -7,6 +7,7 @@ import (
 
 	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/clients"
+	"cpa-usage-ranking/internal/profiles"
 	"github.com/gin-gonic/gin"
 )
 
@@ -16,6 +17,7 @@ type adminUser struct {
 	ServerID      string    `json:"server_id"`
 	DisplayName   string    `json:"display_name"`
 	AvatarID      string    `json:"avatar_id"`
+	AvatarURL     *string   `json:"avatar_url"`
 	Disabled      bool      `json:"disabled"`
 	Withdrawn     bool      `json:"withdrawn"`
 	RankingHidden bool      `json:"ranking_hidden"`
@@ -184,6 +186,7 @@ func (h *adminHTTP) users(c *gin.Context) {
 			ServerID:      client.ServerID,
 			DisplayName:   client.DisplayName,
 			AvatarID:      strconv.FormatInt(client.AvatarID, 10),
+			AvatarURL:     profiles.OptionalGitHubAvatarURL(client.AvatarURL),
 			Disabled:      client.Disabled,
 			Withdrawn:     client.Withdrawn,
 			RankingHidden: client.RankingHidden,

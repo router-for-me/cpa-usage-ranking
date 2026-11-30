@@ -21,6 +21,7 @@ func InitSchema(ctx context.Context, writer *sql.DB) error {
 		server_id TEXT NOT NULL CHECK (length(server_id) = 36),
 		display_name TEXT NOT NULL,
 		avatar_id INTEGER NOT NULL CHECK (avatar_id > 0),
+		avatar_url TEXT NOT NULL DEFAULT '' CHECK (typeof(avatar_url) = 'text' AND length(avatar_url) <= 512 AND (avatar_url = '' OR avatar_url GLOB 'https://avatars.githubusercontent.com/?*')),
 		disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
 		created_at_ms INTEGER NOT NULL,
 		ranking_hidden INTEGER NOT NULL DEFAULT 0 CHECK (ranking_hidden IN (0, 1)),
@@ -48,6 +49,7 @@ func InitSchema(ctx context.Context, writer *sql.DB) error {
 		verifier TEXT,
 		github_id INTEGER,
 		display_name TEXT,
+		avatar_url TEXT CHECK (avatar_url IS NULL OR (typeof(avatar_url) = 'text' AND length(avatar_url) <= 512 AND (avatar_url = '' OR avatar_url GLOB 'https://avatars.githubusercontent.com/?*'))),
 		client_id INTEGER REFERENCES clients(id)
 	) WITHOUT ROWID;
 	CREATE INDEX IF NOT EXISTS registration_requests_expiry ON registration_requests(expires_at_ms);
@@ -126,8 +128,47 @@ func InitSchema(ctx context.Context, writer *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("initialize schema: %w", err)
 	}
+	for _, check := range []struct {
+		table   string
+		columns []string
+	}{
+		{"clients", []string{"id", "github_id", "server_id", "display_name", "avatar_id", "avatar_url", "disabled", "created_at_ms", "ranking_hidden", "withdrawn"}},
+		{"registration_requests", []string{"id", "token_hash", "server_id", "return_to", "avatar_id", "expires_at_ms", "stage", "state", "browser_hash", "verifier", "github_id", "display_name", "avatar_url", "client_id"}},
+	} {
+		if err := requireColumns(ctx, tx, check.table, check.columns); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit schema initialization: %w", err)
+	}
+	return nil
+}
+
+func requireColumns(ctx context.Context, tx *sql.Tx, table string, required []string) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return fmt.Errorf("inspect %s columns: %w", table, err)
+	}
+	defer rows.Close()
+	existing := make(map[string]struct{}, len(required))
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
+			return fmt.Errorf("scan %s column info: %w", table, err)
+		}
+		existing[name] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate %s column info: %w", table, err)
+	}
+	for _, column := range required {
+		if _, ok := existing[column]; !ok {
+			return fmt.Errorf("incompatible schema: table %q missing column %q", table, column)
+		}
 	}
 	return nil
 }
