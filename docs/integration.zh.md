@@ -208,7 +208,7 @@ Content-Type: application/json
 | `ttft_avg_ms`<br>`latency_avg_ms` | 明细项 | 数字、十进制字符串或 `null` | 有限且 `>= 0`（如 `320.5` 或 `"320.5"`）；样本数为 `"0"` 时自动忽略 |
 | `ttft_samples`<br>`latency_samples` | 明细项 | 十进制字符串 / 整数 / `null` | 各自 `<= request_count`（省略或 `null` 按 `0` 处理） |
 
-十进制字符串不得带 `+` 号（建议不带前导零）。若因上游统计口径差异导致非负字段之间出现轻微不一致（如 `cache_read_tokens + cache_write_tokens > input_tokens`、`reasoning_tokens > output_tokens`、`input_tokens + output_tokens > total_tokens`、`success_count > request_count`、样本数与均值/请求数不匹配或有正用量但 `request_count` 为 `"0"`），服务端会自动执行下界补齐与安全钳制而不再整包拒收；负数、非有限浮点数以及整数或浮点聚合溢出仍会拒绝整份快照。
+十进制字符串不得带 `+` 号（建议不带前导零）。每条明细及整份日快照（含重复项及未知模型）最多 `10,000,000,000,000` Token 和 `100,000,000` 次请求，均值最多 `3,600,000 ms`，有 TTFT 样本时必须提供至少 `1 ms` 的均值。缓存读写之和不得超过输入，思考 Token 不得超过输出，输入与输出之和不得超过非零总量，成功数及两种样本数分别不得超过请求数；违反任一条件返回 `422 invalid_report`。兼容总量为零时由输入和输出推导、纯 Token 用量按 `1` 次执行计入，以及总耗时缺失均值时不计该样本。
 
 同一 CPA 实例上的不同面板应各用独立 Bearer 凭据绑定同一席位。服务端在接受该上报端的新日快照时记录其最新非空 `reporting_client`；省略、`null` 或空串不会清除已有标识。该字段不参与快照摘要，幂等重试不会更新标识。它由上报端自行声明，并通过榜单 API 公开，请勿填写实例地址或其他私密信息。
 
@@ -341,9 +341,10 @@ GET /v1/leaderboards/{board}/{period}
 | 状态码 | `error.code` | 客户端处理建议 |
 | --- | --- | --- |
 | `202` | —（含 `Retry-After` 头） | 等待浏览器授权；按间隔用原 `request_id` 与原 Bearer 重试 `complete` |
-| `400` / `422` | `invalid_request`、`invalid_source`<br>`invalid_parameter`、`invalid_day`<br>`invalid_report`、`too_many_items` | 修正参数或正文，不要原样无限重试 |
+| `400` / `422` | `invalid_request`、`invalid_source`<br>`invalid_parameter`、`invalid_day`<br>`too_many_items` | 修正参数或正文，不要原样无限重试 |
 | `422` | `future_day` | 目标 `{utc_day}` 晚于服务端 UTC 今日（例如跨 UTC 零点轻微时钟偏移），短暂退避后重试即可 |
 | `422` | `invalid_avatar` | 所选 `avatar_id` 不在 `/avatars/catalog.json` 目录中，刷新目录后重新选择 |
+| `422` | `invalid_report` | 快照字段矛盾、超限或格式无效；修正后再提交 |
 | `401` | `invalid_credential`<br>（含 `WWW-Authenticate: Bearer`） | 检查入口、凭据与注册状态，不要自动重生成新凭据 |
 | `403` | `github_authorization_denied` | 本次 GitHub 授权未获批准（如用户拒绝或 OAuth 应用受限），停止流程且不自动再次拉起授权 |
 | `403` | `client_disabled` | 席位已被管理员封禁，停止上报并联系部署者 |

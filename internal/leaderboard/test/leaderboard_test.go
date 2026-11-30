@@ -37,7 +37,7 @@ func find(t *testing.T, rows []leaderboard.Entry, id int64) leaderboard.Entry {
 	return leaderboard.Entry{}
 }
 
-func TestLowSamplesMissingAndRealZero(t *testing.T) {
+func TestLowSamplesMissingAndLegacyZero(t *testing.T) {
 	s := snapshot()
 	add(&s, 1, reports.Metrics{RequestCount: 1, SuccessCount: 1, TotalTokens: 1, InputTokens: 1})
 	add(&s, 2, reports.Metrics{RequestCount: 1})
@@ -49,13 +49,13 @@ func TestLowSamplesMissingAndRealZero(t *testing.T) {
 	if got := find(t, b[leaderboard.Overall], 2).Metric; got != "0.00" {
 		t.Fatal(got)
 	}
-	if got := find(t, b[leaderboard.Overall], 3).Metric; got != "5.00" {
+	if got := find(t, b[leaderboard.Overall], 3).Metric; got != "0.00" {
 		t.Fatal(got)
 	}
 	if len(b[leaderboard.Usage]) != 1 || len(b[leaderboard.Cache]) != 1 || b[leaderboard.Cache][0].Metric != "0.00" {
 		t.Fatal(b)
 	}
-	if len(b[leaderboard.TTFT]) != 1 || b[leaderboard.TTFT][0].Metric != "0.00" {
+	if len(b[leaderboard.TTFT]) != 0 {
 		t.Fatal(b[leaderboard.TTFT])
 	}
 	if find(t, b[leaderboard.Success], 1).Metric != "20.65" {
@@ -115,10 +115,10 @@ func TestTTFTContributionHalfUpAtExactRationalBoundary(t *testing.T) {
 	if got := find(t, build(t, s)[leaderboard.Overall], 1).Metric; got != "0.13" {
 		t.Fatal(got)
 	}
-	// 中性零参照和 2^53 以上计数也不能把精确半分舍低。
+	// 相同正均值和 2^53 以上计数也不能把精确半分舍低。
 	s = snapshot()
 	scale := int64(math.MaxInt64 / 80)
-	add(&s, 1, reports.Metrics{RequestCount: 80 * scale, TTFTSamples: 74 * scale})
+	add(&s, 1, reports.Metrics{RequestCount: 80 * scale, TTFTSamples: 74 * scale, TTFTSumMS: float64(74 * scale)})
 	if got := find(t, build(t, s)[leaderboard.Overall], 1).Metric; got != "4.63" {
 		t.Fatal(got)
 	}
@@ -136,7 +136,7 @@ func TestWilsonCoverageMedianAndRounding(t *testing.T) {
 	if got := find(t, b[leaderboard.Overall], 2).Metric; got != "30.89" {
 		t.Fatal(got)
 	}
-	if got := find(t, b[leaderboard.Overall], 3).Metric; got != "10.00" {
+	if got := find(t, b[leaderboard.Overall], 3).Metric; got != "0.00" {
 		t.Fatal(got)
 	}
 	if find(t, b[leaderboard.Success], 2).Rank >= find(t, b[leaderboard.Success], 1).Rank {

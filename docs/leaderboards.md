@@ -84,14 +84,14 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | `usage` | Matched `total_tokens` | Requires `total_tokens > 0`; sorted descending by exact int64 value |
 | `cache` | `cache_read_tokens / input_tokens * 100` | Requires `input_tokens > 0`; sorted descending |
 | `success` | Two-sided 95% Wilson lower bound (`0`–`100` points) | Any eligible seat; sorted descending |
-| `ttft` | Measured mean TTFT (`ms`) | Requires `ttft_samples > 0`; sorted **ascending** (lower is better) |
+| `ttft` | Measured mean TTFT (`ms`) | Requires `ttft_samples > 0` and a strictly positive mean; sorted **ascending** (lower is better) |
 
 ### Overall Composite Formula (Max 100 Points)
 
 - **Usage (40 pts)**: Mid-rank percentile among all eligible seats with positive `total_tokens` (equal totals share the same percentile); zero tokens earn `0`.
 - **Reliability (30 pts)**: Two-sided 95% Wilson score lower bound of `success_count / request_count` (not raw success percentage).
 - **Cache Reuse (20 pts)**: `cache_read_tokens / input_tokens` (exact integer arithmetic for half-up rounding, including near int64 bounds). Missing input earns `0`; measured zero cache read is valid (`0`).
-- **First-Token Latency (10 pts)**: `1 / (1 + mean / median_positive_mean)` multiplied by sample coverage (`ttft_samples / request_count`), using exact rational coverage with half-up rounding. If all measured means are `0`, the performance factor is `0.5`; unmeasured seats earn `0`.
+- **First-Token Latency (10 pts)**: `1 / (1 + mean / median_positive_mean)` multiplied by sample coverage (`ttft_samples / request_count`), using exact rational coverage with half-up rounding. Missing samples or a historical nonpositive mean earn zero response points and do not qualify for the TTFT board.
 
 Each weighted component is rounded **half-up to `0.01` points** before summation; missing components are not redistributed.
 

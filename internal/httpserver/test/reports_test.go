@@ -482,3 +482,20 @@ func TestSlowReportBodyDoesNotOccupyDecoder(t *testing.T) {
 		t.Fatalf("slow body: got %d %v, want 408", status, requestErr)
 	}
 }
+
+func TestHTTPRejectsContradictoryMetricsWithoutReplacingSnapshot(t *testing.T) {
+	f := reportSetup(t, defaultRegistrationSettings(), generousReportLimits(), nil)
+	secret := testSecret(1)
+	f.seed(t, secret)
+	const day = "2026-11-01"
+	expectRevision(t, f.report(t, day, secret, reportJSON, nil), 200, "1")
+	next := strings.Replace(reportJSON, `"revision":"1"`, `"revision":"2"`, 1)
+	for _, invalid := range []string{
+		strings.Replace(next, `"ttft_avg_ms":null,"ttft_samples":"0"`, `"ttft_avg_ms":0,"ttft_samples":"2"`, 1),
+		strings.Replace(next, `"success_count":"1"`, `"success_count":"3"`, 1),
+		strings.Replace(next, `"total_tokens":"10"`, `"total_tokens":"10000000000001"`, 1),
+	} {
+		requireHTTPError(t, f.report(t, day, secret, invalid, nil), 422, "invalid_report")
+	}
+	expectRevision(t, f.report(t, day, secret, reportJSON, nil), 200, "1")
+}

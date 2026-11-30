@@ -208,7 +208,7 @@ The canonical 13-field item schema is shown below (sending decimal strings for 6
 | `ttft_avg_ms`<br>`latency_avg_ms` | Item | Number, decimal string, or `null` | Finite and `>= 0` (e.g. `320.5` or `"320.5"`); ignored when samples `== "0"` |
 | `ttft_samples`<br>`latency_samples` | Item | Decimal string / integer / `null` | Each `<= request_count` (`null` or omitted defaults to `0`) |
 
-Decimal strings must contain nonnegative int64 digits without `+` signs (avoid leading zeros). For upstream accounting quirks where non-negative cross-field invariants diverge slightly (for example `cache_read_tokens + cache_write_tokens > input_tokens`, `reasoning_tokens > output_tokens`, `input_tokens + output_tokens > total_tokens`, `success_count > request_count`, sample/average mismatches, or positive usage with `request_count: "0"`), the server applies safe lower-bound normalization and clamping rather than rejecting the whole snapshot. Negative counts, non-finite floats, and integer or floating-point aggregation overflow still reject the snapshot.
+Decimal strings must contain nonnegative int64 digits without `+` signs (avoid leading zeros). A line item and the whole daily payload (including duplicate and unknown models) may contain at most `10,000,000,000,000` tokens and `100,000,000` requests. Averages must be at most `3,600,000 ms`; TTFT samples require an average of at least `1 ms`. Cache read plus write cannot exceed input, reasoning cannot exceed output, and input plus output cannot exceed a nonzero total. Successes and each sample count cannot exceed requests. Violations return `422 invalid_report`. For compatibility, a zero total is inferred from input and output, token-only usage counts as one execution, and latency samples without a latency average are ignored.
 
 Different panels on the same CPA instance should use separate Bearer credentials for the same seat. The server records each writer’s latest non-empty `reporting_client` when it accepts a new snapshot from that writer; omission, `null`, and an empty string leave the previous slug unchanged. The field is not part of the snapshot digest, and idempotent retries do not update it. It is self-reported and public; never send instance URLs or other private data here.
 
@@ -341,9 +341,10 @@ Business API errors use the JSON envelope below. Branch on HTTP status and `erro
 | Status | `error.code` | Client Action |
 | --- | --- | --- |
 | `202` | — (`Retry-After` header) | Registration pending browser approval; retry `complete` with same `request_id` and Bearer |
-| `400` / `422` | `invalid_request`, `invalid_source`<br>`invalid_parameter`, `invalid_day`<br>`invalid_report`, `too_many_items` | Fix request payload or path; do not retry unchanged |
+| `400` / `422` | `invalid_request`, `invalid_source`<br>`invalid_parameter`, `invalid_day`<br>`too_many_items` | Fix request payload or path; do not retry unchanged |
 | `422` | `future_day` | Target `{utc_day}` is ahead of server UTC today (e.g. slight clock skew across UTC midnight); back off briefly and retry |
 | `422` | `invalid_avatar` | Submitted `avatar_id` is not in `/avatars/catalog.json`; refresh the catalog and choose a valid ID |
+| `422` | `invalid_report` | The snapshot is malformed, contradictory, or over a metric limit; correct it before retrying |
 | `401` | `invalid_credential`<br>(`WWW-Authenticate: Bearer`) | Verify origin, Bearer secret, and registration state; do not auto-generate a new secret |
 | `403` | `github_authorization_denied` | GitHub authorization was not approved (e.g., denied by user or restricted OAuth app); stop without automatic retry |
 | `403` | `client_disabled` | Seat banned by admin; stop reporting and contact the operator |
