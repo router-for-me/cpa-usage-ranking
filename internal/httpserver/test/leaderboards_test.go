@@ -131,15 +131,16 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,9007199254740993,10,0,0,0,0,1,1,
 				t.Fatal(err, string(obj["entries"]))
 			}
 			for _, row := range rows {
-				fields := 6
+				fields := 7
 				if board == "overall" {
-					fields = 7
+					fields = 8
 					details, ok := row["details"].(map[string]any)
 					if !ok || len(details) != 6 || details["total_tokens"] != "9007199254740993" {
 						t.Fatalf("overall cached details: %+v", row)
 					}
 				}
-				if len(row) != fields || row["rank"] == nil || row["client_id"] == nil || row["display_name"] != "<script>plain</script>" || row["avatar_id"] != "1" || row["avatar_url"] != "https://avatars.githubusercontent.com/u/1?v=4" || row["metric"] == nil {
+				reportingClients, ok := row["reporting_clients"].([]any)
+				if !ok || len(reportingClients) != 0 || len(row) != fields || row["rank"] == nil || row["client_id"] == nil || row["display_name"] != "<script>plain</script>" || row["avatar_id"] != "1" || row["avatar_url"] != "https://avatars.githubusercontent.com/u/1?v=4" || row["metric"] == nil {
 					t.Fatal(row)
 				}
 			}

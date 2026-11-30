@@ -19,10 +19,9 @@ type Metrics struct {
 	LatencySamples   int64
 }
 
-// Validate checks hard bounds (non-negative counts, finite non-negative averages,
-// and no integer/float aggregation overflow) across all items in the report.
+// Validate checks report metadata and hard bounds on item metrics.
 func Validate(report Report) error {
-	if report.Revision < 0 {
+	if report.Revision < 0 || !validReportingClient(report.ReportingClient) {
 		return ErrInvalid
 	}
 	for _, item := range report.Items {
@@ -31,6 +30,19 @@ func Validate(report Report) error {
 		}
 	}
 	return nil
+}
+
+// 面板标识是可公开的产品代号；空串表示未提供。
+func validReportingClient(slug string) bool {
+	if len(slug) > 64 {
+		return false
+	}
+	for i, c := range slug {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || i > 0 && c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func itemMetrics(item Item) (Metrics, error) {

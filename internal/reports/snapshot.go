@@ -14,10 +14,11 @@ import (
 // Prepared is a validated, immutable-by-caller snapshot of the complete
 // input. Digesting it does not depend on any catalog, price or database.
 type Prepared struct {
-	revision int64
-	items    []Item
-	digest   [sha256.Size]byte
-	valid    bool
+	revision        int64
+	items           []Item
+	reportingClient string
+	digest          [sha256.Size]byte
+	valid           bool
 }
 
 func (p Prepared) Revision() int64           { return p.revision }
@@ -55,6 +56,7 @@ func Prepare(report Report) (Prepared, error) {
 	}
 	// 允许同名 Model 多项并存，按全部字段确定性全序排列，确保乱序重发时 Digest() 完全一致。
 	slices.SortFunc(items, compareItem)
+	// 面板标识是上报端资料，不影响用量快照摘要或修订号比较。
 	encoded, err := json.Marshal(struct {
 		SchemaVersion int
 		Revision      int64
@@ -63,7 +65,7 @@ func Prepare(report Report) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, ErrInvalid
 	}
-	return Prepared{revision: report.Revision, items: items, digest: sha256.Sum256(encoded), valid: true}, nil
+	return Prepared{revision: report.Revision, items: items, reportingClient: report.ReportingClient, digest: sha256.Sum256(encoded), valid: true}, nil
 }
 
 func compareItem(a, b Item) int {

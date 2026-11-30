@@ -170,6 +170,7 @@ Content-Type: application/json
 {
   "schema_version": 1,
   "revision": "1",
+  "reporting_client": "oh-my-cpa",
   "items": [
     {
       "model": "claude-opus-4-5",
@@ -196,6 +197,7 @@ Content-Type: application/json
 | --- | --- | --- | --- |
 | `schema_version` | 顶层 | 整数 | 固定为 `1` |
 | `revision` | 顶层 | 十进制字符串 | 本上报端当日单调递增的 int64（`0` 至 `9223372036854775807`），不接受 `null` |
+| `reporting_client` | 顶层 | 字符串 / `null` | 可选公开产品标识，如 `oh-my-cpa` 或 `cpa-usage-keeper`；非空时须匹配 `[a-z0-9][a-z0-9-]{0,63}` |
 | `items` | 顶层 | 数组 | 完整日快照；空数组 `[]` 清空当日已匹配统计并推进修订号 |
 | `model` | 明细项 | 字符串 | 合法 UTF-8；去首尾空白与最后一个 `/` 前缀后的末段（≤128 字节、无控制字符）参与匹配，异常或未知模型静默跳过 |
 | `total_tokens` | 明细项 | 十进制字符串 / 整数 / `null` | `>= input_tokens + output_tokens`（可包含未归类余量）；省略或 `null` 按 `0` 处理 |
@@ -207,6 +209,8 @@ Content-Type: application/json
 | `ttft_samples`<br>`latency_samples` | 明细项 | 十进制字符串 / 整数 / `null` | 各自 `<= request_count`（省略或 `null` 按 `0` 处理） |
 
 十进制字符串不得带 `+` 号（建议不带前导零）。若因上游统计口径差异导致非负字段之间出现轻微不一致（如 `cache_read_tokens + cache_write_tokens > input_tokens`、`reasoning_tokens > output_tokens`、`input_tokens + output_tokens > total_tokens`、`success_count > request_count`、样本数与均值/请求数不匹配或有正用量但 `request_count` 为 `"0"`），服务端会自动执行下界补齐与安全钳制而不再整包拒收；负数、非有限浮点数以及整数或浮点聚合溢出仍会拒绝整份快照。
+
+同一 CPA 实例上的不同面板应各用独立 Bearer 凭据绑定同一席位。服务端在接受该上报端的新日快照时记录其最新非空 `reporting_client`；省略、`null` 或空串不会清除已有标识。该字段不参与快照摘要，幂等重试不会更新标识。它由上报端自行声明，并通过榜单 API 公开，请勿填写实例地址或其他私密信息。
 
 ### 修订号（`revision`）、幂等与冲突处理
 
@@ -305,6 +309,7 @@ GET /v1/leaderboards/{board}/{period}
 - 支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），并内置匿名公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, HEAD, OPTIONS`、`Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`、`Access-Control-Expose-Headers: ETag, Retry-After`），便于第三方纯前端面板直接在浏览器中跨站拉取榜单。
 - 附加 URL 查询参数会被忽略（不提供分页或模型筛选）。
 - `client_id`、`avatar_id`、`metric` 均为十进制字符串（用量为整数，其余保留两位小数）；`avatar_url` 为可空的白名单 GitHub 头像地址（`https://avatars.githubusercontent.com/...` 或 `null`）；`rank` 为 JSON 整数，采用竞争排名（`1, 1, 3`）。仅 `overall` 条目附带 `details` 对象（`total_tokens`、`request_count`、`success_rate`、`cache_read_rate`、`ttft_mean_ms`、`latency_mean_ms`）。
+- 每个榜单条目均包含 `reporting_clients`：该席位的公开面板标识，按字典序排列并去重，未上报时为 `[]`。它是席位资料，不表示该榜单周期内各面板的用量分布。
 - 完整响应格式、五维评分公式与前端格式化规则见[排行榜与评分规则](leaderboards.zh.md)。
 
 ### 头像清单与图片

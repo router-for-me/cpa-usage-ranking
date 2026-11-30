@@ -61,7 +61,7 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 
 def require_current_schema(db):

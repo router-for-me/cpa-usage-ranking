@@ -170,6 +170,7 @@ Content-Type: application/json
 {
   "schema_version": 1,
   "revision": "1",
+  "reporting_client": "oh-my-cpa",
   "items": [
     {
       "model": "claude-opus-4-5",
@@ -196,6 +197,7 @@ The canonical 13-field item schema is shown below (sending decimal strings for 6
 | --- | --- | --- | --- |
 | `schema_version` | Root | Integer | Must be `1` |
 | `revision` | Root | Decimal string | Writer-scoped monotonic int64 (`0` to `9223372036854775807`); `null` rejected |
+| `reporting_client` | Root | String / `null` | Optional public product slug, e.g. `oh-my-cpa` or `cpa-usage-keeper`; when non-empty, must match `[a-z0-9][a-z0-9-]{0,63}` |
 | `items` | Root | Array | Complete day snapshot; `[]` clears matched totals while advancing revision |
 | `model` | Item | String | Valid UTF-8; final segment after `/` (`<= 128` bytes, no control chars) matched against catalog; malformed/unmatched items are skipped |
 | `total_tokens` | Item | Decimal string / integer / `null` | `>= input_tokens + output_tokens` (may include unclassified remainder); `null` or omitted defaults to `0` |
@@ -207,6 +209,8 @@ The canonical 13-field item schema is shown below (sending decimal strings for 6
 | `ttft_samples`<br>`latency_samples` | Item | Decimal string / integer / `null` | Each `<= request_count` (`null` or omitted defaults to `0`) |
 
 Decimal strings must contain nonnegative int64 digits without `+` signs (avoid leading zeros). For upstream accounting quirks where non-negative cross-field invariants diverge slightly (for example `cache_read_tokens + cache_write_tokens > input_tokens`, `reasoning_tokens > output_tokens`, `input_tokens + output_tokens > total_tokens`, `success_count > request_count`, sample/average mismatches, or positive usage with `request_count: "0"`), the server applies safe lower-bound normalization and clamping rather than rejecting the whole snapshot. Negative counts, non-finite floats, and integer or floating-point aggregation overflow still reject the snapshot.
+
+Different panels on the same CPA instance should use separate Bearer credentials for the same seat. The server records each writer’s latest non-empty `reporting_client` when it accepts a new snapshot from that writer; omission, `null`, and an empty string leave the previous slug unchanged. The field is not part of the snapshot digest, and idempotent retries do not update it. It is self-reported and public; never send instance URLs or other private data here.
 
 ### Revisions, Idempotency, and Conflicts
 
@@ -305,6 +309,7 @@ GET /v1/leaderboards/{board}/{period}
 - Supports `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), emitting anonymous read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`, `Access-Control-Expose-Headers: ETag, Retry-After`) so third-party browser dashboards can fetch standings directly.
 - Extra URL query parameters are ignored (there is no pagination or model filter).
 - `client_id`, `avatar_id`, and `metric` are decimal strings (`usage` is an integer; other metrics have two decimal places); `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` or `null`); `rank` is an integer with competition ranking (`1, 1, 3`). Only `overall` entries include a `details` object (`total_tokens`, `request_count`, `success_rate`, `cache_read_rate`, `ttft_mean_ms`, `latency_mean_ms`).
+- Every entry includes `reporting_clients`: the seat’s distinct public panel slugs in lexical order, or `[]` if none have been reported. These describe the seat, not which panel contributed usage in the selected period.
 - Full response examples, scoring formulas, and UI formatting rules are in [Leaderboards and Scoring](leaderboards.md).
 
 ### Fetching Avatars

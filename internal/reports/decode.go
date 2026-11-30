@@ -16,8 +16,9 @@ var ErrTooManyItems = errors.New("too many report items")
 
 // Report contains the typed input, before validation or catalog matching.
 type Report struct {
-	Revision int64
-	Items    []Item
+	Revision        int64
+	Items           []Item
+	ReportingClient string
 }
 
 type Item struct {
@@ -143,9 +144,10 @@ func isNonNegativeDecimalFloatText(text string) bool {
 }
 
 type rawReport struct {
-	SchemaVersion *int               `json:"schema_version"`
-	Revision      *flexInt64         `json:"revision"`
-	Items         *[]json.RawMessage `json:"items"`
+	SchemaVersion   *int               `json:"schema_version"`
+	Revision        *flexInt64         `json:"revision"`
+	Items           *[]json.RawMessage `json:"items"`
+	ReportingClient string             `json:"reporting_client"`
 }
 
 type rawItem struct {
@@ -209,7 +211,7 @@ func decode(data []byte, maxItems int) (Report, error) {
 	if maxItems > 0 && len(entries) > maxItems {
 		return Report{}, ErrTooManyItems
 	}
-	report := Report{Revision: int64(*input.Revision), Items: make([]Item, 0, len(entries))}
+	report := Report{Revision: int64(*input.Revision), Items: make([]Item, 0, len(entries)), ReportingClient: input.ReportingClient}
 	for _, entry := range entries {
 		item, err := decodeItem(entry)
 		if err != nil {

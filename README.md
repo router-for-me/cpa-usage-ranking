@@ -40,7 +40,8 @@ Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registrat
 **Key protocol guarantees:**
 - **Client-owned credentials**: Only the `SHA-256` digest of each 32-byte secret is stored; multiple writers for one `(GitHub ID, server_id)` seat hold independent credentials.
 - **Idempotent full snapshots**: Each writer maintains its own per-day `revision`; retries with matching content confirm safely without double-counting or overwriting newer data.
-- **Privacy-minimal**: Only aggregated per-model token counts, execution/success counts, and mean latencies are accepted—never upstream API keys, prompts, or response payloads.
+- **Reporting clients**: Reports can include a public product slug in `reporting_client`. Each leaderboard seat lists its distinct `reporting_clients` without splitting or summing usage across writers.
+- **Privacy-minimal**: Usage fields carry only per-model aggregate token counts, execution/success counts, and mean latencies—never upstream API keys, prompts, or response payloads.
 
 See the **[Client Integration Guide](docs/integration.md)** for sequence diagrams, full JSON validation, copyable cURL flows, error codes, and retry rules, and **[Model, Avatar, and Brand Catalogs](docs/catalogs.md)** for model matching and avatar assets.
 

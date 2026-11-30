@@ -20,6 +20,7 @@
       "display_name": "Example",
       "avatar_id": "1",
       "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4",
+      "reporting_clients": ["cpa-usage-keeper", "oh-my-cpa"],
       "metric": "9007199254740993"
     }
   ]
@@ -29,6 +30,7 @@
 - `start` 包含、`end` 不包含，均为 UTC 日期（`all` 使用 `start: "0001-01-01"`、`end: null`）。
 - `generated_at` 为本轮缓存构建的 UTC 开始时间，而非客户端最后上报时间。
 - `client_id`、`avatar_id` 与 `metric` 均为十进制字符串以保留完整精度；除 `usage` 为整数外，其余指标保留两位小数。`rank` 为 JSON 整数。昵称按纯文本渲染。`avatar_url` 为可空的白名单 GitHub 头像地址（经 GitHub OAuth 同步时为 `https://avatars.githubusercontent.com/...`，不可用时为 `null`）；客户端默认优先展示 `avatar_url`，仅当其为 `null` 或加载失败时回退至内置[头像目录](catalogs.zh.md#头像目录)中的 `avatar_id`。
+- `reporting_clients` 是该席位各上报端最新非空面板标识的去重排序列表，未上报时为 `[]`。该列表不随榜单周期变化，也不参与排名计算；随常规缓存刷新更新。
 - 空榜返回 `200` 与 `entries: []`；首轮缓存构建完成前返回 `503`（`leaderboard_unavailable`）；非法 `board` 或 `period` 返回 `400`（`invalid_parameter`），附加查询参数会被静默忽略。后续刷新失败时保留上一轮完整快照及其原始周期边界与 `generated_at`。
 - 响应不暴露凭据、摘要、独立的 `github_id` 字段、CPA `server_id`、IP 地址或各分项得分拆解（注：来自 `avatars.githubusercontent.com` 的标准 GitHub `avatar_url` 路径本身可能包含公开的 GitHub 数字用户编号）。
 

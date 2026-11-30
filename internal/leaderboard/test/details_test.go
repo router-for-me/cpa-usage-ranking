@@ -38,12 +38,12 @@ func TestOverallDetailsSameAggregateAndWhitelist(t *testing.T) {
 				t.Fatalf("unexpected avatar_url in %s: %s", board, encoded)
 			}
 			if board != leaderboard.Overall {
-				if entry.Details != nil || len(public) != 6 {
+				if entry.Details != nil || len(public) != 7 {
 					t.Fatalf("details leaked to %s: %s", board, encoded)
 				}
 				continue
 			}
-			if len(public) != 7 {
+			if len(public) != 8 {
 				t.Fatal(string(encoded))
 			}
 			var details map[string]json.RawMessage

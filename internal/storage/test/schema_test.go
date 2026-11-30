@@ -195,8 +195,8 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 		t.Fatalf("upgrade v1.0.0 database failed: %v", err)
 	}
 	if queryInt(t, db.Reader, "SELECT count(*) FROM schema_migrations WHERE version=1") != 1 ||
-		queryInt(t, db.Reader, "SELECT count(*) FROM schema_migrations") != 1 {
-		t.Fatal("migration version 1 was not recorded")
+		queryInt(t, db.Reader, "SELECT count(*) FROM schema_migrations") != storage.CurrentSchemaVersion {
+		t.Fatal("expected migration versions were not recorded")
 	}
 	if queryInt(t, db.Reader, "SELECT count(*) FROM clients WHERE id=7 AND github_id=100 AND display_name='v1-user' AND avatar_id=12 AND avatar_url='' AND ranking_hidden=1 AND created_at_ms=456") != 1 {
 		t.Fatal("upgraded v1.0.0 seat data or default avatar_url mismatch")
@@ -210,6 +210,10 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 		t.Fatal("upgraded v1.0.0 historical stats or admin accounts changed")
 	}
 
+	if queryInt(t, db.Reader, "SELECT count(*) FROM client_writers WHERE id=3 AND client_id=7 AND reporting_client=''") != 1 {
+		t.Fatal("upgraded v1.0.0 writer did not preserve its identity with an empty reporting_client")
+	}
+
 	// 升级后的表仍须强制执行 avatar_url 的白名单 CHECK 约束，并允许合法更新。
 	if _, err := db.Writer.Exec(`UPDATE clients SET avatar_url='http://avatars.githubusercontent.com/u/100?v=4' WHERE id=7`); err == nil {
 		t.Fatal("migrated clients table accepted non-HTTPS avatar_url")
@@ -221,7 +225,7 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 	execSQL(t, db.Writer, `UPDATE clients SET avatar_url='`+validURL+`' WHERE id=7`)
 	execSQL(t, db.Writer, `UPDATE registration_requests SET avatar_url='`+validURL+`' WHERE id='req-v1'`)
 
-	// 重新打开并再次执行 InitSchema 应幂等跳过已记录的迁移版本 1。
+	// 重新打开并再次执行 InitSchema 应幂等跳过已记录的迁移。
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -230,11 +234,11 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 		t.Fatalf("reopen upgraded database failed: %v", err)
 	}
 	if queryInt(t, db.Reader, "SELECT count(*) FROM clients WHERE id=7 AND avatar_url='"+validURL+"'") != 1 ||
-		queryInt(t, db.Reader, "SELECT count(*) FROM schema_migrations") != 1 {
+		queryInt(t, db.Reader, "SELECT count(*) FROM schema_migrations") != storage.CurrentSchemaVersion {
 		t.Fatal("reopen altered upgraded avatar_url or migration ledger")
 	}
 
-	// 已含 avatar_url 列但尚无 schema_migrations 账本的过渡库可幂等纳管至版本 1，且保留已有头像值。
+	// 已含 avatar_url 列但尚无 schema_migrations 账本的过渡库可幂等纳管，且保留已有头像值。
 	preLedgerPath := filepath.Join(t.TempDir(), "pre-ledger-avatar-url.db")
 	preLedgerDB := openDatabase(t, preLedgerPath)
 	if err := storage.InitSchema(ctx, preLedgerDB.Writer); err != nil {
@@ -242,13 +246,15 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 	}
 	execSQL(t, preLedgerDB.Writer, `INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,avatar_url,created_at_ms)
 		VALUES(9,200,'550e8400-e29b-41d4-a716-446655440000','adopted',1,'`+validURL+`',999);
+		DROP INDEX client_writers_reporting_client;
+		ALTER TABLE client_writers DROP COLUMN reporting_client;
 		DROP TABLE schema_migrations`)
 	if err := storage.InitSchema(ctx, preLedgerDB.Writer); err != nil {
 		t.Fatalf("adopt pre-ledger avatar_url schema failed: %v", err)
 	}
-	if queryInt(t, preLedgerDB.Reader, "SELECT count(*) FROM schema_migrations WHERE version=1") != 1 ||
+	if queryInt(t, preLedgerDB.Reader, "SELECT count(*) FROM schema_migrations") != storage.CurrentSchemaVersion ||
 		queryInt(t, preLedgerDB.Reader, "SELECT count(*) FROM clients WHERE id=9 AND avatar_url='"+validURL+"'") != 1 {
-		t.Fatal("adopted database lost avatar_url or failed to record version 1")
+		t.Fatal("adopted database lost avatar_url or failed to record migrations")
 	}
 }
 

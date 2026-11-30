@@ -20,6 +20,7 @@
       "display_name": "Example",
       "avatar_id": "1",
       "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4",
+      "reporting_clients": ["cpa-usage-keeper", "oh-my-cpa"],
       "metric": "9007199254740993"
     }
   ]
@@ -29,6 +30,7 @@
 - `start` is inclusive and `end` is exclusive in UTC dates (`all` uses `start: "0001-01-01"` and `end: null`).
 - `generated_at` is the UTC start time of the published cache build round, not a client's last report time.
 - `client_id`, `avatar_id`, and `metric` are decimal strings to preserve exact precision. Except for integer `usage` tokens, metrics have two decimal places. `rank` is a JSON integer. Display names are plain text. `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` when synced via GitHub OAuth, or `null` when unavailable); clients render `avatar_url` by default and fall back to `avatar_id` in the built-in [avatar catalog](catalogs.md#avatar-catalog) when `avatar_url` is `null` or fails to load.
+- `reporting_clients` is a sorted, deduplicated list of the latest non-empty panel slug from each writer on the seat, or `[]` if none were reported. The list is independent of the ranking period and score and updates on the regular cache refresh.
 - Empty views return `200` with `entries: []`. Before the first complete cache round finishes, the endpoint returns `503` (`leaderboard_unavailable`). Invalid board or period returns `400` (`invalid_parameter`); extra query parameters are ignored. Subsequent failed cache refreshes retain the previous complete snapshot along with its original period bounds and `generated_at`.
 - Responses never expose credentials, digests, dedicated `github_id` fields, CPA `server_id`s, IP addresses, or score breakdowns (note that standard GitHub `avatar_url` paths on `avatars.githubusercontent.com` may embed the user's public GitHub numeric ID).
 
