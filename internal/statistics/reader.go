@@ -13,6 +13,7 @@ import (
 	"cpa-usage-ranking/internal/reports"
 )
 
+// Server startup can override both defaults; a candidate limit applies to one period read.
 const (
 	DefaultMaxCandidates = 100000
 	DefaultReadTimeout   = 15 * time.Second

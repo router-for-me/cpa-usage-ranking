@@ -1,14 +1,12 @@
-// Package cache 顺序构建并原子发布完整的内部缓存轮次。
+// Package cache 顺序构建并原子发布各自可用的周期快照。
 package cache
 
 import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -65,8 +63,6 @@ type Cache struct {
 	current          atomic.Pointer[Snapshot]
 	running          atomic.Bool
 	refreshRequested chan struct{}
-	publicationMu    sync.Mutex
-	refreshEpoch     uint64
 }
 
 func New(reader *statistics.Reader, items []Item, opts Options, logger *slog.Logger) (*Cache, error) {
@@ -97,9 +93,6 @@ func (c *Cache) Current() (Snapshot, error) {
 
 // RequestRefresh 合并已提交的资格变更，不在请求协程上构建榜单。
 func (c *Cache) RequestRefresh() {
-	c.publicationMu.Lock()
-	defer c.publicationMu.Unlock()
-	c.refreshEpoch++
 	select {
 	case c.refreshRequested <- struct{}{}:
 	default:
@@ -118,6 +111,12 @@ func (c *Cache) Run(ctx context.Context) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		// Drop notifications already covered by the upcoming build. A signal
+		// during the build remains queued for exactly one follow-up round.
+		select {
+		case <-c.refreshRequested:
+		default:
 		}
 		if err := c.refresh(ctx); err != nil && ctx.Err() == nil {
 			c.logger.Error("cache refresh failed", "error", err.Error())
@@ -138,31 +137,43 @@ func (c *Cache) refresh(ctx context.Context) error {
 	if len(c.items) == 0 {
 		return ErrNoItems
 	}
-	c.publicationMu.Lock()
-	epoch := c.refreshEpoch
-	c.publicationMu.Unlock()
 	when := c.opts.Now().UTC()
 	next := &Snapshot{entries: make(map[string]Entry, len(c.items))}
 	remaining := c.opts.MaxBytes
-	for _, item := range c.items {
-		entry, err := c.build(ctx, item, when, remaining)
-		if err != nil {
-			return fmt.Errorf("build %s: %w", item.ID, err)
+	if previous := c.current.Load(); previous != nil {
+		// Reserve space for old entries so one growing period cannot evict a
+		// different period that fails this round.
+		for id, entry := range previous.entries {
+			next.entries[id] = entry
+			remaining -= len(entry.Content)
 		}
-		remaining -= len(entry.Content)
+	}
+	updated := false
+	for _, item := range c.items {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		budget := remaining + len(next.entries[item.ID].Content)
+		entry, err := c.build(ctx, item, when, budget)
+		if err != nil {
+			if ctx.Err() == nil {
+				c.logger.Error("cache period refresh failed", "period", item.ID, "error", err)
+			}
+			continue
+		}
+		remaining = budget - len(entry.Content)
 		next.entries[item.ID] = entry
+		updated = true
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c.publicationMu.Lock()
-	defer c.publicationMu.Unlock()
-	// 各周期分别读取 SQLite；期间资格变更会留下刷新信号，不发布可能含旧资格的轮次。
-	if epoch == c.refreshEpoch {
+	if updated {
 		c.current.Store(next)
 	}
 	return nil
 }
+
 func (c *Cache) build(ctx context.Context, item Item, when time.Time, max int) (Entry, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.opts.ItemTimeout)
 	defer cancel()

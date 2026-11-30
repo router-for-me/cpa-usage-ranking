@@ -72,12 +72,14 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 | `RANKING_SQLITE_PATH` | Source: `data/ranking.db`<br>Image: `/data/ranking.db` | SQLite database file path on local storage |
 | `RANKING_MODELS_PATH` | Source: `config/models.json`<br>Image: `/app/config/models.json` | Required canonical model and alias catalog |
 | `RANKING_WEB_DIR` | Source: unset<br>Image: `/app/web` | Built frontend directory; omit when running from source for API-only mode |
+| `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | Candidate cap per period read |
+| `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | Timeout for the read-only merge of one period |
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | Periodic leaderboard cache rebuild interval |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | Drain deadline per graceful shutdown stage |
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | Retention days (`1`–`36500`) for finalized daily total summaries |
 | `RANKING_HEALTHCHECK_URL` | Image: `http://127.0.0.1:8080/healthz` | Container `HEALTHCHECK` URL only (not read by the Go binary) |
 
-- **Probes**: `GET` / `HEAD /healthz` returns `200 {"status":"ok","version":…,"commit":…}` while alive (used by the default image `HEALTHCHECK` so heavy report write bursts do not trigger false container restarts; update `RANKING_HEALTHCHECK_URL` if changing ports). `GET` / `HEAD /readyz` returns `200 {"status":"ready"}` once catalogs, the initial cache round, and a 1-second coalesced read-only SQLite probe succeed (without contending for the SQLite writer connection), or `503 {"status":"not_ready","reason":"initializing_or_unavailable"}` otherwise.
+- **Probes**: `GET` / `HEAD /healthz` returns `200 {"status":"ok","version":…,"commit":…}` while alive (used by the default image `HEALTHCHECK` so heavy report write bursts do not trigger false container restarts; update `RANKING_HEALTHCHECK_URL` if changing ports). `GET` / `HEAD /readyz` returns `200 {"status":"ready"}` once catalogs, at least one period snapshot, and a 1-second coalesced read-only SQLite probe succeed (without contending for the SQLite writer connection), or `503 {"status":"not_ready","reason":"initializing_or_unavailable"}` otherwise.
 - **Build metadata**: The service logs `version`, `commit`, `commit_time`, `go_version`, and `platform` in its first `service starting` log line; the anonymous `/healthz` probe exposes only `version` and `commit` so operators can confirm which build is deployed without disclosing runtime details. Published GHCR images carry the release tag (or `dev-…` name) and full commit SHA; `make build` stamps `git describe` output; builds without metadata (for example a plain `docker build`) report `version` `dev` and `commit` `unknown` unless `--build-arg VERSION=… --build-arg COMMIT=… --build-arg COMMIT_TIME=…` is passed.
 
 ### Reverse Proxy and GitHub OAuth Registration

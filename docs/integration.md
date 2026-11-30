@@ -18,7 +18,7 @@ All paths are relative to the deployment's HTTPS origin (for example `https://ra
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the built-in fallback avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch a fallback avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
 | `GET` / `HEAD` | `/healthz` | None | Liveness probe (`200 {"status":"ok", ...}` plus build `version` and `commit`) |
-| `GET` / `HEAD` | `/readyz` | None | Readiness probe (`200` when DB, catalogs, and initial cache are ready; `503` otherwise) |
+| `GET` / `HEAD` | `/readyz` | None | Readiness probe (`200` when DB, catalogs, and at least one period snapshot are ready; `503` otherwise) |
 
 Browsers also traverse `/auth/github/authorize` and `/auth/github/callback` during OAuth authorization; these are browser redirect routes rather than JSON client APIs. When unready or if SQLite becomes unavailable, `/readyz` returns `503 {"status":"not_ready","reason":"initializing_or_unavailable"}` (not the business `error.code` envelope).
 
@@ -361,7 +361,7 @@ Business API errors use the JSON envelope below. Branch on HTTP status and `erro
 | `429` | `registration_rate_limited`<br>`registration_capacity`<br>`client_request_rate_limited`<br>`report_rate_limited`, `report_capacity` | Wait at least `Retry-After` seconds plus random jitter before retrying |
 | `503` | `report_overloaded` | Keep original `revision` and payload; obey `Retry-After` with exponential backoff |
 | `503` | `registration_closed` | Pause new registrations; existing writers and unexpired recovery retries continue |
-| `503` | `leaderboard_unavailable` | First cache round not ready yet; retry later without displaying a fake empty board |
+| `503` | `leaderboard_unavailable` | The requested period has not published a usable snapshot; retry later without displaying a fake empty board |
 | `500` / network | `internal_error` | Bounded backoff with jitter (preserve secret / `revision` + payload); if GitHub OAuth exchange failed, start a **new `request_id`** with the original Bearer |
 
 ### Default Limits and Boundaries
