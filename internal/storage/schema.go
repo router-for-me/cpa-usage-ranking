@@ -7,11 +7,12 @@ import (
 )
 
 // CurrentSchemaVersion 为当前二进制内置的最新 schema_migrations 版本号。
-const CurrentSchemaVersion = 2
+const CurrentSchemaVersion = 3
 
 var schemaMigrations = []Migration{
 	{Version: 1, Apply: migrateV1AddAvatarURL},
 	{Version: 2, Apply: migrateV2AddReportingClient},
+	{Version: 3, Apply: migrateV3AddSettlementQuarantine},
 }
 
 // InitSchema 初始化 v1.0.0 基线表结构与 schema_migrations 账本，并按顺序执行增量迁移。
@@ -227,6 +228,9 @@ func verifyCurrentSchema(ctx context.Context, writer *sql.DB) error {
 		return err
 	}
 	if err := requireColumns(ctx, tx, "client_writers", []string{"reporting_client"}); err != nil {
+		return err
+	}
+	if err := requireColumns(ctx, tx, "settlement_quarantine", []string{"day", "client_id", "reason", "payload_json", "quarantined_at_ms"}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

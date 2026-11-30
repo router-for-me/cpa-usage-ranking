@@ -155,7 +155,7 @@ func TestSettlementSQLiteFailureRollsBackWritesAndDeletes(t *testing.T) {
 	}
 }
 
-func TestSettlementOverflowPreservesSource(t *testing.T) {
+func TestSettlementOverflowQuarantinesEntireSnapshot(t *testing.T) {
 	for _, field := range []string{"total_tokens", "ttft_sum_ms"} {
 		t.Run(field, func(t *testing.T) {
 			db := reportDB(t)
@@ -186,11 +186,19 @@ func TestSettlementOverflowPreservesSource(t *testing.T) {
 			if _, err := db.Writer.Exec(`UPDATE period_stats SET `+field+`=? WHERE kind='month' AND model_id=0`, value); err != nil {
 				t.Fatal(err)
 			}
-			if ok, err := reports.Finalize(ctx, db.Writer, "2026-11-02", id); !errors.Is(err, reports.ErrSettlementOverflow) || ok {
-				t.Fatalf("overflow: %v %v", ok, err)
+			if ok, err := reports.Finalize(ctx, db.Writer, "2026-11-02", id); err != nil || !ok {
+				t.Fatalf("overflow not handled: %v %v", ok, err)
 			}
-			if scalar(t, db.Reader, `SELECT count(*) FROM daily_reports WHERE day='2026-11-02'`) != 1 || scalar(t, db.Reader, `SELECT count(*) FROM daily_stats WHERE day='2026-11-02'`) != 2 {
-				t.Fatal("overflow lost source")
+			if scalar(t, db.Reader, `SELECT count(*) FROM daily_reports WHERE day='2026-11-02'`) != 0 ||
+				scalar(t, db.Reader, `SELECT count(*) FROM daily_stats WHERE day='2026-11-02'`) != 0 ||
+				scalar(t, db.Reader, `SELECT count(*) FROM daily_writer_versions WHERE day='2026-11-02'`) != 0 {
+				t.Fatal("quarantined source still pending")
+			}
+			if scalar(t, db.Reader, `SELECT json_array_length(payload_json) FROM settlement_quarantine WHERE day='2026-11-02' AND client_id=? AND reason='settlement_overflow' AND quarantined_at_ms>0`, id) != 2 {
+				t.Fatal("quarantine did not preserve total and detail metrics")
+			}
+			if ok, err := reports.Finalize(ctx, db.Writer, "2026-11-02", id); err != nil || ok {
+				t.Fatalf("quarantined day retried: %v %v", ok, err)
 			}
 			if scalar(t, db.Reader, `SELECT count(*) FROM period_stats WHERE kind='week' AND start_day='2026-11-02' AND model_id=0`) != 0 {
 				t.Fatal("earlier week write escaped rollback")
