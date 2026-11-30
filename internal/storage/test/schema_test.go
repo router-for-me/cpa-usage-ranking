@@ -64,46 +64,6 @@ func TestSchemaInitializationRollsBackOnError(t *testing.T) {
 	}
 }
 
-func TestFormerClientSchemaIsNotMigratedOrBackfilled(t *testing.T) {
-	t.Run("legacy token_hash clients table", func(t *testing.T) {
-		db := openDatabase(t, filepath.Join(t.TempDir(), "legacy.db"))
-		execSQL(t, db.Writer, `CREATE TABLE clients(id INTEGER PRIMARY KEY, token_hash BLOB NOT NULL UNIQUE);
-			INSERT INTO clients VALUES(42,zeroblob(32))`)
-		if err := storage.InitSchema(context.Background(), db.Writer); err == nil {
-			t.Fatal("former client table was accepted")
-		}
-		if queryInt(t, db.Reader, "SELECT count(*) FROM clients WHERE id=42 AND token_hash=zeroblob(32)") != 1 ||
-			queryInt(t, db.Reader, "SELECT count(*) FROM sqlite_schema WHERE name IN ('client_writers','registration_requests','schema_migrations')") != 0 {
-			t.Fatal("failed initialization touched the old schema or data")
-		}
-	})
-
-	// 含旧 cpa_uuid 列的 v1.0.0 之前 clients 表（无论是否含 server_id）必须被拒绝并完整回滚。
-	t.Run("legacy cpa_uuid clients table", func(t *testing.T) {
-		db := openDatabase(t, filepath.Join(t.TempDir(), "legacy-cpa-uuid.db"))
-		execSQL(t, db.Writer, `CREATE TABLE clients(
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			github_id INTEGER NOT NULL,
-			cpa_uuid TEXT NOT NULL,
-			display_name TEXT NOT NULL,
-			avatar_id INTEGER NOT NULL,
-			disabled INTEGER NOT NULL DEFAULT 0,
-			created_at_ms INTEGER NOT NULL,
-			ranking_hidden INTEGER NOT NULL DEFAULT 0,
-			withdrawn INTEGER NOT NULL DEFAULT 0
-		);
-		INSERT INTO clients(id,github_id,cpa_uuid,display_name,avatar_id,created_at_ms)
-			VALUES(7,100,'550e8400-e29b-41d4-a716-446655440000','legacy',1,456)`)
-		if err := storage.InitSchema(context.Background(), db.Writer); err == nil {
-			t.Fatal("legacy cpa_uuid client table was accepted")
-		}
-		if queryInt(t, db.Reader, "SELECT count(*) FROM clients WHERE id=7 AND github_id=100 AND cpa_uuid='550e8400-e29b-41d4-a716-446655440000' AND display_name='legacy' AND created_at_ms=456") != 1 ||
-			queryInt(t, db.Reader, "SELECT count(*) FROM sqlite_schema WHERE name IN ('client_writers','registration_requests','clients_github_server_id','schema_migrations')") != 0 {
-			t.Fatal("failed initialization touched the legacy cpa_uuid schema or data")
-		}
-	})
-}
-
 func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v1-0-0.db")

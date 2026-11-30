@@ -55,17 +55,6 @@ class SmokeSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "unexpected database schema"):
             docker_smoke.require_current_schema(db)
 
-    def test_current_schema_rejects_legacy_cpa_uuid_column(self):
-        # 旧列 cpa_uuid 无论替代或并存于 clients 表都必须触发断言失败。
-        db = self.schema_fixture()
-        db.execute("DROP TABLE clients")
-        db.execute("CREATE TABLE clients(id INTEGER PRIMARY KEY, github_id INTEGER, cpa_uuid TEXT, withdrawn INTEGER, ranking_hidden INTEGER)")
-        with self.assertRaisesRegex(AssertionError, "unexpected seat columns"):
-            docker_smoke.require_current_schema(db)
-        db.execute("ALTER TABLE clients ADD COLUMN server_id TEXT")
-        with self.assertRaisesRegex(AssertionError, "unexpected seat columns"):
-            docker_smoke.require_current_schema(db)
-
     def test_current_schema_rejects_missing_avatar_url_column(self):
         db = self.schema_fixture()
         db.execute("DROP TABLE clients")

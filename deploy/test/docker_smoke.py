@@ -73,8 +73,7 @@ def require_current_schema(db):
     require(versions == list(range(1, CURRENT_SCHEMA_VERSION + 1)),
             f"unexpected database migrations: {versions}")
     columns = {row[1] for row in db.execute("PRAGMA table_info(clients)")}
-    require({"github_id", "server_id", "avatar_id", "avatar_url", "withdrawn", "ranking_hidden"} <= columns
-            and "token_hash" not in columns and "cpa_uuid" not in columns,
+    require({"github_id", "server_id", "avatar_id", "avatar_url", "withdrawn", "ranking_hidden"} <= columns,
             "unexpected seat columns")
     reg_columns = {row[1] for row in db.execute("PRAGMA table_info(registration_requests)")}
     require({"id", "server_id", "avatar_id", "avatar_url"} <= reg_columns,

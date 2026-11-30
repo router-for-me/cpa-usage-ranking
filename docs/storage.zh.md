@@ -22,7 +22,7 @@
 
 ## 核心表结构概览
 
-启动时先在 `IMMEDIATE` 事务内幂等创建 `v1.0.0` 基线表结构与 `schema_migrations` 版本账本，随后按序逐版本在独立 `IMMEDIATE` 事务中执行未应用的增量迁移（结构/数据变更与版本号写入原子提交），并校验 `clients` 与 `registration_requests` 的必需列。已有的 `v1.0.0` 数据库可就地无损升级（第 `1` 版迁移为 `clients` 与 `registration_requests` 补齐 `avatar_url` 列，完整保留既有席位与历史统计）；`v1.0.0` 之前的不兼容旧表或高于当前二进制版本的数据库会整体回滚并拒绝启动。
+启动时先在 `IMMEDIATE` 事务内幂等创建 `v1.0.0` 基线表结构与 `schema_migrations` 版本账本，随后按序逐版本在独立 `IMMEDIATE` 事务中执行未应用的增量迁移（结构/数据变更与版本号写入原子提交），并校验 `clients` 与 `registration_requests` 的必需列。已有的 `v1.0.0` 数据库可就地无损升级（第 `1` 版迁移为 `clients` 与 `registration_requests` 补齐 `avatar_url` 列，完整保留既有席位与历史统计）；缺失必需列或高于当前二进制版本的数据库会整体回滚并拒绝启动。
 
 | 表名 | 主键与职责 |
 | --- | --- |

@@ -14,7 +14,7 @@ var schemaMigrations = []Migration{
 }
 
 // InitSchema 初始化 v1.0.0 基线表结构与 schema_migrations 账本，并按顺序执行增量迁移。
-// 不兼容的 v1.0.0 之前旧版结构或高于当前二进制版本的数据库会被完整回滚并拒绝启动。
+// 缺失必需列或高于当前二进制版本的数据库会被完整回滚并拒绝启动。
 func InitSchema(ctx context.Context, writer *sql.DB) error {
 	if err := initBaselineSchema(ctx, writer); err != nil {
 		return err
@@ -148,13 +148,11 @@ func initBaselineSchema(ctx context.Context, writer *sql.DB) error {
 	}
 	if err := requireColumns(ctx, tx, "clients",
 		[]string{"id", "github_id", "server_id", "display_name", "avatar_id", "disabled", "created_at_ms", "ranking_hidden", "withdrawn"},
-		[]string{"token_hash", "cpa_uuid"},
 	); err != nil {
 		return err
 	}
 	if err := requireColumns(ctx, tx, "registration_requests",
 		[]string{"id", "token_hash", "server_id", "return_to", "avatar_id", "expires_at_ms", "stage", "state", "browser_hash", "verifier", "github_id", "display_name", "client_id"},
-		nil,
 	); err != nil {
 		return err
 	}
@@ -207,13 +205,11 @@ func verifyCurrentSchema(ctx context.Context, writer *sql.DB) error {
 	defer tx.Rollback()
 	if err := requireColumns(ctx, tx, "clients",
 		[]string{"id", "github_id", "server_id", "display_name", "avatar_id", "avatar_url", "disabled", "created_at_ms", "ranking_hidden", "withdrawn"},
-		[]string{"token_hash", "cpa_uuid"},
 	); err != nil {
 		return err
 	}
 	if err := requireColumns(ctx, tx, "registration_requests",
 		[]string{"id", "token_hash", "server_id", "return_to", "avatar_id", "expires_at_ms", "stage", "state", "browser_hash", "verifier", "github_id", "display_name", "avatar_url", "client_id"},
-		nil,
 	); err != nil {
 		return err
 	}
@@ -251,15 +247,10 @@ func inspectColumns(ctx context.Context, tx *sql.Tx, table string) (map[string]c
 	return existing, nil
 }
 
-func requireColumns(ctx context.Context, tx *sql.Tx, table string, required, forbidden []string) error {
+func requireColumns(ctx context.Context, tx *sql.Tx, table string, required []string) error {
 	existing, err := inspectColumns(ctx, tx, table)
 	if err != nil {
 		return err
-	}
-	for _, column := range forbidden {
-		if _, ok := existing[column]; ok {
-			return fmt.Errorf("incompatible schema: table %q contains legacy column %q", table, column)
-		}
 	}
 	for _, column := range required {
 		if _, ok := existing[column]; !ok {
