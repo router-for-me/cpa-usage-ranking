@@ -69,12 +69,20 @@ class PublicationPolicyTest(unittest.TestCase):
         env.update(changes)
         return env
 
+    def commit_time(self, sha):
+        return subprocess.run(
+            ["git", "show", "-s", "--format=%cd", "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha],
+            cwd=self.repo, env=dict(self.base_env, TZ="UTC"), check=True,
+            capture_output=True, text=True).stdout.strip()
+
     def test_stable_annotated_tag_and_lowercase_image(self):
         output = self.run_policy(True)
         self.assertEqual(output, "image=ghcr.io/example-org/ranking.test\n"
                          "tags<<GHCR_TAGS\n"
                          "ghcr.io/example-org/ranking.test:v2.3.4\n"
-                         f"ghcr.io/example-org/ranking.test:sha-{self.main}\nGHCR_TAGS\n")
+                         f"ghcr.io/example-org/ranking.test:sha-{self.main}\nGHCR_TAGS\n"
+                         f"version=v2.3.4\ncommit={self.main}\n"
+                         f"commit_time={self.commit_time(self.main)}\n")
 
     def test_old_default_branch_commit_has_no_moving_aliases(self):
         self.git("checkout", "--detach", self.old)
@@ -136,6 +144,7 @@ class PublicationPolicyTest(unittest.TestCase):
         self.output.write_text("", encoding="utf-8")
         output = self.run_policy(True, **self.dev(DEV_TAG="feature-login_1.2"))
         self.assertIn(":dev-feature-login_1.2\n", output)
+        self.assertIn(f"version=dev-feature-login_1.2\ncommit={self.feature}\n", output)
         self.assertNotIn(":latest", output)
 
     def test_development_rejects_reserved_malformed_and_injection(self):

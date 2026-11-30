@@ -33,6 +33,11 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ranking/ ./cmd/ranking/
 COPY internal/ ./internal/
+# Build metadata reported by the startup log and GET /healthz. The build
+# context excludes .git, so unset values report "dev"/"unknown".
+ARG VERSION=
+ARG COMMIT=
+ARG COMMIT_TIME=
 RUN case "${BUILDARCH}/${TARGETARCH}" in \
       amd64/arm64) export CC='aarch64-linux-gnu-gcc -specs=/usr/lib/aarch64-linux-musl/musl-gcc.specs' ;; \
       arm64/amd64) export CC='x86_64-linux-gnu-gcc -specs=/usr/lib/x86_64-linux-musl/musl-gcc.specs' ;; \
@@ -40,7 +45,10 @@ RUN case "${BUILDARCH}/${TARGETARCH}" in \
     esac && \
     CGO_ENABLED=1 GOOS=linux GOARCH="${TARGETARCH}" GOMAXPROCS=2 \
       go build -p 2 -tags 'netgo osusergo' \
-      -ldflags '-s -w -linkmode external -extldflags "-static"' \
+      -ldflags "-s -w -linkmode external -extldflags '-static' \
+        -X 'cpa-usage-ranking/internal/buildinfo.version=${VERSION}' \
+        -X 'cpa-usage-ranking/internal/buildinfo.commit=${COMMIT}' \
+        -X 'cpa-usage-ranking/internal/buildinfo.commitTime=${COMMIT_TIME}'" \
       -o /out/ranking ./cmd/ranking && \
     mkdir -m 0700 /out/data
 

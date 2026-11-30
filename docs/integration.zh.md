@@ -17,7 +17,7 @@
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | 无需 | 读取最新发布的公开缓存榜单（最多 100 名；支持公开只读 CORS） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | 无需 | 获取内置回退头像清单、默认 ID 及相对图片路径（支持 CORS 与跨站资源加载） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | 无需 | 获取回退 WebP 头像二进制（`HEAD` 仅返回响应头；支持 CORS 与跨站资源加载） |
-| `GET` / `HEAD` | `/healthz` | 无需 | 存活探针（`200 {"status":"ok"}`） |
+| `GET` / `HEAD` | `/healthz` | 无需 | 存活探针（`200 {"status":"ok", ...}`，附带构建信息 `version` 与 `commit`） |
 | `GET` / `HEAD` | `/readyz` | 无需 | 就绪探针（数据库、目录及首轮缓存就绪返回 `200`，否则 `503`） |
 
 浏览器在授权期间还会经由 `/auth/github/authorize` 与 `/auth/github/callback` 跳转，它们是浏览器重定向路由而非上报客户端 JSON API。未就绪或运行中 SQLite 不可用时，`/readyz` 返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`（非业务 `error.code` 信封）。

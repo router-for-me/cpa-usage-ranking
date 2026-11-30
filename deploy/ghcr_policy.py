@@ -6,6 +6,7 @@ must contain all tags and the current origin/<default branch> remote-tracking
 ref. No network access or registry credentials are required here.
 """
 
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
@@ -75,6 +76,7 @@ def resolve(env):
         git("merge-base", "--is-ancestor", tag_commit, default_ref)
         # No moving latest/major/minor aliases: a backfill cannot roll them back.
         tags = [name, "sha-" + event_commit]
+        version = name
     elif event == "workflow_dispatch":
         require(ref == branch_ref(name) and name != default_branch,
                 "Development publishing requires a non-default branch")
@@ -86,21 +88,29 @@ def resolve(env):
                     not VERSION_ALIAS.fullmatch(dev_tag),
                     "Development tag is reserved")
             tags.append("dev-" + dev_tag)
+        version = tags[-1]
     else:
         raise PolicyError("Unsupported publication event")
 
-    return image, [image + ":" + tag for tag in tags]
+    seconds = git("show", "-s", "--format=%ct", event_commit)
+    require(seconds.isdigit(), "Invalid commit timestamp")
+    commit_time = datetime.fromtimestamp(int(seconds), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    build = {"version": version, "commit": event_commit, "commit_time": commit_time}
+    return image, [image + ":" + tag for tag in tags], build
 
 
 def main():
     try:
-        image, tags = resolve(os.environ)
+        image, tags, build = resolve(os.environ)
         output = os.environ.get("GITHUB_OUTPUT", "")
         require(bool(output), "GITHUB_OUTPUT is required")
         # All output values have been restricted to safe single-line characters.
         with Path(output).open("a", encoding="utf-8") as file:
             file.write("image=" + image + "\ntags<<GHCR_TAGS\n")
             file.write("\n".join(tags) + "\nGHCR_TAGS\n")
+            # Build metadata embedded in the binary (startup log and /healthz).
+            for key in ("version", "commit", "commit_time"):
+                file.write(key + "=" + build[key] + "\n")
         print("Validated GHCR publication policy")
     except (PolicyError, OSError) as error:
         print("GHCR policy rejected publication: " + str(error), file=sys.stderr)

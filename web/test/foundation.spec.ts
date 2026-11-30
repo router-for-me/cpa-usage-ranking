@@ -12,7 +12,11 @@ test('loads the real leaderboard without an introduction or health card', async 
   await expect.poll(async () => (await request.get('/readyz')).status()).toBe(200)
   const health = await request.get('/healthz')
   expect(health.status()).toBe(200)
-  expect(await health.json()).toEqual({ status: 'ok' })
+  expect(await health.json()).toEqual({
+    status: 'ok',
+    version: expect.any(String),
+    commit: expect.any(String),
+  })
   const errors: string[] = []
   const externalRequests: string[] = []
   const healthRequests: string[] = []
