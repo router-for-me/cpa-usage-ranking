@@ -6,19 +6,37 @@
 
 ## 模型目录
 
-服务端在打开 SQLite 或监听 HTTP 前，一次性加载 `config/models.json`（或 `RANKING_MODELS_PATH` 指定的文件）。缺失、格式非法或名称冲突都会阻止启动；修改后须重启生效（不支持远程拉取或热更新）。即使以纯 API 模式运行，也须随二进制一起部署 `models.json`。
+服务端在打开 SQLite 或监听 HTTP 前，先同步校验本地种子目录 `config/models.json`（或 `RANKING_MODELS_PATH` 指定的文件，镜像内为 `/app/config/models.json`）。种子文件缺失、格式非法或名称冲突都会立即阻止启动。即使以纯 API 模式运行，也须随二进制一起部署 `models.json`。
+
+打开 SQLite 后，服务端会检查与数据库同目录的持久化文件 `<filepath.Dir(RANKING_SQLITE_PATH)>/models.json`（Docker 镜像内为 `/data/models.json`；若与 `RANKING_MODELS_PATH` 清洁路径相同则跳过重复读取）：
+
+- 若持久化文件存在、通过完整校验且至少包含一个模型，优先采用持久化目录作为初始生效快照；
+- 若持久化文件不存在，则使用已校验的种子目录；
+- 若持久化文件存在但为空、损坏或读取失败，仅记录 `WARN` 日志并自动回退至种子目录，不阻塞启动。
+
+### 后台定时热更新与原子持久化
+
+- 当配置了 `RANKING_MODELS_URL`（Go 源码默认空串关闭远程拉取；Docker 镜像默认指向 `https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json`，传入 `RANKING_MODELS_URL=` 即可关闭）且 `RANKING_MODELS_REFRESH_INTERVAL > 0`（默认 `30m`）时，后台协程在启动就绪后立即异步首拉一次；首拉未成功前按 `1m` → `5m` 有界退避重试（不超过设定周期），成功后按固定周期携带 `If-None-Match` 轮询远端目录。
+- 将 `RANKING_MODELS_REFRESH_INTERVAL` 设为 `0`（或 `0s`）可关闭后台定时轮询；只要仍配置了 `RANKING_MODELS_URL`，[管理员控制台](admin.zh.md)中的手动同步按钮与接口依然可用。
+- 远程地址仅允许 `https://`（本地测试允许回环 `http://127.0.0.1`、`http://localhost`、`http://[::1]`），须含合法主机且禁止携带用户信息或 `#fragment`；拉取客户端限制单次超时 `10s`、响应体上限 `2 MiB`，并禁止跨协议降级或重定向至非白名单地址。
+- 拉取到新内容并通过完整校验后，服务端先通过上报写队列维护槽在 SQLite 单事务内注册新增 `model_name`，再在同目录通过临时文件 + `Sync()` + `os.Rename` 原子覆盖持久化 `models.json`，最后通过 `atomic.Pointer` 无锁切换内存快照（若远端返回 `200` 且内容摘要与当前一致、但持久化文件尚不存在，也会顺手原子落盘一份）。网络错误、超时、超长响应或校验失败仅记 `WARN`，绝不污染当前生效目录。
+
+### 公开 HTTP 接口
+
+- `GET` / `HEAD` / `OPTIONS /v1/models`：精确路由（带尾斜杠返回 `404`，非只读方法返回 `405`），直接无锁输出当前内存中的 `models.json` 原始 JSON（与目录文件同构），不读磁盘、不查 SQLite。
+- 附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）以及匿名公开只读 CORS 响应头。
 
 ### 解析与存储规则
 
-- 启动时在单事务内将全部标准 `model_name` 注册到 SQLite `models` 字典表，分配稳定正整数 ID（ID `0` 保留给内部全模型总计），并保留标准名原始大小写用于落盘与展示。移除模型后历史字典行保留但不参与活跃匹配，重新加入时恢复原 ID。别名与价格不写入数据库。
-- 目录查找索引统一按 **ASCII 小写**构建；加载时严格拒绝跨模型的大小写名称/别名冲突。
+- 启动与每次校验通过的热更新均会在单事务内将全部标准 `model_name` 注册到 SQLite `models` 字典表，分配稳定正整数 ID（ID `0` 保留给内部全模型总计），并保留标准名原始大小写用于落盘与展示。移除模型后历史字典行保留但不参与活跃匹配，重新加入时恢复原 ID。别名与价格不写入数据库。
+- 目录查找索引统一按 **ASCII 小写**构建；加载与热更新时均严格拒绝跨模型的大小写名称/别名冲突。
 - 处理[日累计快照上报](integration.zh.md#utc-日累计快照上报)时，解析器先清理首尾空白并剥离最后一个 `/` 之前的路径前缀，再仅对最终模型段校验非空、合法 UTF-8、`≤128` 字节且无控制字符。匹配时先按不区分 ASCII 大小写查找标准名与别名；若未命中，则按受控白名单最多剥离两层末尾网关模式/渠道后缀后回退匹配：
   - 冒号渠道后缀：`:free`、`:thinking`、`:online`、`:nitro`、`:floor`、`:extended`、`:beta`、`:exacto`、`:batch`
   - 方括号上下文后缀：`[1m]`、`[2m]`
   - 圆括号思考预算后缀：`(minimal)`、`(low)`、`(medium)`、`(high)`、`(xhigh)`、`(max)`、`(none)`、`(off)`、`(auto)` 或 `(<1..8 位纯数字>)`
   - 连字符思考/分层后缀：`-minimal`、`-low`、`-medium`、`-high`、`-xhigh`、`-thinking`、`-nothinking`、`-non-thinking`、`-tiered`
   - **严禁自动剥离**日期后缀、`-max` 与 `-latest`；官方日期快照、跨渠道点号/连字符变体以及 Gemini 思考强度别名（如 `gemini-4-carbon-high`）均由 `models.json` 的 `alias` 清单显式维护。
-- 命中的名称与别名归并到对应标准模型 ID；未命中或单条格式异常的模型名会在聚合阶段静默跳过，不会连坐拒收同一快照中的合法模型，也不会写入 SQLite。当前不提供模型管理 HTTP API。
+- 命中的名称与别名归并到对应标准模型 ID；未命中或单条格式异常的模型名会在聚合阶段静默跳过，不会连坐拒收同一快照中的合法模型，也不会写入 SQLite。服务端不提供逐条增删改模型的 HTTP CRUD API；管理员仅可通过 [`POST /v1/admin/models/refresh`](admin.zh.md#用户检索与榜单治理) 触发从预设 `RANKING_MODELS_URL` 同步。
 
 ### 文件格式与参考价格
 

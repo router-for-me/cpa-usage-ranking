@@ -15,6 +15,7 @@
 | `POST` | `/v1/clients/withdraw` | 已注册的 `Bearer <secret>` | 退出整个席位 |
 | `PUT` | `/v1/clients/report/{utc_day}` | 已注册的 `Bearer <secret>` | 原子替换该席位某个 UTC 日的完整累计快照 |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | 无需 | 读取最新发布的公开缓存榜单（最多 100 名；支持公开只读 CORS） |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/models` | 无需 | 读取当前生效的标准模型、别名与参考价格目录（支持 `ETag` / `304` 与公开只读 CORS） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | 无需 | 获取内置回退头像清单、默认 ID 及相对图片路径（支持 CORS 与跨站资源加载） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | 无需 | 获取回退 WebP 头像二进制（`HEAD` 仅返回响应头；支持 CORS 与跨站资源加载） |
 | `GET` / `HEAD` | `/healthz` | 无需 | 存活探针（`200 {"status":"ok", ...}`，附带构建信息 `version` 与 `commit`） |
@@ -318,6 +319,11 @@ GET /v1/leaderboards/{board}/{period}
 - `GET` / `HEAD` / `OPTIONS` `/avatars/catalog.json` 返回 `{"default_avatar_id": 1, "avatars": [{"avatar_id": 1, "path": "images/001.webp"}, ...]}`。客户端可据此解析回退头像，并可选渲染回退头像选择器（默认选中 `default_avatar_id`）；清单中 `avatar_id` 为 JSON 整数，`POST /v1/clients/register/start` 同时接受十进制字符串（推荐，与注册、榜单响应一致）与正 JSON 整数。
 - 将 `path` 相对 `/avatars/` 解析（例如 `/avatars/images/001.webp`），通过 `GET` 获取 `image/webp` 二进制图片或 `HEAD` 检查响应头，切勿按 ID 自行拼接路径。清单和图片均支持 `ETag` 条件请求（`304 Not Modified`）、公开只读 CORS 响应头以及 `Cross-Origin-Resource-Policy: cross-origin`，供外部网页直接跨站展示。详见[模型、头像与品牌资源目录](catalogs.zh.md#头像目录)。
 
+### 获取模型目录
+
+- `GET` / `HEAD` / `OPTIONS /v1/models` 直接从内存无锁返回当前生效的模型目录原始 JSON（与 `config/models.json` 完全同构，包含 `currency`、`price_unit` 以及含 `model_name`、`alias` 与可选参考 `prices` 的 `models` 列表），不触盘、不查 SQLite。
+- 响应附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）与匿名公开只读 CORS 响应头。详见[模型、头像与品牌资源目录](catalogs.zh.md#模型目录)。
+
 ### 完成标志与非保证边界
 
 | 阶段 | 完成标志 | **不代表**什么 |
@@ -375,6 +381,6 @@ GET /v1/leaderboards/{board}/{period}
 
 **协议边界：**
 - 每个上报端应串行调度请求并持久化待确认任务，避免进程重启丢失凭据、修订号或当日汇总。
-- 内建 CORS 严格限定在匿名公开只读路由（`/v1/leaderboards/{board}/{period}` 与 `/avatars/*`）；`/v1/clients/*` 与 `/v1/admin/*` 绝不输出 `Access-Control-Allow-Origin` 响应头，上报请由服务端或本地受信任进程完成。
+- 内建 CORS 严格限定在匿名公开只读路由（`/v1/leaderboards/{board}/{period}`、`/v1/models` 与 `/avatars/*`）；`/v1/clients/*` 与 `/v1/admin/*` 绝不输出 `Access-Control-Allow-Origin` 响应头，上报请由服务端或本地受信任进程完成。
 - 当前不提供凭据找回/轮换、独立资料修改接口、席位合并、单客户端统计查询、已提交快照回查、过期日期修复、逐模型或分页查询接口。
 - `/healthz` 与 `/readyz` 供独立运维监控使用，不属于客户端接入流程。
