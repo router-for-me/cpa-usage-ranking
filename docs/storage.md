@@ -22,7 +22,7 @@ Read transactions run on independent WAL snapshots without blocking writes. Both
 
 ## Schema Overview
 
-On startup, schema initialization creates the `v1.0.0` baseline tables and `schema_migrations` ledger inside an `IMMEDIATE` transaction, then applies each unapplied incremental migration (`Migration{Version, Apply}`) atomically in its own `IMMEDIATE` transaction—recording the version alongside its schema/data changes and verifying required columns on `clients` and `registration_requests`. Existing `v1.0.0` databases upgrade in place (migration `1` adds `avatar_url` to `clients` and `registration_requests` while preserving seats and historical stats). Databases missing required columns or created by newer schema versions roll back and fail startup cleanly.
+On startup, schema initialization creates the `v1.0.0` baseline tables and `schema_migrations` ledger inside an `IMMEDIATE` transaction, then applies each unapplied incremental migration (`Migration{Version, Apply}`) atomically in its own `IMMEDIATE` transaction—recording the version alongside its schema/data changes and verifying required columns on `clients` and `registration_requests`. Existing `v1.0.0` databases upgrade in place (migration `1` adds `avatar_url` to `clients` and `registration_requests` while preserving seats and historical stats). Databases missing required columns or created by newer schema versions roll back the failing transaction and fail startup cleanly.
 
 | Table | Key & Purpose |
 | --- | --- |

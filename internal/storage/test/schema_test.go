@@ -55,7 +55,7 @@ func TestCurrentSchemaInitializesAndReopens(t *testing.T) {
 func TestSchemaInitializationRollsBackOnError(t *testing.T) {
 	db := openDatabase(t, filepath.Join(t.TempDir(), "ranking.db"))
 	// A conflicting index name causes initialization to fail after creating tables.
-	execSQL(t, db.Writer, `CREATE TABLE blocker(value INTEGER); CREATE TABLE clients_ranking_hidden_id(value INTEGER)`)
+	execSQL(t, db.Writer, `CREATE TABLE clients_ranking_hidden_id(value INTEGER)`)
 	if err := storage.InitSchema(context.Background(), db.Writer); err == nil {
 		t.Fatal("initialization unexpectedly succeeded")
 	}

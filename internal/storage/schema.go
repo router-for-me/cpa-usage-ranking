@@ -14,7 +14,7 @@ var schemaMigrations = []Migration{
 }
 
 // InitSchema 初始化 v1.0.0 基线表结构与 schema_migrations 账本，并按顺序执行增量迁移。
-// 缺失必需列或高于当前二进制版本的数据库会被完整回滚并拒绝启动。
+// 缺失必需列或高于当前二进制版本的数据库会回滚当前未完成事务并拒绝启动。
 func InitSchema(ctx context.Context, writer *sql.DB) error {
 	if err := initBaselineSchema(ctx, writer); err != nil {
 		return err
