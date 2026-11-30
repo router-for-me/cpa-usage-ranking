@@ -349,6 +349,7 @@ GET /v1/leaderboards/{board}/{period}
 | `403` | `client_disabled` | 席位已被管理员封禁，停止上报并联系部署者 |
 | `403` | `client_withdrawn` | 停止上报及重试已完成的注册请求；仅在用户希望恢复席位时发起新注册 |
 | `404` / `405` | `not_found`、`method_not_allowed` | 检查路径与 HTTP 方法 |
+| `408` | `request_timeout` | 上报正文未在 `5s` 内读完；退避后可重试原修订号与正文 |
 | `409` | `revision_conflict`（附带 `revision`） | 核对本地持久化状态与并发写入后再修正 |
 | `410` | `registration_request_expired` | 请求已过期或终态记录被提前回收；保留原凭据，如需继续参榜可直接重新开始注册并授权（无需等满 10 分钟） |
 | `410` | `expired_day` | 停止补报该日期，不得把数据挪到其他日期 |

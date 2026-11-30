@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -422,5 +423,62 @@ func TestClientRequestRateLimitBeforeCredentialLookup(t *testing.T) {
 	}
 	if got := attempt(http.MethodPut, reportPath, "[2001:db8:0:1::1]:1234").Code; got != 401 {
 		t.Fatalf("independent source: got %d", got)
+	}
+}
+
+type signaledReader struct {
+	io.Reader
+	started chan struct{}
+	once    sync.Once
+}
+
+func (r *signaledReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.started) })
+	return r.Reader.Read(p)
+}
+
+func TestSlowReportBodyDoesNotOccupyDecoder(t *testing.T) {
+	limits := generousReportLimits()
+	limits.ConcurrentDecodes = 1
+	f := reportSetup(t, defaultRegistrationSettings(), limits, nil)
+	f.seed(t, testSecret(1))
+	f.seed(t, testSecret(2))
+	reader, pipe := io.Pipe()
+	defer pipe.Close()
+	body := &signaledReader{Reader: reader, started: make(chan struct{})}
+	const day = "2026-11-01"
+	req, err := http.NewRequest(http.MethodPut, f.server.URL+"/v1/clients/report/"+day, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+testSecret(1))
+	// net/http starts the client body when the server first reads it.
+	req.Header.Set("Expect", "100-continue")
+	transport := &http.Transport{ExpectContinueTimeout: 15 * time.Second}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 9 * time.Second}
+	done := make(chan struct{})
+	var status int
+	var requestErr error
+	go func() {
+		defer close(done)
+		response, err := client.Do(req)
+		requestErr = err
+		if err == nil {
+			status = response.StatusCode
+			response.Body.Close()
+		}
+	}()
+	select {
+	case <-body.started:
+	case <-done:
+		t.Fatalf("request rejected before body: %d %v", status, requestErr)
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not start reading body")
+	}
+	expectRevision(t, f.report(t, day, testSecret(2), reportJSON, nil), 200, "1")
+	<-done
+	if requestErr != nil || status != http.StatusRequestTimeout {
+		t.Fatalf("slow body: got %d %v, want 408", status, requestErr)
 	}
 }

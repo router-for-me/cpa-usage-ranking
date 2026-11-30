@@ -103,7 +103,7 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND` | `32` | 上报和退出认证前每 IPv4 或 IPv6 `/64` 的共享 `1s` 窗口额度（全站上限 `2048`） |
 | `RANKING_REPORT_MAX_BODY_BYTES` | `524288` | 单次上报 JSON 正文最大字节数（`512 KiB`；gzip 压缩流与解压后体积均受此限制） |
 | `RANKING_REPORT_MAX_ITEMS` | `1024` | 单次上报原始模型项上限（匹配目录前） |
-| `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | 上报正文并发读取与解码上限 |
+| `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | 完整读取请求后，gzip 解压及 JSON 解码的并发上限 |
 | `RANKING_REPORT_QUEUE_CAPACITY` | `128` | 串行上报写队列待处理容量 |
 | `RANKING_REPORT_TRANSACTION_TIMEOUT` | `5s` | 单笔上报或后台维护 SQLite 事务超时 |
 | `RANKING_REPORT_CLIENT_INTERVAL` | `10s` | 单席位令牌补充周期（同席所有上报端共用；单席限流或容量拒绝不消耗全局令牌） |

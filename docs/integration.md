@@ -349,6 +349,7 @@ Business API errors use the JSON envelope below. Branch on HTTP status and `erro
 | `403` | `client_disabled` | Seat banned by admin; stop reporting and contact the operator |
 | `403` | `client_withdrawn` | Stop reporting and retrying the completed request; start a new registration only if the user wants to rejoin |
 | `404` / `405` | `not_found`, `method_not_allowed` | Verify endpoint URL and HTTP method |
+| `408` | `request_timeout` | The report body did not finish within `5s`; back off and retry the same revision and payload |
 | `409` | `revision_conflict` (includes `revision`) | Reconcile local state and concurrent writers before revising |
 | `410` | `registration_request_expired` | Request expired or terminal record was evicted early; keep the original secret and start a new registration if still desired (no need to wait 10 minutes) |
 | `410` | `expired_day` | Stop retrying that UTC day; never move its data into another date |
