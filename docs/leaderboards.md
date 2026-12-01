@@ -55,10 +55,10 @@ Only `overall` entries include an additional `details` object computed from the 
 | `request_count` | Exact accepted execution count as an int64 decimal string |
 | `success_rate` | Observed `success_count / request_count * 100` (**not** the Wilson success score) |
 | `cache_read_rate` | `cache_read_tokens / input_tokens * 100`; `null` when `input_tokens == 0` |
-| `ttft_mean_ms` | `ttft_sum / ttft_samples` in milliseconds; `null` when unmeasured |
-| `latency_mean_ms` | `latency_sum / latency_samples` in milliseconds; `null` when unmeasured |
+| `ttft_mean_ms` | `ttft_sum / ttft_samples` in milliseconds; `null` when unmeasured or nonpositive |
+| `latency_mean_ms` | `latency_sum / latency_samples` in milliseconds; `null` when unmeasured or nonpositive |
 
-Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decimal strings rounded to two decimal places. Cross-day means weight sums by sample counts rather than averaging daily averages. Measured zero stays `"0.00"`; missing values are explicit JSON `null` (rendered as `—`). Other boards do not include `details`.
+Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decimal strings rounded to two decimal places. Cross-day means weight sums by sample counts rather than averaging daily averages. Measured zero percentages stay `"0.00"`; missing values and nonpositive duration means are explicit JSON `null` (rendered as `—`). Other boards do not include `details`.
 
 ## Periods and Eligibility
 
@@ -72,7 +72,7 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | `all` | API only | All-time cumulative totals |
 
 - Because the open reporting window includes UTC yesterday, `week` on Mondays and `month` on the 1st can still update until yesterday closes.
-- Eligibility requires an **enabled, non-hidden, non-withdrawn** seat with at least one accepted execution in the selected UTC period (no minimum sample count or success rate). Only all-model totals are used.
+- Eligibility requires an **enabled, non-hidden, non-withdrawn** seat with at least one accepted execution and either `success_count > 0` or `total_tokens > 0` in the selected UTC period (excluding all-failed zero-token seats; no minimum sample count or success rate threshold). Only all-model totals are used.
 - Seat profiles, flags, and statistics are read in one consistent SQLite snapshot; banned, hidden, and withdrawn seats are filtered **before** candidate limits and scoring references.
   - Hiding (`ranking_hidden`) still permits reports; banning (`disabled`) and [withdrawal](integration.md#withdraw-an-entire-seat) reject reports. See [Admin Console](admin.md) and [Storage & Caching](storage.md).
 
@@ -83,7 +83,7 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | `overall` | 0–100 composite points | Any eligible seat; sorted descending by integer hundredths of points |
 | `usage` | Matched `total_tokens` | Requires `total_tokens > 0`; sorted descending by exact int64 value |
 | `cache` | `cache_read_tokens / input_tokens * 100` | Requires `input_tokens > 0`; sorted descending |
-| `success` | Two-sided 95% Wilson lower bound (`0`–`100` points) | Any eligible seat; sorted descending |
+| `success` | Two-sided 95% Wilson lower bound (`0`–`100` points) | Requires `success_count > 0`; sorted descending |
 | `ttft` | Measured mean TTFT (`ms`) | Requires `ttft_samples > 0` and a strictly positive mean; sorted **ascending** (lower is better) |
 
 ### Overall Composite Formula (Max 100 Points)
@@ -107,5 +107,5 @@ Each weighted component is rounded **half-up to `0.01` points** before summation
 - The web dashboard exposes all five boards across `today`, `yesterday`, `week`, and `month` (defaulting to `overall/today`), with distinct loading, empty, and error states. While a reload is pending or failing, any retained table keeps its own board, period, and `generated_at` label.
 - Participant avatars default to the seat's allowlisted GitHub `avatar_url` (loaded with `referrerpolicy="no-referrer"`), falling back cleanly through the seat's built-in catalog `avatar_id`, the catalog default avatar, and the neutral brand mark if GitHub's avatar is absent or fails to load.
 - Numeric columns use aligned tabular figures. Token and request counts use compact `K` (`1,000`), `M` (`1,000,000`), and `B` (`1,000,000,000`) units computed with exact `BigInt` integer arithmetic before rounding to two decimals—never converting int64 counters through JavaScript `Number`.
-- Durations adapt across `ms`, `s`, `m`, `h`, and `d`; positive sub-millisecond values show `<1 ms`, measured zero shows `0 ms`, and missing values show `—`. Numbers and units are separated by a space (`1.20 B`, `99.00 %`, `1.75 s`).
+- Durations adapt across `ms`, `s`, `m`, `h`, and `d`; positive sub-millisecond values show `<1 ms` (or `0 ms` when rounded to `0.00`), and missing or nonpositive values show `—`. Numbers and units are separated by a space (`1.20 B`, `99.00 %`, `1.75 s`).
 - Compact formatting is display-only and does not affect API precision, scoring, or tie-breaking.

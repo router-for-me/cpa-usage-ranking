@@ -8,7 +8,7 @@ import (
 )
 
 // OverallDetails 只公开总榜已确认的六项数据，来自评分使用的同一份周期合计。
-// 比例为百分数；没有分母或测量样本时为 null，不以零代替未知。
+// 比例为百分数；没有分母、测量样本或耗时均值非正时为 null，不以零代替未知。
 type OverallDetails struct {
 	TotalTokens   string  `json:"total_tokens"`
 	RequestCount  string  `json:"request_count"`
@@ -24,7 +24,7 @@ func percentage(numerator, denominator int64) string {
 }
 
 func measuredMean(value statistics.Optional) *string {
-	if !value.Valid {
+	if !value.Valid || value.Value <= 0 {
 		return nil
 	}
 	text := strconv.FormatFloat(round2(value.Value), 'f', 2, 64)

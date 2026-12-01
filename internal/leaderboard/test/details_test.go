@@ -64,16 +64,16 @@ func TestOverallDetailsSameAggregateAndWhitelist(t *testing.T) {
 
 func TestOverallDetailsMissingZeroAndExtremes(t *testing.T) {
 	s := snapshot()
-	add(&s, 1, reports.Metrics{RequestCount: 1})
-	add(&s, 2, reports.Metrics{RequestCount: 1, InputTokens: 1, TTFTSamples: 1, LatencySamples: 1})
+	add(&s, 1, reports.Metrics{RequestCount: 1, SuccessCount: 1})
+	add(&s, 2, reports.Metrics{RequestCount: 1, TotalTokens: 1, InputTokens: 1, TTFTSamples: 1, LatencySamples: 1})
 	add(&s, 3, reports.Metrics{RequestCount: math.MaxInt64, SuccessCount: math.MaxInt64, TotalTokens: math.MaxInt64, InputTokens: math.MaxInt64, CacheReadTokens: math.MaxInt64, TTFTSamples: 1, TTFTSumMS: math.MaxFloat64, LatencySamples: 1, LatencySumMS: math.MaxFloat64})
 	rows := build(t, s)[leaderboard.Overall]
 	missing, zero, large := find(t, rows, 1).Details, find(t, rows, 2).Details, find(t, rows, 3).Details
-	if missing == nil || missing.CacheReadRate != nil || missing.TTFTMeanMS != nil || missing.LatencyMeanMS != nil || missing.SuccessRate != "0.00" || missing.TotalTokens != "0" {
+	if missing == nil || missing.CacheReadRate != nil || missing.TTFTMeanMS != nil || missing.LatencyMeanMS != nil || missing.SuccessRate != "100.00" || missing.TotalTokens != "0" {
 		t.Fatalf("missing became zero: %+v", missing)
 	}
-	if zero == nil || zero.CacheReadRate == nil || *zero.CacheReadRate != "0.00" || zero.TTFTMeanMS == nil || *zero.TTFTMeanMS != "0.00" || zero.LatencyMeanMS == nil || *zero.LatencyMeanMS != "0.00" {
-		t.Fatalf("zero became missing: %+v", zero)
+	if zero == nil || zero.SuccessRate != "0.00" || zero.CacheReadRate == nil || *zero.CacheReadRate != "0.00" || zero.TTFTMeanMS != nil || zero.LatencyMeanMS != nil {
+		t.Fatalf("zero ratios or nonpositive durations mishandled: %+v", zero)
 	}
 	if large == nil || large.TotalTokens != "9223372036854775807" || large.RequestCount != "9223372036854775807" || large.SuccessRate != "100.00" || *large.CacheReadRate != "100.00" {
 		t.Fatalf("precision lost: %+v", large)
@@ -81,6 +81,10 @@ func TestOverallDetailsMissingZeroAndExtremes(t *testing.T) {
 	encoded, err := json.Marshal(large)
 	if err != nil || strings.Contains(string(encoded), "Inf") || strings.Contains(string(encoded), "NaN") {
 		t.Fatalf("invalid extreme mean: %s %v", encoded, err)
+	}
+	encoded, err = json.Marshal(zero)
+	if err != nil || !strings.Contains(string(encoded), `"ttft_mean_ms":null`) || !strings.Contains(string(encoded), `"latency_mean_ms":null`) {
+		t.Fatalf("nonpositive durations not explicit null: %s %v", encoded, err)
 	}
 	encoded, err = json.Marshal(missing)
 	if err != nil || !strings.Contains(string(encoded), `"ttft_mean_ms":null`) || !strings.Contains(string(encoded), `"cache_read_rate":null`) {

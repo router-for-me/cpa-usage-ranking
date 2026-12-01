@@ -39,29 +39,32 @@ func find(t *testing.T, rows []leaderboard.Entry, id int64) leaderboard.Entry {
 
 func TestLowSamplesMissingAndLegacyZero(t *testing.T) {
 	s := snapshot()
-	add(&s, 1, reports.Metrics{RequestCount: 1, SuccessCount: 1, TotalTokens: 1, InputTokens: 1})
-	add(&s, 2, reports.Metrics{RequestCount: 1})
-	add(&s, 3, reports.Metrics{RequestCount: 1, TTFTSamples: 1})
+	add(&s, 1, reports.Metrics{RequestCount: 1, SuccessCount: 1, TotalTokens: 1, InputTokens: 1, TTFTSamples: 1, TTFTSumMS: 100})
+	add(&s, 2, reports.Metrics{RequestCount: 10})
+	add(&s, 3, reports.Metrics{RequestCount: 10, TTFTSamples: 10, LatencySamples: 10, LatencySumMS: 334055})
+	add(&s, 4, reports.Metrics{RequestCount: 1, TotalTokens: 1, TTFTSamples: 1})
+	add(&s, 5, reports.Metrics{RequestCount: 10, TTFTSamples: 10, TTFTSumMS: 50})
 	b := build(t, s)
-	if got := find(t, b[leaderboard.Overall], 1).Metric; got != "26.20" {
+	if len(b[leaderboard.Overall]) != 2 {
+		t.Fatalf("unexpected overall candidates: %+v", b[leaderboard.Overall])
+	}
+	// id=5 被排除后中位数保持 100ms（响应分 5.00），总分 31.20；若误纳入 id=5（5ms）会降至 29.64。
+	if got := find(t, b[leaderboard.Overall], 1).Metric; got != "31.20" {
 		t.Fatal(got)
 	}
-	if got := find(t, b[leaderboard.Overall], 2).Metric; got != "0.00" {
+	if got := find(t, b[leaderboard.Overall], 4).Metric; got != "20.00" {
 		t.Fatal(got)
 	}
-	if got := find(t, b[leaderboard.Overall], 3).Metric; got != "0.00" {
-		t.Fatal(got)
-	}
-	if len(b[leaderboard.Usage]) != 1 || len(b[leaderboard.Cache]) != 1 || b[leaderboard.Cache][0].Metric != "0.00" {
+	if len(b[leaderboard.Usage]) != 2 || len(b[leaderboard.Cache]) != 1 || b[leaderboard.Cache][0].Metric != "0.00" {
 		t.Fatal(b)
 	}
-	if len(b[leaderboard.TTFT]) != 0 {
+	if len(b[leaderboard.TTFT]) != 1 || b[leaderboard.TTFT][0].ClientID != "1" || b[leaderboard.TTFT][0].Metric != "100.00" {
 		t.Fatal(b[leaderboard.TTFT])
 	}
-	if find(t, b[leaderboard.Success], 1).Metric != "20.65" {
+	if len(b[leaderboard.Success]) != 1 || find(t, b[leaderboard.Success], 1).Metric != "20.65" {
 		t.Fatal(b[leaderboard.Success])
 	}
-	if find(t, b[leaderboard.Overall], 1).DisplayName != find(t, b[leaderboard.Overall], 2).DisplayName {
+	if find(t, b[leaderboard.Overall], 1).DisplayName != find(t, b[leaderboard.Overall], 4).DisplayName {
 		t.Fatal("names changed")
 	}
 }
@@ -108,18 +111,18 @@ func TestCacheHalfUpTiesUseDisplayedPrecision(t *testing.T) {
 
 func TestTTFTContributionHalfUpAtExactRationalBoundary(t *testing.T) {
 	s := snapshot()
-	// 正中位数为 1ms，候选均值 2ms、覆盖 3/80：10×(1/3)×(3/80)=0.125。
-	add(&s, 1, reports.Metrics{RequestCount: 80, TTFTSamples: 3, TTFTSumMS: 6})
-	add(&s, 2, reports.Metrics{RequestCount: 1, TTFTSamples: 1, TTFTSumMS: 1})
-	add(&s, 3, reports.Metrics{RequestCount: 1, TTFTSamples: 1, TTFTSumMS: 1})
-	if got := find(t, build(t, s)[leaderboard.Overall], 1).Metric; got != "0.13" {
+	// 正中位数为 1ms，候选均值 2ms、覆盖 3/80：10×(1/3)×(3/80)=0.125，加等量 Token 中位分 20.00 得 20.13。
+	add(&s, 1, reports.Metrics{TotalTokens: 1, RequestCount: 80, TTFTSamples: 3, TTFTSumMS: 6})
+	add(&s, 2, reports.Metrics{TotalTokens: 1, RequestCount: 1, TTFTSamples: 1, TTFTSumMS: 1})
+	add(&s, 3, reports.Metrics{TotalTokens: 1, RequestCount: 1, TTFTSamples: 1, TTFTSumMS: 1})
+	if got := find(t, build(t, s)[leaderboard.Overall], 1).Metric; got != "20.13" {
 		t.Fatal(got)
 	}
-	// 相同正均值和 2^53 以上计数也不能把精确半分舍低。
+	// 相同正均值和 2^53 以上计数也不能把精确半分舍低（20.00 + 4.625 -> 24.63）。
 	s = snapshot()
 	scale := int64(math.MaxInt64 / 80)
-	add(&s, 1, reports.Metrics{RequestCount: 80 * scale, TTFTSamples: 74 * scale, TTFTSumMS: float64(74 * scale)})
-	if got := find(t, build(t, s)[leaderboard.Overall], 1).Metric; got != "4.63" {
+	add(&s, 1, reports.Metrics{TotalTokens: 1, RequestCount: 80 * scale, TTFTSamples: 74 * scale, TTFTSumMS: float64(74 * scale)})
+	if got := find(t, build(t, s)[leaderboard.Overall], 1).Metric; got != "24.63" {
 		t.Fatal(got)
 	}
 }
@@ -128,7 +131,7 @@ func TestWilsonCoverageMedianAndRounding(t *testing.T) {
 	s := snapshot()
 	add(&s, 1, reports.Metrics{RequestCount: 1, SuccessCount: 1, TTFTSamples: 1, TTFTSumMS: 100})
 	add(&s, 2, reports.Metrics{RequestCount: 1000, SuccessCount: 1000, TTFTSamples: 200, TTFTSumMS: 20000})
-	add(&s, 3, reports.Metrics{RequestCount: 1, TTFTSamples: 1, TTFTSumMS: 0})
+	add(&s, 3, reports.Metrics{TotalTokens: 1, RequestCount: 1, TTFTSamples: 1, TTFTSumMS: 0})
 	b := build(t, s)
 	if got := find(t, b[leaderboard.Overall], 1).Metric; got != "11.20" {
 		t.Fatal(got)
@@ -136,10 +139,10 @@ func TestWilsonCoverageMedianAndRounding(t *testing.T) {
 	if got := find(t, b[leaderboard.Overall], 2).Metric; got != "30.89" {
 		t.Fatal(got)
 	}
-	if got := find(t, b[leaderboard.Overall], 3).Metric; got != "0.00" {
+	if got := find(t, b[leaderboard.Overall], 3).Metric; got != "20.00" {
 		t.Fatal(got)
 	}
-	if find(t, b[leaderboard.Success], 2).Rank >= find(t, b[leaderboard.Success], 1).Rank {
+	if len(b[leaderboard.Success]) != 2 || find(t, b[leaderboard.Success], 2).Rank >= find(t, b[leaderboard.Success], 1).Rank {
 		t.Fatal(b[leaderboard.Success])
 	}
 }
@@ -165,7 +168,7 @@ func TestExactIntegersTiesPrecisionAndTop100(t *testing.T) {
 	// 真实不同值但同一两位显示值并列；1,1,3 跳号。
 	s = snapshot()
 	for i, v := range []float64{10.001, 10.004, 10.006} {
-		add(&s, int64(i+1), reports.Metrics{RequestCount: 1, TTFTSamples: 1, TTFTSumMS: v})
+		add(&s, int64(i+1), reports.Metrics{RequestCount: 1, SuccessCount: 1, TTFTSamples: 1, TTFTSumMS: v})
 	}
 	rows = build(t, s)[leaderboard.TTFT]
 	if rows[0].Rank != 1 || rows[1].Rank != 1 || rows[2].Rank != 3 || rows[2].Metric != "10.01" {
@@ -184,19 +187,19 @@ func TestReferencesUseAllCandidatesBeforeTop100(t *testing.T) {
 	}
 	s = snapshot()
 	for id := int64(1); id <= 101; id++ {
-		add(&s, id, reports.Metrics{RequestCount: 1, TTFTSamples: 1, TTFTSumMS: float64(id)})
+		add(&s, id, reports.Metrics{TotalTokens: 1, RequestCount: 1, TTFTSamples: 1, TTFTSumMS: float64(id)})
 	}
 	b = build(t, s)
-	if b[leaderboard.Overall][0].Metric != "9.81" || b[leaderboard.Overall][0].ClientID != "1" {
+	if b[leaderboard.Overall][0].Metric != "29.81" || b[leaderboard.Overall][0].ClientID != "1" {
 		t.Fatal(b[leaderboard.Overall][0])
 	}
 }
 
 func TestInvalidAndExtremeMeasurements(t *testing.T) {
 	s := snapshot()
-	add(&s, 1, reports.Metrics{RequestCount: 1, TTFTSamples: 1, TTFTSumMS: math.MaxFloat64})
-	add(&s, 2, reports.Metrics{RequestCount: 1, TTFTSamples: 1, TTFTSumMS: math.MaxFloat64 / 2})
-	add(&s, 3, reports.Metrics{OutputTokens: 1, RequestCount: 1, LatencySamples: 1, LatencySumMS: math.SmallestNonzeroFloat64})
+	add(&s, 1, reports.Metrics{TotalTokens: 1, RequestCount: 1, TTFTSamples: 1, TTFTSumMS: math.MaxFloat64})
+	add(&s, 2, reports.Metrics{TotalTokens: 1, RequestCount: 1, TTFTSamples: 1, TTFTSumMS: math.MaxFloat64 / 2})
+	add(&s, 3, reports.Metrics{TotalTokens: 1, OutputTokens: 1, RequestCount: 1, LatencySamples: 1, LatencySumMS: math.SmallestNonzeroFloat64})
 	b := build(t, s)
 	if b[leaderboard.TTFT][0].ClientID != "2" || find(t, b[leaderboard.Overall], 3).Details.LatencyMeanMS == nil || *find(t, b[leaderboard.Overall], 3).Details.LatencyMeanMS != "0.00" {
 		t.Fatal(b[leaderboard.TTFT][0], find(t, b[leaderboard.Overall], 3))
