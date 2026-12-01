@@ -1,11 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { setLocale } from '../i18n'
 import { Leaderboards } from './Leaderboards'
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 it('places a compact refresh action before the cache time in the same header', async () => {
   vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL) => Promise.resolve(json(String(path).includes('avatars') ? { default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }] } : { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T01:00:00Z', entries: [] }))))
@@ -75,4 +75,139 @@ it('confirms global exclusion and replaces the whole table with published server
   expect(await screen.findByTitle('95.00 分')).toBeVisible()
   const write = fetcher.mock.calls.find(([path]) => String(path).includes('ranking-visibility'))
   expect(JSON.parse(String(write?.[1]?.body))).toEqual({ hidden: true })
+})
+
+it('hides model sync when disabled and runs csrf-protected manual sync with transient feedback when enabled', async () => {
+  act(() => setLocale('en'))
+  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T01:00:00Z', entries: [] }
+  vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL) => Promise.resolve(json(String(path).includes('avatars') ? { default_avatar_id: 1, avatars: [] } : emptyBoard))))
+  const hidden = render(<Leaderboards session={{ enabled: true, authenticated: true, models_refresh_enabled: false }} onExpired={vi.fn()} />)
+  await screen.findByRole('button', { name: 'Refresh' })
+  expect(screen.queryByRole('button', { name: 'Sync models' })).not.toBeInTheDocument()
+  hidden.unmount()
+
+  let finishSync!: (response: Response) => void
+  const syncCalls: Array<{ url: string; init?: RequestInit }> = []
+  vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(path)
+    if (url === '/v1/admin/models/refresh') {
+      syncCalls.push({ url, init })
+      return new Promise<Response>((resolve) => { finishSync = resolve })
+    }
+    return Promise.resolve(json(url.includes('avatars') ? { default_avatar_id: 1, avatars: [] } : emptyBoard))
+  }))
+  const user = userEvent.setup()
+  render(<Leaderboards session={{ enabled: true, authenticated: true, csrf_token: 'csrf-sync', models_refresh_enabled: true }} onExpired={vi.fn()} />)
+  const syncBtn = await screen.findByRole('button', { name: 'Sync models' })
+  const refreshBtn = screen.getByRole('button', { name: 'Refresh' })
+  const time = screen.getByText('Cached at 2026-11-16 01:00:00 UTC')
+  expect(syncBtn).toHaveClass('admin-button', 'admin-refresh')
+  expect(syncBtn.parentElement).toBe(refreshBtn.parentElement)
+  expect(syncBtn.parentElement).toBe(time.parentElement)
+
+  await user.click(syncBtn)
+  expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled()
+  expect(syncCalls).toHaveLength(1)
+  expect(syncCalls[0].init?.method).toBe('POST')
+  expect(syncCalls[0].init?.body).toBeUndefined()
+  expect(syncCalls[0].init?.headers).toEqual({ 'X-CSRF-Token': 'csrf-sync' })
+
+  await act(async () => finishSync(json({ updated: true, model_count: 133, updated_at: '2026-11-30T10:00:00Z' })))
+  expect(await screen.findByRole('button', { name: 'Updated (133)' })).toBeEnabled()
+  expect(document.querySelector('.admin-notice')).toBeNull()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  act(() => setLocale('zh'))
+  expect(screen.getByRole('button', { name: '已更新（133）' })).toBeVisible()
+
+  // 第二次点击返回 updated: false -> 显示“已是最新（133）”。
+  await user.click(screen.getByRole('button', { name: '已更新（133）' }))
+  expect(screen.getByRole('button', { name: '正在同步…' })).toBeDisabled()
+  await act(async () => finishSync(json({ updated: false, model_count: 133, updated_at: '2026-11-30T10:00:00Z' })))
+  expect(await screen.findByRole('button', { name: '已是最新（133）' })).toBeEnabled()
+  act(() => setLocale('en'))
+  expect(screen.getByRole('button', { name: 'Up to date (133)' })).toBeVisible()
+})
+
+it('shows localized model sync errors in role=alert and calls onExpired on 401', async () => {
+  act(() => setLocale('en'))
+  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T01:00:00Z', entries: [] }
+  const responses = [
+    new Response(JSON.stringify({ error: { code: 'models_upstream_unavailable', message: 'down' } }), { status: 502, headers: { 'Content-Type': 'application/json' } }),
+    new Response(JSON.stringify({ error: { code: 'models_upstream_invalid', message: 'bad' } }), { status: 502, headers: { 'Content-Type': 'application/json' } }),
+    new Response(JSON.stringify({ error: { code: 'models_refresh_unavailable', message: 'busy' } }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } }),
+    new Response(JSON.stringify({ error: { code: 'models_refresh_disabled', message: 'off' } }), { status: 409, headers: { 'Content-Type': 'application/json' } }),
+    new Response(JSON.stringify({ error: { code: 'session_required', message: 'expired' } }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
+  ]
+  vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL) => {
+    const url = String(path)
+    if (url === '/v1/admin/models/refresh') return Promise.resolve(responses.shift()!)
+    return Promise.resolve(json(url.includes('avatars') ? { default_avatar_id: 1, avatars: [] } : emptyBoard))
+  }))
+  const onExpired = vi.fn()
+  const user = userEvent.setup()
+  render(<Leaderboards session={{ enabled: true, authenticated: true, csrf_token: 'csrf-err', models_refresh_enabled: true }} onExpired={onExpired} />)
+
+  await user.click(await screen.findByRole('button', { name: 'Sync models' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Unable to reach the remote model catalog')
+  act(() => setLocale('zh'))
+  expect(screen.getByRole('alert')).toHaveTextContent('无法连接远程模型目录')
+  act(() => setLocale('en'))
+
+  await user.click(screen.getByRole('button', { name: 'Sync models' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Remote model catalog failed validation')
+
+  await user.click(screen.getByRole('button', { name: 'Sync models' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Service temporarily unavailable (503). Please retry.')
+  act(() => setLocale('zh'))
+  expect(screen.getByRole('alert')).toHaveTextContent('服务暂时不可用（503），请重试。')
+  act(() => setLocale('en'))
+
+  await user.click(screen.getByRole('button', { name: 'Sync models' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Model catalog remote sync is not configured')
+  expect(onExpired).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Sync models' }))
+  await waitFor(() => expect(onExpired).toHaveBeenCalledTimes(1))
+})
+
+it('waits past 15s up to server sync budget, reverts transient label after 4s, and drops stale errors on tab switch', async () => {
+  act(() => setLocale('en'))
+  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T01:00:00Z', entries: [] }
+  let finishSync!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(path)
+    if (url === '/v1/admin/models/refresh') {
+      return new Promise<Response>((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        finishSync = resolve
+      })
+    }
+    if (url.includes('/v1/admin/users')) return Promise.resolve(json({ items: [], next_cursor: '' }))
+    return Promise.resolve(json(url.includes('avatars') ? { default_avatar_id: 1, avatars: [] } : emptyBoard))
+  }))
+  render(<Leaderboards session={{ enabled: true, authenticated: true, csrf_token: 'csrf-budget', models_refresh_enabled: true }} onExpired={vi.fn()} />)
+  const syncBtn = await screen.findByRole('button', { name: 'Sync models' })
+
+  vi.useFakeTimers()
+  fireEvent.click(syncBtn)
+  expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled()
+
+  // 20s is within the 25s server sync budget (10s fetch + 15s register) and must not abort at 15s.
+  await act(async () => { vi.advanceTimersByTime(20_000) })
+  expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled()
+
+  await act(async () => finishSync(json({ updated: true, model_count: 140, updated_at: '2026-11-30T10:00:00Z' })))
+  expect(screen.getByRole('button', { name: 'Updated (140)' })).toBeEnabled()
+
+  // Transient button label reverts after 4s.
+  await act(async () => { vi.advanceTimersByTime(4_000) })
+  expect(screen.getByRole('button', { name: 'Sync models' })).toBeEnabled()
+
+  // Switching away while a sync is in flight drops stale errors when returning.
+  fireEvent.click(screen.getByRole('button', { name: 'Sync models' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Excluded Users' }))
+  await act(async () => finishSync(new Response(JSON.stringify({ error: { code: 'models_upstream_unavailable', message: 'down' } }), { status: 502, headers: { 'Content-Type': 'application/json' } })))
+  fireEvent.click(screen.getByRole('button', { name: 'Active Board' }))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

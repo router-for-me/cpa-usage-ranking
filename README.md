@@ -25,7 +25,7 @@
 
 Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registration and reports)**, with no SDK requirement or coupling to any specific client codebase:
 
-- **Read-only dashboards**: Call `GET` / `HEAD` `/v1/leaderboards/{board}/{period}` and `/avatars/*` directly (including cross-origin browser requests via built-in read-only CORS)—no registration or credentials required.
+- **Read-only dashboards**: Call `GET` / `HEAD` `/v1/leaderboards/{board}/{period}`, `/v1/models`, and `/avatars/*` directly (including cross-origin browser requests via built-in read-only CORS)—no registration or credentials required.
 - **Usage reporters**: Persist one 32-byte `base64url` Bearer secret per installation, bind `(GitHub user ID, CPA server ID)` through GitHub OAuth, and upload complete UTC daily cumulative snapshots.
 
 | Step | Endpoint | Auth | Purpose |
@@ -35,6 +35,7 @@ Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registrat
 | Push daily snapshot | `PUT /v1/clients/report/{utc_day}` | Registered `Bearer` | Atomically replace the seat's full UTC today/yesterday snapshot |
 | Withdraw seat | `POST /v1/clients/withdraw` | Registered `Bearer` | Withdraw the entire seat (`204`, no response body); repeat registration with the same GitHub account and `server_id` to rejoin if not banned |
 | Read leaderboards | `GET` / `HEAD` `/v1/leaderboards/{board}/{period}` | None | Fetch the published Top-100 cached standings (public read-only CORS enabled) |
+| Fetch model catalog | `GET` / `HEAD` `/v1/models` | None | Read the active canonical model, alias, and reference-price catalog (`ETag`, `304`, and public read-only CORS supported) |
 | Fetch fallback avatars | `GET` / `HEAD` `/avatars/catalog.json`, `/avatars/{path}` | None | Read the built-in fallback avatar catalog and static WebP images (`ETag` and cross-origin reads supported) |
 
 **Key protocol guarantees:**

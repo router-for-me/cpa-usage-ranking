@@ -62,6 +62,8 @@ ENV RANKING_HTTP_ADDR=0.0.0.0:8080 \
     RANKING_SQLITE_PATH=/data/ranking.db \
     RANKING_WEB_DIR=/app/web \
     RANKING_MODELS_PATH=/app/config/models.json \
+    RANKING_MODELS_URL=https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json \
+    RANKING_MODELS_REFRESH_INTERVAL=30m \
     RANKING_HEALTHCHECK_URL=http://127.0.0.1:8080/healthz
 USER 10001:10001
 VOLUME ["/data"]

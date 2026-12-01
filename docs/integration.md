@@ -15,6 +15,7 @@ All paths are relative to the deployment's HTTPS origin (for example `https://ra
 | `POST` | `/v1/clients/withdraw` | Registered `Bearer <secret>` | Withdraw the entire seat |
 | `PUT` | `/v1/clients/report/{utc_day}` | Registered `Bearer <secret>` | Atomically replace the seat's full cumulative snapshot for one UTC day |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | None | Fetch the latest published Top-100 leaderboard cache (public read-only CORS enabled) |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/models` | None | Fetch the active canonical model, alias, and reference-price catalog (`ETag` / `304`, public read-only CORS enabled) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the built-in fallback avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch a fallback avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
 | `GET` / `HEAD` | `/healthz` | None | Liveness probe (`200 {"status":"ok", ...}` plus build `version` and `commit`) |
@@ -319,6 +320,11 @@ GET /v1/leaderboards/{board}/{period}
 - `GET` / `HEAD` / `OPTIONS` `/avatars/catalog.json` returns `{"default_avatar_id": 1, "avatars": [{"avatar_id": 1, "path": "images/001.webp"}, ...]}`. Use it to resolve fallback avatars and optionally render a fallback avatar picker with `default_avatar_id` preselected; note `avatar_id` is a JSON integer in the catalog, while `POST /v1/clients/register/start` accepts either a decimal string (recommended, matching registration and leaderboard responses) or a positive JSON integer.
 - Resolve each `path` relative to `/avatars/` (for example `/avatars/images/001.webp`) and request with `GET` (`Content-Type: image/webp`, binary WebP) or `HEAD`. Do not guess image paths from IDs. Both catalog and image endpoints support `ETag` conditional requests (`304 Not Modified`), public read-only CORS headers, and `Cross-Origin-Resource-Policy: cross-origin` for embedding in external web apps. See [Model, Avatar, and Brand Catalogs](catalogs.md#avatar-catalog).
 
+### Fetching the Model Catalog
+
+- `GET` / `HEAD` / `OPTIONS /v1/models` returns the active model catalog JSON verbatim from memory (same schema as `config/models.json`, including `currency`, `price_unit`, and `models` with canonical `model_name`, `alias`, and optional reference `prices`) without disk or SQLite reads.
+- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers. See [Model, Avatar, and Brand Catalogs](catalogs.md#model-catalog).
+
 ### Completion Signals vs. Non-Guarantees
 
 | Stage | Confirmed By | Does **Not** Imply |
@@ -380,6 +386,6 @@ Deployers can tune configurable defaults via [environment variables](deployment.
 
 **Explicit boundaries:**
 - Serialize scheduling per writer and persist pending jobs across restarts.
-- Built-in CORS is intentionally scoped to anonymous public read-only routes (`/v1/leaderboards/{board}/{period}` and `/avatars/*`); `/v1/clients/*` and `/v1/admin/*` never emit `Access-Control-Allow-Origin` headers (report from a trusted backend/local process rather than cross-origin browser scripts).
+- Built-in CORS is intentionally scoped to anonymous public read-only routes (`/v1/leaderboards/{board}/{period}`, `/v1/models`, and `/avatars/*`); `/v1/clients/*` and `/v1/admin/*` never emit `Access-Control-Allow-Origin` headers (report from a trusted backend/local process rather than cross-origin browser scripts).
 - The server provides no credential recovery/rotation, standalone profile-edit endpoint, seat merge, single-client stats, submitted-snapshot query, closed-day backfill, or per-model query.
 - `/healthz` and `/readyz` are operator probes, not part of client registration or reporting workflows.

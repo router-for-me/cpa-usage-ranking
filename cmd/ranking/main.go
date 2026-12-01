@@ -55,7 +55,7 @@ func run(logger *slog.Logger) (err error) {
 	if cfg.GitHub != nil && strings.HasPrefix(strings.ToLower(cfg.GitHub.PublicOrigin), "https://") && len(cfg.TrustedProxies) == 0 {
 		logger.Warn("HTTPS GitHub OAuth enabled without RANKING_TRUSTED_PROXIES; forwarded client IP headers will be ignored behind a reverse proxy")
 	}
-	modelCatalog, err := models.Load(cfg.ModelsPath)
+	modelSeed, err := models.LoadSeed(cfg.ModelsPath)
 	if err != nil {
 		return err
 	}
@@ -87,7 +87,17 @@ func run(logger *slog.Logger) (err error) {
 	if err := reports.AdvanceWindow(ctx, db.Writer, time.Now()); err != nil {
 		return fmt.Errorf("advance report window: %w", err)
 	}
-	modelRegistry, err := models.Register(ctx, db.Writer, modelCatalog)
+	var reportWriter *reports.Writer
+	modelManager, err := models.NewManager(ctx, db.Writer, models.ManagerOptions{
+		Seed:            &modelSeed,
+		PersistPath:     models.PersistPath(cfg.SQLitePath),
+		RemoteURL:       cfg.ModelsURL,
+		RefreshInterval: cfg.ModelsRefreshInterval,
+		Logger:          logger,
+		Register: func(regCtx context.Context, cat *models.Catalog) (*models.Registry, error) {
+			return registerModelsViaWriter(regCtx, db.Writer, reportWriter, cat)
+		},
+	})
 	if err != nil {
 		return err
 	}
@@ -95,10 +105,12 @@ func run(logger *slog.Logger) (err error) {
 	repository := clients.NewRepository(db)
 	reportAdmission, err := reports.NewAdmission(cfg.ReportIngestion, nil)
 	if err != nil {
+		modelManager.Close()
 		return err
 	}
-	reportWriter, err := reports.NewWriter(reports.NewStore(db.Writer, modelRegistry, nil), cfg.ReportWriter)
+	reportWriter, err = reports.NewWriter(reports.NewStoreWithRegistry(db.Writer, modelManager.Registry, nil), cfg.ReportWriter)
 	if err != nil {
+		modelManager.Close()
 		return err
 	}
 	defer func() {
@@ -106,6 +118,8 @@ func run(logger *slog.Logger) (err error) {
 		defer cancel()
 		err = errors.Join(err, reportWriter.Close(shutdown))
 	}()
+	// 确保早退路径也能释放模型管理器内部取消上下文，且正常停机时先于 reportWriter.Close 排空。
+	defer modelManager.Close()
 	windowCtx, stopWindow := context.WithCancel(context.Background())
 	windowDone := make(chan struct{})
 	go func() { defer close(windowDone); watchReportWindow(windowCtx, db.Writer, logger) }()
@@ -141,9 +155,10 @@ func run(logger *slog.Logger) (err error) {
 		}
 	}()
 	defer func() { stopCache(); <-cacheDone }()
-	ready := readiness.New(db, modelRegistry, catalog, cacheService)
+	ready := readiness.NewWithRegistry(db, modelManager.Registry, catalog, cacheService)
 	router := httpserver.NewRouterWithClientLimit(logger, ready.Ready, cfg.ClientAuthRequestsPerSecond)
 	httpserver.MountLeaderboards(router, cacheService)
+	httpserver.MountModels(router, modelManager)
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return fmt.Errorf("configure trusted proxies: %w", err)
 	}
@@ -163,6 +178,7 @@ func run(logger *slog.Logger) (err error) {
 	if err := httpserver.MountAdmin(router, adminService, frontend, logger, httpserver.AdminHTTPOptions{
 		AllowLocalHTTP: cfg.AdminAllowLocalHTTP, TrustedProxies: cfg.TrustedProxies, GroupIPv6By64: cfg.RegistrationIPv6By64,
 		RequestRefresh: cacheService.RequestRefresh,
+		Models:         modelManager,
 	}); err != nil {
 		return err
 	}
@@ -212,8 +228,50 @@ func run(logger *slog.Logger) (err error) {
 	if err != nil {
 		return fmt.Errorf("listen HTTP: %w", err)
 	}
+	modelsCtx, stopModels := context.WithCancel(context.Background())
+	modelsDone := make(chan struct{})
+	go func() {
+		defer close(modelsDone)
+		modelManager.Run(modelsCtx)
+	}()
+	// 后台模型刷新与单飞拉取必须在关闭 reportWriter 之前取消并等待退出。
+	defer func() {
+		stopModels()
+		<-modelsDone
+		modelManager.Close()
+	}()
 	logger.Info("http listener opened", "address", listener.Addr().String())
 	return httpserver.Serve(ctx, listener, router, cfg.ShutdownTimeout)
+}
+
+func registerModelsViaWriter(ctx context.Context, dbWriter *sql.DB, reportWriter *reports.Writer, catalog *models.Catalog) (*models.Registry, error) {
+	for {
+		var reg *models.Registry
+		result, err := reportWriter.EnqueueMaintenance(ctx, func(txCtx context.Context) error {
+			var regErr error
+			reg, regErr = reports.RegisterModels(txCtx, dbWriter, catalog)
+			return regErr
+		})
+		if errors.Is(err, reports.ErrQueueFull) {
+			timer := time.NewTimer(10 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			case <-timer.C:
+				continue
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case err := <-result:
+			return reg, err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 func watchRegistrationExpiry(ctx context.Context, registrationService *registration.Service, logger *slog.Logger) {

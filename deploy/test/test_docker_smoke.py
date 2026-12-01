@@ -117,11 +117,17 @@ class SmokeSafetyTests(unittest.TestCase):
         args = call.call_args.args
         for key, value in [("--cpus", "2"), ("--memory", "1g"), ("--memory-swap", "1g")]:
             self.assertEqual(args[args.index(key) + 1], value)
+        self.assertIn("RANKING_MODELS_URL=", args)
 
     def test_dockerfile_healthcheck_defaults_to_healthz(self):
         dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("RANKING_HEALTHCHECK_URL=http://127.0.0.1:8080/healthz", dockerfile)
         self.assertNotIn("RANKING_HEALTHCHECK_URL=http://127.0.0.1:8080/readyz", dockerfile)
+        self.assertIn(
+            "RANKING_MODELS_URL=https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json",
+            dockerfile,
+        )
+        self.assertIn("RANKING_MODELS_REFRESH_INTERVAL=30m", dockerfile)
 
 
 if __name__ == "__main__":

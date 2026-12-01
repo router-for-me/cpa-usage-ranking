@@ -6,19 +6,37 @@ This document describes the server's startup model catalog, embedded avatar cata
 
 ## Model Catalog
 
-The server loads `config/models.json` (or the path set in `RANKING_MODELS_PATH`) once at startup before opening SQLite or listening for HTTP. Missing, invalid, or conflicting entries stop startup; edits take effect after restart (no remote fetching or hot reload). Deploy `models.json` alongside the binary even in API-only mode.
+At startup—before opening SQLite or listening for HTTP—the server validates the seed catalog at `config/models.json` (or `RANKING_MODELS_PATH`; `/app/config/models.json` in the container image). Missing, invalid, or conflicting seed entries fail startup immediately. Deploy `models.json` alongside the binary even in API-only mode.
+
+After opening SQLite, the server checks the persisted catalog path `<dir(RANKING_SQLITE_PATH)>/models.json` (`/data/models.json` in Docker; skipped when its cleaned path equals `RANKING_MODELS_PATH`):
+
+- If the persisted file exists, passes full validation, and contains at least one model, it becomes the active initial snapshot.
+- If the persisted file is absent, the validated seed catalog is used.
+- If the persisted file exists but is unreadable, empty, or corrupt, the server logs a `WARN` and falls back to the seed catalog without blocking startup.
+
+### Automatic Refresh and Atomic Persistence
+
+- When `RANKING_MODELS_URL` is configured (unset in Go source defaults; set to `https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json` in the Docker image, or clear with `RANKING_MODELS_URL=` to disable remote fetching) and `RANKING_MODELS_REFRESH_INTERVAL > 0` (default `30m`), a background worker performs one immediate asynchronous fetch after startup readiness. Before the first fetch succeeds, it retries with bounded `1m` → `5m` backoff (capped at `RANKING_MODELS_REFRESH_INTERVAL`); after the first success, it polls on the fixed interval using `If-None-Match`.
+- Setting `RANKING_MODELS_REFRESH_INTERVAL=0` (or `0s`) disables background polling while keeping manual on-demand refresh in the [Administrator Console](admin.md) available whenever `RANKING_MODELS_URL` is set.
+- Remote URLs must be `https://` (or loopback `http://127.0.0.1`, `http://localhost`, `http://[::1]` for local testing), with a valid host and without userinfo or `#fragment`. The HTTP client enforces a `10s` timeout, a `2 MiB` body limit, and forbids cross-scheme downgrades or redirects to disallowed addresses.
+- When a fetch returns validated updated content, the server registers any new canonical `model_name`s in one SQLite transaction via the serialized report-writer maintenance slot, writes `<dir(RANKING_SQLITE_PATH)>/models.json` atomically (`CreateTemp` + `Sync` + `os.Rename` in the same directory), and publishes the new immutable snapshot lock-free via `atomic.Pointer` (if a `200` response matches the active digest while the persisted file is missing, it also persists a copy atomically). Network errors, timeouts, oversized payloads, or validation errors only log `WARN` and never corrupt the active catalog.
+
+### Public HTTP Endpoint
+
+- `GET` / `HEAD` / `OPTIONS /v1/models`: exact route (trailing slash returns `404`; non-read methods return `405`) serving the active in-memory catalog JSON verbatim (same schema as `models.json`) without reading disk or SQLite.
+- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers.
 
 ### Resolution and Storage
 
-- On startup, all canonical `model_name` values are registered into the SQLite `models` dictionary in one transaction with stable positive IDs (ID `0` is reserved for all-model totals), preserving original `model_name` casing for storage and display. Removing a model keeps its historical dictionary row inactive; reintroducing it restores the original ID. Aliases and prices are not stored in SQLite.
-- Lookup is indexed **ASCII case-insensitively**; cross-model case-insensitive collisions across canonical names and aliases are rejected at startup.
+- On startup and on each validated hot refresh, all canonical `model_name` values are registered into the SQLite `models` dictionary in one transaction with stable positive IDs (ID `0` is reserved for all-model totals), preserving original `model_name` casing for storage and display. Removing a model keeps its historical dictionary row inactive; reintroducing it restores the original ID. Aliases and prices are not stored in SQLite.
+- Lookup is indexed **ASCII case-insensitively**; cross-model case-insensitive collisions across canonical names and aliases are rejected on load and refresh.
 - When processing [daily reports](integration.md#daily-cumulative-snapshot-reporting), the resolver trims surrounding whitespace, strips any prefix through the final `/`, and validates the final segment (nonempty, valid UTF-8, `<= 128` bytes, no control characters). It first performs an ASCII case-insensitive lookup against canonical names and aliases; if unmatched, it strips up to two layers of whitelisted trailing gateway mode/channel suffixes and re-checks the catalog:
   - Colon suffixes: `:free`, `:thinking`, `:online`, `:nitro`, `:floor`, `:extended`, `:beta`, `:exacto`, `:batch`
   - Context-window brackets: `[1m]`, `[2m]`
   - Parenthesized reasoning budgets: `(minimal)`, `(low)`, `(medium)`, `(high)`, `(xhigh)`, `(max)`, `(none)`, `(off)`, `(auto)`, or `(<1..8 digits>)`
   - Hyphenated reasoning/tier suffixes: `-minimal`, `-low`, `-medium`, `-high`, `-xhigh`, `-thinking`, `-nothinking`, `-non-thinking`, `-tiered`
   - Official date snapshots, `-max`, and `-latest` are **never** stripped automatically; official dated variants, cross-channel dot/hyphen aliases, and Gemini thinking-intensity aliases (such as `gemini-4-carbon-high`) remain managed explicitly in `alias`.
-- Matched names and aliases map to their canonical model ID. Unmatched or malformed unknown model entries are silently skipped during aggregation so a single unfamiliar model never rejects valid models in the same report, and are never inserted into SQLite. There is no HTTP model-management API.
+- Matched names and aliases map to their canonical model ID. Unmatched or malformed unknown model entries are silently skipped during aggregation so a single unfamiliar model never rejects valid models in the same report, and are never inserted into SQLite. There is no HTTP CRUD API for editing individual models; administrators can only trigger a sync from the server-configured `RANKING_MODELS_URL` via [`POST /v1/admin/models/refresh`](admin.md#user-management-and-moderation).
 
 ### Schema and Reference Prices
 

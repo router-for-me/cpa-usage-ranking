@@ -87,19 +87,27 @@ type catalogItem struct {
 	Prices  map[string]json.RawMessage `json:"prices"`
 }
 
-// Load reads and validates exactly one JSON catalog. It never falls back to
-// accepting arbitrary models or fetching another catalog.
+// Load reads and validates exactly one JSON catalog file from disk.
 func Load(path string) (*Catalog, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read model catalog %q: %w", path, err)
 	}
+	catalog, err := LoadBytes(data)
+	if err != nil {
+		return nil, fmt.Errorf("model catalog %q: %w", path, err)
+	}
+	return catalog, nil
+}
+
+// LoadBytes parses and validates a UTF-8 JSON model catalog without performing I/O.
+func LoadBytes(data []byte) (*Catalog, error) {
 	if !utf8.Valid(data) {
-		return nil, fmt.Errorf("model catalog %q: invalid UTF-8", path)
+		return nil, fmt.Errorf("model catalog: invalid UTF-8")
 	}
 	var input catalogFile
 	if err := decodeJSON(data, &input); err != nil {
-		return nil, fmt.Errorf("decode model catalog %q: %w", path, err)
+		return nil, fmt.Errorf("decode model catalog: %w", err)
 	}
 	// currency 与 price_unit 仅为非运行时参考元数据，缺省时补齐默认值，不阻止服务启动。
 	if strings.TrimSpace(input.Currency) == "" {

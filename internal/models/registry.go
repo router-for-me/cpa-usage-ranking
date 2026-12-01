@@ -14,10 +14,30 @@ type Registry struct {
 	ids     map[string]int64
 }
 
+type txBeginner interface {
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
 // Register atomically registers canonical names and returns their stable IDs.
 // All reads and writes in the batch use the same transaction, not the outer
 // single-connection writer pool. No aliases or prices are stored in the table.
 func Register(ctx context.Context, writer *sql.DB, catalog *Catalog) (*Registry, error) {
+	if writer == nil || catalog == nil {
+		return nil, errors.New("invalid model registration arguments")
+	}
+	return register(ctx, writer, catalog)
+}
+
+// RegisterConn registers canonical names on an acquired writer connection so
+// callers can pair registration with connection-local lock-wait pragmas.
+func RegisterConn(ctx context.Context, conn *sql.Conn, catalog *Catalog) (*Registry, error) {
+	if conn == nil || catalog == nil {
+		return nil, errors.New("invalid model registration arguments")
+	}
+	return register(ctx, conn, catalog)
+}
+
+func register(ctx context.Context, writer txBeginner, catalog *Catalog) (*Registry, error) {
 	tx, err := writer.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("begin model registration: %w", err)

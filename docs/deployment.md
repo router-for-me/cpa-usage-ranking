@@ -69,8 +69,10 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 | Variable | Source / Image Default | Purpose |
 | --- | --- | --- |
 | `RANKING_HTTP_ADDR` | Source: `127.0.0.1:8080`<br>Image: `0.0.0.0:8080` | HTTP listen address (`host:port`) |
-| `RANKING_SQLITE_PATH` | Source: `data/ranking.db`<br>Image: `/data/ranking.db` | SQLite database file path on local storage |
-| `RANKING_MODELS_PATH` | Source: `config/models.json`<br>Image: `/app/config/models.json` | Required canonical model and alias catalog |
+| `RANKING_SQLITE_PATH` | Source: `data/ranking.db`<br>Image: `/data/ranking.db` | SQLite database file path on local storage (refreshed model catalogs also persist atomically to `<dir>/models.json`) |
+| `RANKING_MODELS_PATH` | Source: `config/models.json`<br>Image: `/app/config/models.json` | Required startup seed model and alias catalog (validated before opening SQLite) |
+| `RANKING_MODELS_URL` | Source: unset (`""`)<br>Image: `https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json` | Optional remote HTTPS URL for periodic and manual model catalog sync (loopback `http://127.0.0.1`, `localhost`, `[::1]` allowed for local testing; no userinfo/fragment; set `RANKING_MODELS_URL=` in Docker to disable remote sync) |
+| `RANKING_MODELS_REFRESH_INTERVAL` | `30m` | Background model catalog refresh interval (`0` / `0s` disables periodic polling while keeping admin manual sync enabled if `RANKING_MODELS_URL` is set) |
 | `RANKING_WEB_DIR` | Source: unset<br>Image: `/app/web` | Built frontend directory; omit when running from source for API-only mode |
 | `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | Candidate cap per period read |
 | `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | Timeout for the read-only merge of one period |
@@ -199,7 +201,7 @@ docker compose -p cpa-ranking -f compose.yaml -f compose.restore.yaml up -d --no
 
 ## Repeatable Container Smoke Check
 
-On a Linux Docker host with Python 3, verify an image end-to-end with isolated disposable containers and volumes (covers schema init, UI/avatars, offline-approved registration, reporting, withdrawal, persistence across recreation, permissions, `SIGTERM`, and fail-fast startup checks):
+On a Linux Docker host with Python 3, verify an image end-to-end with isolated disposable containers and volumes (covers schema init, UI/avatars/`/v1/models`, offline-approved registration, reporting, withdrawal, persistence across recreation, permissions, `SIGTERM`, and fail-fast startup checks; smoke containers explicitly set `RANKING_MODELS_URL=` to avoid outbound network requests):
 
 ```sh
 mkdir -p /path/to/test-work

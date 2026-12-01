@@ -20,13 +20,21 @@ func (e *RevisionConflict) Error() string { return "report revision conflict" }
 // The clock may be injected by tests; it must be safe for concurrent use.
 type Store struct {
 	writer   *sql.DB
-	registry *models.Registry
+	registry func() *models.Registry
 	now      func() time.Time
 }
 
 func NewStore(writer *sql.DB, registry *models.Registry, now func() time.Time) *Store {
+	return NewStoreWithRegistry(writer, func() *models.Registry { return registry }, now)
+}
+
+// NewStoreWithRegistry 每次聚合前动态读取当前生效的模型目录快照，支持无锁热切换。
+func NewStoreWithRegistry(writer *sql.DB, registry func() *models.Registry, now func() time.Time) *Store {
 	if now == nil {
 		now = time.Now
+	}
+	if registry == nil {
+		registry = func() *models.Registry { return nil }
 	}
 	return &Store{writer: writer, registry: registry, now: now}
 }
@@ -111,7 +119,11 @@ func (s *Store) applyOnce(ctx context.Context, conn *sql.Conn, writerID int64, d
 
 	// Matching is intentionally after the decision: an old retry must not be
 	// invalidated by current catalog changes or new aggregation overflow.
-	rows, err := prepared.Aggregate(s.registry)
+	registry := s.registry()
+	if registry == nil {
+		return 0, errors.New("model registry unavailable")
+	}
+	rows, err := prepared.Aggregate(registry)
 	if err != nil {
 		return 0, err
 	}

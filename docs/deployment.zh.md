@@ -69,8 +69,10 @@ docker compose -p cpa-ranking up -d --no-build
 | 环境变量 | 源码 / 镜像默认值 | 说明 |
 | --- | --- | --- |
 | `RANKING_HTTP_ADDR` | 源码：`127.0.0.1:8080`<br>镜像：`0.0.0.0:8080` | HTTP 监听地址（`host:port`） |
-| `RANKING_SQLITE_PATH` | 源码：`data/ranking.db`<br>镜像：`/data/ranking.db` | 本地持久存储上的 SQLite 文件路径 |
-| `RANKING_MODELS_PATH` | 源码：`config/models.json`<br>镜像：`/app/config/models.json` | 启动加载的标准模型与别名目录 |
+| `RANKING_SQLITE_PATH` | 源码：`data/ranking.db`<br>镜像：`/data/ranking.db` | 本地持久存储上的 SQLite 文件路径（远程更新后的模型目录亦原子持久化至同目录 `models.json`） |
+| `RANKING_MODELS_PATH` | 源码：`config/models.json`<br>镜像：`/app/config/models.json` | 启动必选的种子模型与别名目录（打开 SQLite 前同步校验） |
+| `RANKING_MODELS_URL` | 源码：未设置（`""`）<br>镜像：`https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json` | 可选远程模型目录 HTTPS 地址，用于后台定时拉取与管理后台手动同步（本地测试允许回环 `http://127.0.0.1`、`localhost`、`[::1]`；禁止用户信息与 `#fragment`；容器中设 `RANKING_MODELS_URL=` 可关闭远程同步） |
+| `RANKING_MODELS_REFRESH_INTERVAL` | `30m` | 后台定时拉取模型目录周期（设为 `0` / `0s` 关闭定时轮询，若已配置 `RANKING_MODELS_URL` 则管理后台手动同步仍可用） |
 | `RANKING_WEB_DIR` | 源码：未设置<br>镜像：`/app/web` | 前端构建产物目录；源码运行不设置时为纯 API 模式 |
 | `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | 单个周期最多候选席位数 |
 | `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | 单个周期只读合并的超时 |
@@ -199,7 +201,7 @@ docker compose -p cpa-ranking -f compose.yaml -f compose.restore.yaml up -d --no
 
 ## 镜像冒烟验证
 
-在安装 Python 3 的 Linux Docker 宿主机上，可使用一次性隔离容器与数据卷完成端到端镜像检查（覆盖建表、前端与头像、离线授权注册、上报与退出、重建持久化、权限、`SIGTERM` 与非法配置启动失败）：
+在安装 Python 3 的 Linux Docker 宿主机上，可使用一次性隔离容器与数据卷完成端到端镜像检查（覆盖建表、前端/头像/`/v1/models`、离线授权注册、上报与退出、重建持久化、权限、`SIGTERM` 与非法配置启动失败；冒烟容器默认显式传入 `RANKING_MODELS_URL=` 以避免离线环境产生外网请求）：
 
 ```sh
 mkdir -p /path/to/test-work

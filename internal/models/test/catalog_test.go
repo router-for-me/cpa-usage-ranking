@@ -269,3 +269,21 @@ func TestCatalogNameBoundaries(t *testing.T) {
 		t.Fatal("cross-model case-insensitive conflict was accepted")
 	}
 }
+
+func TestLoadBytesMatchesLoadValidation(t *testing.T) {
+	raw := []byte(catalogJSON(item("alpha", []string{"a1"}, `{"default":{"input":"1.5"}}`)))
+	cat, err := models.LoadBytes(raw)
+	if err != nil {
+		t.Fatalf("LoadBytes valid: %v", err)
+	}
+	entries := cat.List()
+	if len(entries) != 1 || entries[0].Name != "alpha" || len(entries[0].Aliases) != 1 || entries[0].Aliases[0] != "a1" {
+		t.Fatalf("unexpected LoadBytes result: %+v", entries)
+	}
+	if _, err := models.LoadBytes([]byte{0xff}); err == nil {
+		t.Fatal("LoadBytes accepted invalid UTF-8")
+	}
+	if _, err := models.LoadBytes([]byte(`{"models":null}`)); err == nil {
+		t.Fatal("LoadBytes accepted null models")
+	}
+}

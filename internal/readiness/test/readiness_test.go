@@ -267,6 +267,20 @@ func TestReadinessFirstProbeHonorsCallerCancellation(t *testing.T) {
 	if !check.Ready(ctx) {
 		t.Fatal("probe did not recover after reader connection released")
 	}
+
+	// 动态注册表提供方为 nil 或返回 nil 时报告未就绪，切回有效注册表后恢复就绪。
+	var dynamic atomic.Pointer[models.Registry]
+	dynamicCheck := readiness.NewWithRegistry(db, dynamic.Load, avatar, c)
+	if dynamicCheck.Ready(ctx) {
+		t.Fatal("nil dynamic registry reported ready")
+	}
+	dynamic.Store(reg)
+	if !dynamicCheck.Ready(ctx) {
+		t.Fatal("populated dynamic registry did not report ready")
+	}
+	if readiness.NewWithRegistry(db, nil, avatar, c).Ready(ctx) {
+		t.Fatal("nil registry provider reported ready")
+	}
 }
 
 func TestReadyWithCurrentPeriodWhenAllExceedsCandidateLimit(t *testing.T) {
