@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"cpa-usage-ranking/internal/httpserver"
+	"cpa-usage-ranking/internal/leaderboard"
 	"cpa-usage-ranking/internal/reports"
 )
 
@@ -171,8 +172,13 @@ func TestWithdrawalRefreshExcludesSeatFromBoardsAndScoreReferences(t *testing.T)
 	f.github.setGrant("test-outage", fakeGrant{challenge: browser.challenge, tokenStatus: 503})
 	requireHTTPError(t, f.callback(t, browser.state, browser.cookie, "code=test-outage"), 500, "internal_error")
 	// 已注册端继续写入，公开读榜继续读取已发布的完整缓存。
+	// 两席位在同一模型 alpha 上均具备足够规模与显著不同的 TTFT，确保第二个席位加入/退出会真实改变并还原评分参考基准。
+	const (
+		remainingReport = `{"schema_version":1,"revision":"1","items":[{"model":"alpha","total_tokens":"300000000","input_tokens":"290000000","output_tokens":"10000000","cache_read_tokens":"260000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"2000","success_count":"1990","ttft_avg_ms":4000,"ttft_samples":"1990","latency_avg_ms":10000,"latency_samples":"1990"}]}`
+		withdrawnReport = `{"schema_version":1,"revision":"1","items":[{"model":"alpha","total_tokens":"1200000000","input_tokens":"1160000000","output_tokens":"40000000","cache_read_tokens":"1040000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"4000","success_count":"3980","ttft_avg_ms":1000,"ttft_samples":"3980","latency_avg_ms":3000,"latency_samples":"3980"}]}`
+	)
 	before := f.readBoard(t, "overall", "all")
-	expectRevision(t, f.report(t, "2026-11-02", other, lifecycleFirst, nil), 200, "1")
+	expectRevision(t, f.report(t, "2026-11-02", other, remainingReport, nil), 200, "1")
 	round := enter.Add(time.Second)
 	clock.Store(round.UnixNano())
 	f.waitRound(t, round)
@@ -180,13 +186,22 @@ func TestWithdrawalRefreshExcludesSeatFromBoardsAndScoreReferences(t *testing.T)
 	if len(solo.Entries) != 1 || len(before.Entries) != 0 {
 		t.Fatal("failed to seed scoring reference control")
 	}
-	expectRevision(t, f.report(t, "2026-11-02", a, lifecycleOtherFirst, nil), 200, "1")
+	expectRevision(t, f.report(t, "2026-11-02", a, withdrawnReport, nil), 200, "1")
 	round = enter.Add(2 * time.Second)
 	clock.Store(round.UnixNano())
 	f.waitRound(t, round)
 	together := f.readBoard(t, "overall", "all")
-	if len(together.Entries) != 2 || together.Entries[0].Metric == solo.Entries[0].Metric {
-		t.Fatal("failed to affect scoring reference set")
+	var remainingTogether leaderboard.Entry
+	foundRemaining := false
+	for _, entry := range together.Entries {
+		if entry.ClientID == solo.Entries[0].ClientID {
+			remainingTogether = entry
+			foundRemaining = true
+			break
+		}
+	}
+	if len(together.Entries) != 2 || !foundRemaining || remainingTogether.Metric == solo.Entries[0].Metric {
+		t.Fatalf("failed to affect scoring reference set: solo=%+v together=%+v", solo.Entries, together.Entries)
 	}
 	if r := f.api(t, "POST", withdrawPath, "", a, nil); r.status != 204 {
 		t.Fatalf("withdraw: %d", r.status)

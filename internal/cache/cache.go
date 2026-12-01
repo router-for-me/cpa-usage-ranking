@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,7 @@ type Item struct {
 	DayOffset      int  // 今日或昨日；相对日期在整轮开始时确定。
 	CompletePeriod bool // 周/月榜读取上一完整周期。
 	Public         bool
+	IncludeModels  bool // 仅在 ModelID=0 时有效；同事务附带读取按模型明细行。
 	Encode         func(context.Context, statistics.Snapshot, io.Writer) error
 }
 
@@ -42,6 +44,8 @@ type Options struct {
 	Interval, ItemTimeout time.Duration
 	MaxBytes              int
 	Now                   func() time.Time
+	// OnRoundStart 在每轮构建开始时调用，便于绑定整轮共享的不可变上下文（如固定模型目录快照）。
+	OnRoundStart func()
 }
 
 func DefaultOptions() Options {
@@ -55,8 +59,13 @@ type Snapshot struct{ entries map[string]Entry }
 func (s Snapshot) Get(id string) (Entry, bool) { e, ok := s.entries[id]; return e, ok }
 func (s Snapshot) Len() int                    { return len(s.entries) }
 
+// SnapshotReader 定义缓存构建依赖的只读统计读取能力（默认实现为 *statistics.Reader）。
+type SnapshotReader interface {
+	Read(context.Context, statistics.Selection) (statistics.Snapshot, error)
+}
+
 type Cache struct {
-	reader           *statistics.Reader
+	reader           SnapshotReader
 	items            []Item
 	opts             Options
 	logger           *slog.Logger
@@ -65,8 +74,8 @@ type Cache struct {
 	refreshRequested chan struct{}
 }
 
-func New(reader *statistics.Reader, items []Item, opts Options, logger *slog.Logger) (*Cache, error) {
-	if reader == nil || opts.Interval <= 0 || opts.ItemTimeout <= 0 || opts.MaxBytes <= 0 || len(items) > MaxItems || logger == nil {
+func New(reader SnapshotReader, items []Item, opts Options, logger *slog.Logger) (*Cache, error) {
+	if isNilReader(reader) || opts.Interval <= 0 || opts.ItemTimeout <= 0 || opts.MaxBytes <= 0 || len(items) > MaxItems || logger == nil {
 		return nil, errors.New("invalid cache options")
 	}
 	if opts.Now == nil {
@@ -137,6 +146,9 @@ func (c *Cache) refresh(ctx context.Context) error {
 	if len(c.items) == 0 {
 		return ErrNoItems
 	}
+	if c.opts.OnRoundStart != nil {
+		c.opts.OnRoundStart()
+	}
 	when := c.opts.Now().UTC()
 	next := &Snapshot{entries: make(map[string]Entry, len(c.items))}
 	remaining := c.opts.MaxBytes
@@ -175,28 +187,51 @@ func (c *Cache) refresh(ctx context.Context) error {
 }
 
 func (c *Cache) build(ctx context.Context, item Item, when time.Time, max int) (Entry, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.opts.ItemTimeout)
-	defer cancel()
+	readCtx, readCancel := context.WithTimeout(ctx, c.opts.ItemTimeout)
+	defer readCancel()
 	day := when.AddDate(0, 0, item.DayOffset).Format("2006-01-02")
 	if item.CompletePeriod {
 		day = periods.LeaderboardDay(item.Kind, when)
 	}
-	s, err := c.reader.Read(ctx, statistics.Selection{Kind: item.Kind, Day: day, ModelID: item.ModelID, Public: item.Public})
+	s, err := c.reader.Read(readCtx, statistics.Selection{Kind: item.Kind, Day: day, ModelID: item.ModelID, Public: item.Public, IncludeModels: item.IncludeModels})
+	if err != nil && item.IncludeModels && ctx.Err() == nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, statistics.ErrCapacity)) {
+		// 按模型明细超限或超时时基于 worker 根 ctx 分配独立超时回退仅读取 model_id=0 总计，
+		// 避免继承已耗尽的 readCtx 导致超时回退被跳过或立刻失败。
+		c.logger.Warn("cache model breakdown fallback to totals", "period", item.ID, "reason", err.Error())
+		fallbackCtx, fallbackCancel := context.WithTimeout(ctx, c.opts.ItemTimeout)
+		defer fallbackCancel()
+		s, err = c.reader.Read(fallbackCtx, statistics.Selection{Kind: item.Kind, Day: day, ModelID: item.ModelID, Public: item.Public, IncludeModels: false})
+	}
 	if err != nil {
 		return Entry{}, err
 	}
-	// Read 已提交只读事务，编码或派生不能拖长 SQLite 读快照。
+	// Read 已提交只读事务，编码与评分基于 worker 根 ctx 使用独立有界超时，避免可选明细读取耗尽预算后误杀编码阶段。
+	encodeCtx, encodeCancel := context.WithTimeout(ctx, c.opts.ItemTimeout)
+	defer encodeCancel()
 	buf := &boundedBuffer{limit: max}
-	if err := item.Encode(ctx, s, buf); err != nil {
+	if err := item.Encode(encodeCtx, s, buf); err != nil {
 		return Entry{}, err
 	}
 	if buf.exceeded {
 		return Entry{}, ErrCapacity
 	}
-	if err := ctx.Err(); err != nil {
+	if err := encodeCtx.Err(); err != nil {
 		return Entry{}, err
 	}
 	return Entry{Kind: s.Kind, Start: s.Start, End: s.End, GeneratedAt: when.Format(time.RFC3339Nano), Content: buf.buf.String()}, nil
+}
+
+func isNilReader(r SnapshotReader) bool {
+	if r == nil {
+		return true
+	}
+	v := reflect.ValueOf(r)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+		return v.IsNil()
+	default:
+		return false
+	}
 }
 
 type boundedBuffer struct {

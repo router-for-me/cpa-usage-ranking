@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"math/big"
 	"math/bits"
 	"sort"
 	"strconv"
 
 	"cpa-usage-ranking/internal/cache"
+	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/periods"
 	"cpa-usage-ranking/internal/profiles"
 	"cpa-usage-ranking/internal/reports"
@@ -51,31 +51,42 @@ type candidate struct {
 	value   float64
 }
 
-// Items 是全部六个固定周期；每次读一次原始候选，构建该周期的五榜。
+// Items 是全部六个固定周期；每次读一次原始候选（含按模型明细），构建该周期的五榜。
 func Items() []cache.Item {
+	return ItemsWithModels(nil)
+}
+
+// ItemsWithModels 返回绑定实时模型目录评分元数据的六个固定周期构建项。
+func ItemsWithModels(registry func() *models.Registry) []cache.Item {
+	encodeItem := func(ctx context.Context, s statistics.Snapshot, w io.Writer) error {
+		var reg *models.Registry
+		if registry != nil {
+			reg = registry()
+		}
+		boards, err := BuildWithModels(ctx, s, reg)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(w).Encode(boards)
+	}
 	return []cache.Item{
-		{ID: "today", Kind: periods.Day, Public: true, Encode: encode},
-		{ID: "yesterday", Kind: periods.Day, DayOffset: -1, Public: true, Encode: encode},
-		{ID: "week", Kind: periods.Week, CompletePeriod: true, Public: true, Encode: encode},
-		{ID: "month", Kind: periods.Month, CompletePeriod: true, Public: true, Encode: encode},
-		{ID: "year", Kind: periods.Year, Public: true, Encode: encode},
-		{ID: "all", Kind: periods.All, Public: true, Encode: encode},
+		{ID: "today", Kind: periods.Day, Public: true, IncludeModels: true, Encode: encodeItem},
+		{ID: "yesterday", Kind: periods.Day, DayOffset: -1, Public: true, IncludeModels: true, Encode: encodeItem},
+		{ID: "week", Kind: periods.Week, CompletePeriod: true, Public: true, IncludeModels: true, Encode: encodeItem},
+		{ID: "month", Kind: periods.Month, CompletePeriod: true, Public: true, IncludeModels: true, Encode: encodeItem},
+		{ID: "year", Kind: periods.Year, Public: true, IncludeModels: true, Encode: encodeItem},
+		{ID: "all", Kind: periods.All, Public: true, IncludeModels: true, Encode: encodeItem},
 	}
 }
 
-func encode(ctx context.Context, s statistics.Snapshot, w io.Writer) error {
-	boards, err := Build(ctx, s)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(w).Encode(boards)
-}
-
-// Build 使用全部基础候选计算百分位及中位数，最后才截断各榜。
+// Build 使用中性默认模型元数据构建五榜；供未挂载模型目录的调用方与测试使用。
 func Build(ctx context.Context, s statistics.Snapshot) (map[string][]Entry, error) {
+	return BuildWithModels(ctx, s, nil)
+}
+
+// BuildWithModels 使用全部基础候选计算分层标准化参考基准与综合分，最后才截断各榜。
+func BuildWithModels(ctx context.Context, s statistics.Snapshot, registry *models.Registry) (map[string][]Entry, error) {
 	all := make([]*candidate, 0, len(s.Rows))
-	positive := make([]int64, 0, len(s.Rows))
-	means := make([]float64, 0, len(s.Rows))
 	for id, m := range s.Rows {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -91,45 +102,10 @@ func Build(ctx context.Context, s statistics.Snapshot) (map[string][]Entry, erro
 		if m.RequestCount == 0 || (m.SuccessCount == 0 && m.TotalTokens == 0) {
 			continue
 		}
-		c := &candidate{id: id, profile: p, metrics: m, derived: d, wilson: wilson(m.SuccessCount, m.RequestCount)}
-		all = append(all, c)
-		if m.TotalTokens > 0 {
-			positive = append(positive, m.TotalTokens)
-		}
-		if d.TTFTMeanMS.Valid && d.TTFTMeanMS.Value > 0 {
-			means = append(means, d.TTFTMeanMS.Value)
-		}
+		all = append(all, &candidate{id: id, profile: p, metrics: m, derived: d, wilson: wilson(m.SuccessCount, m.RequestCount)})
 	}
-	sort.Slice(positive, func(i, j int) bool { return positive[i] < positive[j] })
-	sort.Float64s(means)
-	var median float64
-	if len(means) > 0 {
-		median = means[len(means)/2]
-		if len(means)%2 == 0 {
-			lower := means[len(means)/2-1]
-			median = lower + (median-lower)/2
-		}
-	}
-	var reference *big.Rat
-	if median > 0 {
-		reference = new(big.Rat).SetFloat64(median)
-	}
-	for _, c := range all {
-		m, d := c.metrics, c.derived
-		if m.TotalTokens > 0 {
-			lo := sort.Search(len(positive), func(i int) bool { return positive[i] >= m.TotalTokens })
-			hi := sort.Search(len(positive), func(i int) bool { return positive[i] > m.TotalTokens })
-			// 40 分 × 中间百分位，直接用整数 half-up 到百分之一分。
-			numerator, denominator := int64(2000*(lo+hi)), int64(len(positive))
-			c.score += (2*numerator + denominator) / (2 * denominator)
-		}
-		c.score += int64(math.Round(3000 * c.wilson))
-		if d.CacheReadRate.Valid {
-			c.score += int64(roundRatio(m.CacheReadTokens, m.InputTokens, 2000))
-		}
-		if d.TTFTMeanMS.Valid {
-			c.score += responseContribution(reference, d.TTFTMeanMS.Value, m.TTFTSamples, m.RequestCount)
-		}
+	if err := scoreOverall(ctx, all, s, registry); err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -230,34 +206,6 @@ func wilson(success, requests int64) float64 {
 	z2 := z * z
 	lower := (p + z2/(2*n) - z*math.Sqrt(p*(1-p)/n+z2/(4*n*n))) / (1 + z2/n)
 	return math.Max(0, math.Min(1, lower))
-}
-
-// 以已计算的有限 float64 均值为输入，用有理数合并表现和精确覆盖率，
-// 避免多次浮点乘除将恰好半分的贡献舍低。无正参照时取中性 0.5。
-func responseContribution(reference *big.Rat, mean float64, samples, requests int64) int64 {
-	if requests <= 0 || mean <= 0 {
-		return 0
-	}
-	samples = min(max(int64(0), samples), requests)
-	if samples == 0 {
-		return 0
-	}
-	if reference == nil {
-		return int64(roundRatio(samples, requests, 500))
-	}
-	measured := new(big.Rat).SetFloat64(mean)
-	if measured.Cmp(reference) == 0 {
-		return int64(roundRatio(samples, requests, 500))
-	}
-	divisor := new(big.Rat).Add(reference, measured)
-	points := new(big.Rat).Quo(reference, divisor)
-	points.Mul(points, new(big.Rat).SetFrac(big.NewInt(samples), big.NewInt(requests)))
-	points.Mul(points, big.NewRat(1000, 1))
-	// 非负数 half-up：floor((2*numerator + denominator)/(2*denominator))。
-	numerator := new(big.Int).Lsh(points.Num(), 1)
-	numerator.Add(numerator, points.Denom())
-	denominator := new(big.Int).Lsh(points.Denom(), 1)
-	return numerator.Quo(numerator, denominator).Int64()
 }
 
 // 原始计数是 int64；内部先对越界比例做安全钳制，再用 128 位中间值保留精确半分并杜绝 bits.Div64 商超界 panic。
