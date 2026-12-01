@@ -200,17 +200,21 @@ func ValidateReturnOrigins(origins []string) error {
 	return err
 }
 
+func (s *Service) allowedReturnOrigin(u *url.URL) bool {
+	switch strings.ToLower(u.Hostname()) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	_, ok := s.returnOrigins[originKey(u)]
+	return ok
+}
+
 func (s *Service) allowedReturnURL(raw string) bool {
 	u, ok := httpURL(raw)
 	if !ok {
 		return false
 	}
-	switch strings.ToLower(u.Hostname()) {
-	case "localhost", "127.0.0.1", "::1":
-		return true
-	}
-	_, ok = s.returnOrigins[originKey(u)]
-	return ok
+	return s.allowedReturnOrigin(u)
 }
 
 func (s *Service) isBoundCredential(ctx context.Context, queryRow func(context.Context, string, ...any) *sql.Row, tokenHash []byte) (bool, error) {
@@ -233,8 +237,15 @@ func (s *Service) Start(ctx context.Context, hash clients.CredentialHash, server
 	}
 	if strings.TrimSpace(returnTo) == "" {
 		returnTo = ""
-	} else if !s.allowedReturnURL(returnTo) {
-		return "", ErrInvalidRequest
+	} else {
+		u, valid := httpURL(returnTo)
+		if !valid {
+			return "", ErrInvalidRequest
+		}
+		// 非白名单的合法 HTTP(S) 回跳地址软降级为空，回调后展示静态完成/取消页，避免阻断自托管客户端。
+		if !s.allowedReturnOrigin(u) {
+			returnTo = ""
+		}
 	}
 	if !s.options.Enabled {
 		// 关闭新注册时放行已绑定老凭据，支持老设备恢复或退榜重回。

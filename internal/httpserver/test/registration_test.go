@@ -497,7 +497,7 @@ func TestRegistrationHTTPInvalidInput(t *testing.T) {
 	} {
 		requireHTTPError(t, f.send(t, tc.body, tc.token, tc.headers), tc.status, tc.code)
 	}
-	for _, dest := range []string{"https://outside.example/done", "http://localhost.example/done", "//host.example/a", "https:///outside", "https://?x", "javascript:alert(1)", "https://login@host.example", "https://host\\outside", "https://host/\r\nLocation:x", "http://host:65536", "http://[not-an-ip]"} {
+	for _, dest := range []string{"//host.example/a", "https:///outside", "https://?x", "javascript:alert(1)", "ftp://localhost:8080/done", "https://login@host.example", "https://host\\outside", "https://host/\r\nLocation:x", "http://localhost:8080/a b", "http://host:65536", "http://[not-an-ip]"} {
 		body, _ := json.Marshal(map[string]string{"server_id": serverID, "return_to": dest})
 		requireHTTPError(t, f.send(t, string(body), secret, nil), 400, "invalid_request")
 	}

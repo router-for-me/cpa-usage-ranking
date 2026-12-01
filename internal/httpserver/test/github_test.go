@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -372,4 +373,55 @@ func TestGitHubCallbackDoesNotRedirectLegacyUntrustedReturnTo(t *testing.T) {
 		t.Fatal(r.status, r.header.Get("Location"), string(r.body))
 	}
 	identity(t, f.complete(t, secret, id))
+}
+
+func TestGitHubNonAllowlistedReturnToSoftDegradesToStaticPage(t *testing.T) {
+	f := newRegistrationFixture(t, defaultRegistrationSettings())
+	secret := testSecret(1)
+	destinations := []string{
+		"https://outside.example/done",
+		"http://localhost.example/done",
+		"https://console.example.com/settings?tab=ranking#status",
+		"http://192.168.1.10:8080/ranking",
+		"http://100.64.0.1:8317/ranking",
+		"http://ranking.example:9443/done",
+		"https://ranking.example:9444/done",
+	}
+	for i, dest := range destinations {
+		id := f.start(t, secret, serverID, dest)
+		var storedReturnTo string
+		if err := f.db.Reader.QueryRow(`SELECT return_to FROM registration_requests WHERE id=?`, id).Scan(&storedReturnTo); err != nil || storedReturnTo != "" {
+			t.Fatalf("non-allowlisted return_to %q persisted as %q (err=%v)", dest, storedReturnTo, err)
+		}
+		browser := f.open(t, id)
+		code := fmt.Sprintf("soft-degrade-%d", i)
+		f.github.setGrant(code, fakeGrant{challenge: browser.challenge, userJSON: `{"id":51,"login":"selfhosted"}`})
+		cb := f.callback(t, browser.state, browser.cookie, "code="+code)
+		if cb.status != http.StatusOK ||
+			!strings.HasPrefix(cb.header.Get("Content-Type"), "text/html; charset=utf-8") ||
+			cb.header.Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'" ||
+			cb.header.Get("Referrer-Policy") != "no-referrer" ||
+			cb.header.Get("Location") != "" ||
+			!strings.Contains(string(cb.body), "Authorization Complete") ||
+			!strings.Contains(string(cb.body), "授权已完成") {
+			t.Fatalf("approved static fallback for %q: status=%d header=%+v body=%q", dest, cb.status, cb.header, cb.body)
+		}
+		if got := identity(t, f.complete(t, secret, id)); got.Name != "selfhosted" {
+			t.Fatalf("complete after soft-degrade %q: %+v", dest, got)
+		}
+	}
+	// 非白名单但语法合法的 return_to 在用户拒绝授权时同样降级为静态取消页，不产生开放重定向。
+	deniedID := f.start(t, secret, serverID, "https://outside.example/cancelled")
+	browser := f.open(t, deniedID)
+	cb := f.callback(t, browser.state, browser.cookie, "error=access_denied")
+	if cb.status != http.StatusOK ||
+		!strings.HasPrefix(cb.header.Get("Content-Type"), "text/html; charset=utf-8") ||
+		cb.header.Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'" ||
+		cb.header.Get("Referrer-Policy") != "no-referrer" ||
+		cb.header.Get("Location") != "" ||
+		!strings.Contains(string(cb.body), "Authorization Cancelled") ||
+		!strings.Contains(string(cb.body), "授权已取消") {
+		t.Fatalf("denied static fallback: status=%d header=%+v body=%q", cb.status, cb.header, cb.body)
+	}
+	requireHTTPError(t, f.complete(t, secret, deniedID), 403, "github_authorization_denied")
 }
