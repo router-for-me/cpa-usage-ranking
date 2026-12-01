@@ -59,7 +59,7 @@ sequenceDiagram
     G-->>B: 回调至 /auth/github/callback
     B->>R: GET /auth/github/callback
     R->>G: 服务端换码并读取 GitHub 用户 ID、昵称与 avatar_url
-    R-->>B: 记录结果后跳回 return_to（省略时展示静态完成页）
+    R-->>B: 记录结果后跳回白名单 return_to（否则展示静态完成页）
     C->>R: POST /v1/clients/register/complete（request_id、原 Bearer）
     R-->>C: 201 新席位 / 200 复用或恢复 / 202 待授权 / 业务错误
 ```
@@ -79,7 +79,7 @@ Content-Type: application/json
 ```
 
 - `server_id`：CPA 实例的持久、非零 UUID（自动清理首尾空白，同时兼容标准 36 位连字符 `8-4-4-4-12` 与 32 位无连字符十六进制 UUID，落盘规范化为 36 位小写连字符格式，仍拒绝全零 UUID；对应 CPA 配置项 `server.server-id`，可通过 CPA 的 `GET /v8/management/server/server-id` 或任意已鉴权管理接口响应头 `X-CPA-SERVER-ID` 获取）。同一 CPA 实例下的多个采集端须提交相同 `server_id`，不要各自随机生成。
-- `return_to`（可选）：可省略、传 `null` 或空白字符串，回调后返回静态中英双语提示页（`200 OK`，严格 CSP）。非空时须为不含用户信息的绝对 HTTP(S) URL：默认只允许 `localhost`、`127.0.0.1`、`[::1]`（可带本地端口）及 `RANKING_PUBLIC_ORIGIN` 同源，其他来源须通过 `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` 显式放行。未获允许返回 `400 invalid_request`。允许时原样保留路径、查询串与锚点；切勿携带密钥。
+- `return_to`（可选，尽力而为的回跳提示）：可省略、传 `null` 或空白字符串，回调后返回静态中英双语完成/取消页（`200 OK`，严格 CSP，`Referrer-Policy: no-referrer`）。非空时须为不含用户信息、空格、反斜杠或控制字符的合法绝对 HTTP(S) URL，格式非法或不安全的值返回 `400 invalid_request`。仅当来源为 `localhost`、`127.0.0.1`、`[::1]`（可带本地端口）、`RANKING_PUBLIC_ORIGIN` 同源或 `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` 所列来源时，回调后才会 `302 Found` 原样跳回（保留路径、查询串与锚点；切勿携带密钥）；其他语法合法的 HTTP(S) 来源仍返回 `200 OK` 正常发起注册，并在回调后静默降级为静态完成/取消页，自托管客户端通过 `POST /v1/clients/register/complete` 完成绑定即可。
 - `avatar_id`（可选）：无前导零的正 64 位整数十进制字符串（例如 `"12"`，字符串形式自动清理首尾空白）或正 JSON 整数（例如 `12`），须存在于 `GET /avatars/catalog.json` 目录中，用于指定当 GitHub 头像（`avatar_url`）不可用或加载失败时使用的**回退**内置头像。当用户未主动选择回退头像时（如无界面模式、自动重连恢复或同席位新增采集端），请直接**省略 `avatar_id` 或传 `null`**，切勿硬编码默认传 `"1"`——新建席位会自动使用目录默认头像（`"1"`），已有席位则会保留原回退 `avatar_id` 不被覆盖。格式错误（如 `""`、`"0"`、`0`、负数、前导零、非数字）返回 `400 invalid_request`；正整数合法但不在目录中返回 `422 invalid_avatar`。
 - `200 OK` 返回 `{"request_id":"...","authorize_url":"https://ranking.example.com/auth/github/authorize?request_id=..."}`。保存 `request_id`（最长 10 分钟有效；当全站 2,000 笔容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，提前回收后 `complete` 返回 `410 registration_request_expired`，客户端可保留原 Bearer 凭据重新开始注册，无需等满 10 分钟），并在用户浏览器中原样打开 `authorize_url`。此步骤不创建席位也不授予写入权限。
 

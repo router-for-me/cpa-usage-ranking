@@ -503,3 +503,70 @@ func TestConcurrentCompleteRetriesPreserveSelectedAvatar(t *testing.T) {
 	}
 	counts(t, db, 1, 1, 1)
 }
+
+func TestStartReturnToSoftDegradeAndValidation(t *testing.T) {
+	ctx := context.Background()
+	opts := registration.DefaultOptions()
+	opts.PublicOrigin = "https://ranking.example:9443"
+	opts.AllowedReturnOrigins = []string{"https://allowed.example:8443"}
+	db, svc := open(t, filepath.Join(t.TempDir(), "return-to.db"), opts)
+
+	for _, allowed := range []string{
+		"http://localhost:3001/settings?tab=ranking#status",
+		"http://127.0.0.1:8080/done",
+		"https://[::1]:8443/done",
+		"https://ranking.example:9443/done?x=1",
+		"https://allowed.example:8443/cb#ok",
+	} {
+		id, err := svc.Start(ctx, digest(1), serverID, allowed, nil)
+		if err != nil {
+			t.Fatalf("allowlisted return_to %q failed: %v", allowed, err)
+		}
+		var stored string
+		if err := db.Reader.QueryRow(`SELECT return_to FROM registration_requests WHERE id=?`, id).Scan(&stored); err != nil || stored != allowed {
+			t.Fatalf("allowlisted return_to %q stored as %q (err=%v)", allowed, stored, err)
+		}
+	}
+
+	for _, degraded := range []string{
+		"https://outside.example/done",
+		"http://localhost.example/done",
+		"https://console.example.com/settings?tab=ranking#status",
+		"http://192.168.1.10:8080/ranking",
+		"http://ranking.example:9443/wrong-scheme",
+		"https://allowed.example:8444/wrong-port",
+	} {
+		id, err := svc.Start(ctx, digest(2), serverID, degraded, nil)
+		if err != nil {
+			t.Fatalf("non-allowlisted valid return_to %q failed: %v", degraded, err)
+		}
+		var stored string
+		if err := db.Reader.QueryRow(`SELECT return_to FROM registration_requests WHERE id=?`, id).Scan(&stored); err != nil || stored != "" {
+			t.Fatalf("non-allowlisted return_to %q stored as %q (err=%v)", degraded, stored, err)
+		}
+	}
+
+	for _, malformed := range []string{
+		"//host.example/a",
+		"javascript:alert(1)",
+		"https://user@localhost:8080/done",
+		"https://host\\outside",
+		"https://host/\r\nLocation:x",
+		"http://host:65536",
+		"http://[not-an-ip]",
+	} {
+		if _, err := svc.Start(ctx, digest(3), serverID, malformed, nil); !errors.Is(err, registration.ErrInvalidRequest) {
+			t.Fatalf("malformed return_to %q: got %v, want ErrInvalidRequest", malformed, err)
+		}
+	}
+
+	closedOpts := opts
+	closedOpts.Enabled = false
+	_, closedSvc := open(t, filepath.Join(t.TempDir(), "return-to-closed.db"), closedOpts)
+	if _, err := closedSvc.Start(ctx, digest(4), serverID, "https://outside.example/done", nil); !errors.Is(err, registration.ErrRegistrationClosed) {
+		t.Fatalf("closed with non-allowlisted valid return_to: got %v, want ErrRegistrationClosed", err)
+	}
+	if _, err := closedSvc.Start(ctx, digest(4), serverID, "javascript:alert(1)", nil); !errors.Is(err, registration.ErrInvalidRequest) {
+		t.Fatalf("closed with malformed return_to: got %v, want ErrInvalidRequest", err)
+	}
+}
