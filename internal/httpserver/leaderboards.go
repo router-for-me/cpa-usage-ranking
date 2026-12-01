@@ -42,7 +42,7 @@ func MountLeaderboards(router *gin.Engine, source leaderboardCache) {
 		}
 		entry, ok := snapshot.Get(period)
 		if !ok {
-			writeError(c, http.StatusInternalServerError, "internal_error", "Internal server error")
+			writeError(c, http.StatusServiceUnavailable, "leaderboard_unavailable", "Leaderboard cache is not ready for this period")
 			return
 		}
 		var boards map[string]json.RawMessage

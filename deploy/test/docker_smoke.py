@@ -61,13 +61,13 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 
 
 def require_current_schema(db):
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
     expected = {"schema_migrations", "clients", "client_writers", "registration_requests", "models", "report_window",
-                "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts"}
+                "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts", "settlement_quarantine"}
     require(expected <= tables, f"unexpected database schema: {tables}")
     versions = [row[0] for row in db.execute("SELECT version FROM schema_migrations ORDER BY version")]
     require(versions == list(range(1, CURRENT_SCHEMA_VERSION + 1)),

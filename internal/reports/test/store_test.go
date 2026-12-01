@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -124,7 +123,7 @@ func TestIdempotentRetryDoesNotAggregateNewCatalog(t *testing.T) {
 	old := reportRegistry(t, db, `{"model_name":"alpha","alias":[],"prices":{}}`)
 	client := createReportClient(t, db)
 	clock := func() time.Time { return instant("2026-11-01T12:00:00Z") }
-	input := []reports.Item{usage("new1", math.MaxInt64, 1, 1), usage("new2", math.MaxInt64, 1, 1)}
+	input := []reports.Item{usage("new1", 5, 1, 1), usage("new2", 10, 1, 1)}
 	p := prepared(t, 3, input...)
 	if _, err := reports.NewStore(db.Writer, old, clock).Apply(context.Background(), client, "2026-11-01", p); err != nil {
 		t.Fatal(err)
@@ -134,12 +133,16 @@ func TestIdempotentRetryDoesNotAggregateNewCatalog(t *testing.T) {
 	if _, err := newStore.Apply(context.Background(), client, "2026-11-01", p); err != nil {
 		t.Fatalf("retry reaggregated: %v", err)
 	}
-	if _, err := newStore.Apply(context.Background(), client, "2026-11-01", prepared(t, 4, input...)); !errors.Is(err, reports.ErrInvalid) {
-		t.Fatalf("new aggregation overflow accepted: %v", err)
-	}
 	if scalar(t, db.Reader, `SELECT revision FROM daily_writer_versions WHERE client_id=?`, client) != 3 || scalar(t, db.Reader, `SELECT COUNT(*) FROM daily_stats`) != 0 {
-		t.Fatal("failed new replacement changed old snapshot")
+		t.Fatal("idempotent retry changed the snapshot after catalog update")
 	}
+	if _, err := newStore.Apply(context.Background(), client, "2026-11-01", prepared(t, 4, input...)); err != nil {
+		t.Fatal(err)
+	}
+	if scalar(t, db.Reader, `SELECT total_tokens FROM daily_stats WHERE client_id=? AND model_id=0`, client) != 15 {
+		t.Fatal("new revision did not use the updated catalog")
+	}
+
 }
 
 func TestSQLiteFailureRollsBackVersionAndEveryRow(t *testing.T) {

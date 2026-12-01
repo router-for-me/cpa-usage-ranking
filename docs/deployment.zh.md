@@ -56,7 +56,7 @@ docker compose -p cpa-ranking up -d --no-build
 
 - **必须前置 HTTPS**：注册、上报和管理登录均携带敏感凭据，切勿将 HTTP 监听直接暴露公网。容器内监听 `0.0.0.0:8080`，即使宿主机仅映射 `127.0.0.1:8080`，也应隔离同一 Docker 网络中的非受信任容器。
 - **脱敏代理日志**：禁止记录 `Authorization` 请求头、Cookie、请求体以及 `/auth/github/*` 的完整查询串（OAuth 路由仅记录路径）。
-- **可信代理（`RANKING_TRUSTED_PROXIES`）**：默认未设置，服务端忽略一切转发头并仅使用连接 `RemoteAddr`。部署在反代之后时，仅填入实际代理 IP 或 CIDR（如 `127.0.0.1,10.2.0.0/24`，容忍空白分段与末尾逗号）；只有来自可信代理的连接才会解析 `X-Forwarded-For`（从右向左取首个非受信任跳）、`X-Real-IP`、`X-Forwarded-Proto`（取逗号首段且不区分大小写）以及合法单值 `X-Forwarded-Host`，格式异常时安全回退。若启用了管理员后台（且未开本地 HTTP 开关）或启用了 HTTPS GitHub OAuth 但 `RANKING_TRUSTED_PROXIES` 为空，启动会打印明确告警日志。切勿信任 `0.0.0.0/0` 或客户端可达网段。
+- **可信代理（`RANKING_TRUSTED_PROXIES`）**：默认未设置，服务端忽略一切转发头并仅使用连接 `RemoteAddr`。部署在反代之后时，仅填入实际代理 IP 或 CIDR（如 `127.0.0.1,10.2.0.0/24`，容忍空白分段与末尾逗号）；只有来自可信代理的连接才会解析 `X-Forwarded-For`（从右向左取首个非受信任跳）、`X-Real-IP`、`X-Forwarded-Proto`（取逗号分隔的最右值且不区分大小写）以及合法单值 `X-Forwarded-Host`，格式异常时安全回退。若启用了管理员后台（且未开本地 HTTP 开关）或启用了 HTTPS GitHub OAuth 但 `RANKING_TRUSTED_PROXIES` 为空，启动会打印明确告警日志。切勿信任 `0.0.0.0/0` 或客户端可达网段。
 - **IPv6 来源归并（`RANKING_REGISTRATION_IPV6_64`）**：默认开启（`true`），注册与管理员登录限流将原生 IPv6 地址按 `/64` 前缀归并（IPv4 映射的 IPv6 还原为 IPv4）。来源键仅用于防滥用限流，不代表身份或席位归属。
 - **两层注册准入限流**：`POST /v1/clients/register/start` 在校验 Bearer 与正文**之前**先经过进程内每来源/全局固定窗口限流（重启清零）；被单来源限额或内存来源表满拒绝（`429 registration_capacity`）时不会消耗全局额度。通过初筛的合法请求再写入固定 `10m` 有效、最多 `2,000` 笔未过期记录的 SQLite 注册事务表（固定常量，不可通过环境变量修改）；表满时会优先清理已终结的 `denied`/`failed` 记录，再按需淘汰最早到期的 `completed` 记录，仅当活跃进行中的注册请求达到上限时返回 `429 registration_capacity`（此时已消耗来源与全局额度）。
 
@@ -74,12 +74,14 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_MODELS_URL` | 源码：未设置（`""`）<br>镜像：`https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json` | 可选远程模型目录 HTTPS 地址，用于后台定时拉取与管理后台手动同步（本地测试允许回环 `http://127.0.0.1`、`localhost`、`[::1]`；禁止用户信息与 `#fragment`；容器中设 `RANKING_MODELS_URL=` 可关闭远程同步） |
 | `RANKING_MODELS_REFRESH_INTERVAL` | `30m` | 后台定时拉取模型目录周期（设为 `0` / `0s` 关闭定时轮询，若已配置 `RANKING_MODELS_URL` 则管理后台手动同步仍可用） |
 | `RANKING_WEB_DIR` | 源码：未设置<br>镜像：`/app/web` | 前端构建产物目录；源码运行不设置时为纯 API 模式 |
+| `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | 单个周期最多候选席位数 |
+| `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | 单个周期只读合并的超时 |
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | 排行榜缓存定时刷新周期 |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | 优雅停机各阶段排空超时 |
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | 已日结单日总计保留天数（范围 `1`–`36500`） |
 | `RANKING_HEALTHCHECK_URL` | 镜像：`http://127.0.0.1:8080/healthz` | 仅用于容器 `HEALTHCHECK`（Go 进程不读取） |
 
-- **探针约定**：`GET` / `HEAD /healthz` 存活时返回 `200 {"status":"ok","version":…,"commit":…}`（镜像默认 `HEALTHCHECK` 探测此接口，避免高写入负载下触发容器误重启；改端口时须同步更新 `RANKING_HEALTHCHECK_URL`）。`GET` / `HEAD /readyz` 在目录、首轮榜单缓存及带 `1s` 短时复用/并发合并的只读 SQLite 探针就绪后返回 `200 {"status":"ready"}`（不再争抢唯一写连接），否则返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`。
+- **探针约定**：`GET` / `HEAD /healthz` 存活时返回 `200 {"status":"ok","version":…,"commit":…}`（镜像默认 `HEALTHCHECK` 探测此接口，避免高写入负载下触发容器误重启；改端口时须同步更新 `RANKING_HEALTHCHECK_URL`）。`GET` / `HEAD /readyz` 在目录、至少一个周期的榜单缓存及带 `1s` 短时复用/并发合并的只读 SQLite 探针就绪后返回 `200 {"status":"ready"}`（不再争抢唯一写连接），否则返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`。
 - **构建信息**：服务启动时首条 `service starting` 日志输出 `version`、`commit`、`commit_time`、`go_version` 与 `platform`，匿名公开的 `/healthz` 仅返回 `version` 与 `commit`，便于核对线上部署版本且不暴露运行时细节。GHCR 发布镜像写入发布标签（或 `dev-…` 名称）与完整提交 SHA；`make build` 写入 `git describe` 结果；未注入构建信息时（例如直接 `docker build`）`version` 为 `dev`、`commit` 为 `unknown`，可通过 `--build-arg VERSION=… --build-arg COMMIT=… --build-arg COMMIT_TIME=…` 指定。
 
 ### 反向代理与 GitHub OAuth 注册
@@ -91,6 +93,8 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_PUBLIC_ORIGIN` | 未设置 | 公开 HTTPS 入口（`https://host[:port]`，无路径/查询/锚点；本地联调也兼容回环 `http://localhost`、`127.0.0.1`、`[::1]`） |
 | `RANKING_GITHUB_CLIENT_ID` | 未设置 | GitHub OAuth App Client ID |
 | `RANKING_GITHUB_CLIENT_SECRET` | 未设置 | GitHub OAuth App Client Secret（仅运行时注入） |
+| `RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT` | `5` | 每个 GitHub 账号最多席位数，含已退出席位 |
+| `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` | 空 | 逗号分隔的额外 HTTP(S) 回跳来源，填协议、主机和可选端口，不含路径、查询串或锚点 |
 | `RANKING_REGISTRATION_ENABLED` | `true` | 配置 OAuth 后是否允许新/未绑定凭据注册（设为 `false` 时仍放行已绑定老凭据恢复或退榜重回） |
 | `RANKING_REGISTRATION_MAX_BODY_BYTES` | `4096` | 注册 `start` / `complete` 请求体最大字节数 |
 | `RANKING_REGISTRATION_SOURCE_REQUESTS` | `20` | 每来源每窗口 `/register/start` 次数上限 |
@@ -102,9 +106,10 @@ docker compose -p cpa-ranking up -d --no-build
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
+| `RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND` | `32` | 上报和退出认证前每 IPv4 或 IPv6 `/64` 的共享 `1s` 窗口额度（全站上限 `2048`） |
 | `RANKING_REPORT_MAX_BODY_BYTES` | `524288` | 单次上报 JSON 正文最大字节数（`512 KiB`；gzip 压缩流与解压后体积均受此限制） |
 | `RANKING_REPORT_MAX_ITEMS` | `1024` | 单次上报原始模型项上限（匹配目录前） |
-| `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | 上报正文并发读取与解码上限 |
+| `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | 完整读取请求后，gzip 解压及 JSON 解码的并发上限 |
 | `RANKING_REPORT_QUEUE_CAPACITY` | `128` | 串行上报写队列待处理容量 |
 | `RANKING_REPORT_TRANSACTION_TIMEOUT` | `5s` | 单笔上报或后台维护 SQLite 事务超时 |
 | `RANKING_REPORT_CLIENT_INTERVAL` | `10s` | 单席位令牌补充周期（同席所有上报端共用；单席限流或容量拒绝不消耗全局令牌） |
@@ -127,6 +132,8 @@ docker compose -p cpa-ranking up -d --no-build
 - **单实例本地磁盘**：切勿在多副本或 NFS/网络共享文件系统上共用 SQLite 数据库；运行中不要单独删除或复制 `-wal` / `-shm` 伴随文件。
 - **优雅停机**：Compose 默认 `stop_grace_period: 30s`，服务端 `RANKING_SHUTDOWN_TIMEOUT` 每阶段默认 `10s`；调大停机超时请同步留足 Docker 停止宽限。除非确认销毁数据，否则避免执行 `docker compose down -v`。
 - **资源配额**：建议按宿主机资源在 Compose 中显式配置 `cpus`、`mem_limit` 与 `memswap_limit`。
+
+升级至 schema v3 前先完成并验证备份。迁移原地新增 `settlement_quarantine`；旧版二进制拒绝新版迁移版本，回滚二进制时需恢复兼容的备份。
 
 ### 离线备份
 

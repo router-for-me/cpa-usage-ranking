@@ -138,7 +138,7 @@ func mountGitHubBrowser(router *gin.Engine, service *registration.Service, githu
 			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(body))
 			return
 		}
-		// 直接写 Location，避免 http.Redirect 重写用户保存的路径或编码。
+		// 服务已按当前白名单复查返回地址；直接写 Location 保留原路径和编码。
 		c.Header("Location", returnTo)
 		c.Status(http.StatusFound)
 	})

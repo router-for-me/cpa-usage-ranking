@@ -12,32 +12,39 @@ import (
 	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/cache"
 	"cpa-usage-ranking/internal/models"
+	"cpa-usage-ranking/internal/network"
 	"cpa-usage-ranking/internal/registration"
 	"cpa-usage-ranking/internal/reports"
+	"cpa-usage-ranking/internal/statistics"
 )
 
 // Config contains only settings used by the current service.
 type Config struct {
-	HTTPAddr                 string
-	ShutdownTimeout          time.Duration
-	WebDir                   string
-	SQLitePath               string
-	ModelsPath               string
-	ModelsURL                string
-	ModelsRefreshInterval    time.Duration
-	TrustedProxies           []string
-	RegistrationIPv6By64     bool
-	RegistrationRequests     registration.RequestLimits
-	GitHub                   *registration.GitHubOptions
-	RegistrationEnabled      bool
-	RegistrationMaxBodyBytes int
-	ReportIngestion          reports.IngestionLimits
-	ReportWriter             reports.WriterOptions
-	DailyRetentionDays       int
-	CacheRefreshInterval     time.Duration
-	AdminOwner               *admin.Owner
-	AdminConfigInsecurePerm  bool
-	AdminAllowLocalHTTP      bool
+	HTTPAddr                         string
+	ShutdownTimeout                  time.Duration
+	WebDir                           string
+	SQLitePath                       string
+	ModelsPath                       string
+	ModelsURL                        string
+	ModelsRefreshInterval            time.Duration
+	TrustedProxies                   []string
+	RegistrationIPv6By64             bool
+	RegistrationRequests             registration.RequestLimits
+	MaxSeatsPerGitHubAccount         int
+	RegistrationAllowedReturnOrigins []string
+	GitHub                           *registration.GitHubOptions
+	RegistrationEnabled              bool
+	RegistrationMaxBodyBytes         int
+	ClientAuthRequestsPerSecond      int
+	ReportIngestion                  reports.IngestionLimits
+	ReportWriter                     reports.WriterOptions
+	StatisticsMaxCandidates          int
+	StatisticsReadTimeout            time.Duration
+	DailyRetentionDays               int
+	CacheRefreshInterval             time.Duration
+	AdminOwner                       *admin.Owner
+	AdminConfigInsecurePerm          bool
+	AdminAllowLocalHTTP              bool
 }
 
 // Load reads environment variables. Unset or whitespace-only values keep defaults.
@@ -46,10 +53,14 @@ func Load() (Config, error) {
 		HTTPAddr: "127.0.0.1:8080", ShutdownTimeout: 10 * time.Second, SQLitePath: "data/ranking.db", ModelsPath: "config/models.json",
 		ModelsRefreshInterval: models.DefaultRefreshInterval,
 		RegistrationIPv6By64:  true, RegistrationEnabled: true, RegistrationMaxBodyBytes: 4096,
-		RegistrationRequests: registration.DefaultRequestLimits(),
-		ReportIngestion:      reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
-		DailyRetentionDays:   reports.DefaultMaintenanceOptions().DailyRetentionDays,
-		CacheRefreshInterval: cache.DefaultRefreshInterval,
+		RegistrationRequests:        registration.DefaultRequestLimits(),
+		ClientAuthRequestsPerSecond: network.DefaultClientAuthRequestsPerSecond,
+		MaxSeatsPerGitHubAccount:    registration.DefaultMaxSeatsPerGitHubAccount,
+		ReportIngestion:             reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
+		DailyRetentionDays:      reports.DefaultMaintenanceOptions().DailyRetentionDays,
+		CacheRefreshInterval:    cache.DefaultRefreshInterval,
+		StatisticsMaxCandidates: statistics.DefaultMaxCandidates,
+		StatisticsReadTimeout:   statistics.DefaultReadTimeout,
 	}
 	if value, ok := lookupTrimmed("RANKING_HTTP_ADDR"); ok {
 		cfg.HTTPAddr = value
@@ -125,10 +136,12 @@ func Load() (Config, error) {
 		key    string
 		target *int
 	}{
+		{"RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", &cfg.MaxSeatsPerGitHubAccount},
 		{"RANKING_REGISTRATION_SOURCE_REQUESTS", &cfg.RegistrationRequests.SourceRequests},
 		{"RANKING_REGISTRATION_GLOBAL_REQUESTS", &cfg.RegistrationRequests.GlobalRequests},
 		{"RANKING_REGISTRATION_REQUEST_MAX_SOURCES", &cfg.RegistrationRequests.MaxSources},
 		{"RANKING_REGISTRATION_MAX_BODY_BYTES", &cfg.RegistrationMaxBodyBytes},
+		{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", &cfg.ClientAuthRequestsPerSecond},
 		{"RANKING_REPORT_MAX_BODY_BYTES", &cfg.ReportIngestion.MaxBodyBytes},
 		{"RANKING_REPORT_MAX_ITEMS", &cfg.ReportIngestion.MaxItems},
 		{"RANKING_REPORT_DECODE_CONCURRENCY", &cfg.ReportIngestion.ConcurrentDecodes},
@@ -136,6 +149,7 @@ func Load() (Config, error) {
 		{"RANKING_REPORT_GLOBAL_BURST", &cfg.ReportIngestion.GlobalBurst},
 		{"RANKING_REPORT_MAX_CLIENTS", &cfg.ReportIngestion.MaxClients},
 		{"RANKING_REPORT_QUEUE_CAPACITY", &cfg.ReportWriter.QueueCapacity},
+		{"RANKING_STATISTICS_MAX_CANDIDATES", &cfg.StatisticsMaxCandidates},
 		{"RANKING_SETTLED_DAY_RETENTION_DAYS", &cfg.DailyRetentionDays},
 	} {
 		if err := positiveInt(setting.key, setting.target); err != nil {
@@ -151,6 +165,7 @@ func Load() (Config, error) {
 		{"RANKING_REPORT_GLOBAL_INTERVAL", &cfg.ReportIngestion.GlobalInterval},
 		{"RANKING_REPORT_STATE_TTL", &cfg.ReportIngestion.StateTTL},
 		{"RANKING_REPORT_TRANSACTION_TIMEOUT", &cfg.ReportWriter.TransactionTimeout},
+		{"RANKING_STATISTICS_READ_TIMEOUT", &cfg.StatisticsReadTimeout},
 		{"RANKING_CACHE_REFRESH_INTERVAL", &cfg.CacheRefreshInterval},
 	} {
 		if err := positiveDuration(setting.key, setting.target); err != nil {
@@ -162,6 +177,14 @@ func Load() (Config, error) {
 	}
 	if err := cfg.ReportIngestion.Validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid report limits: %w", err)
+	}
+	if value, ok := lookupTrimmed("RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS"); ok {
+		for _, entry := range strings.Split(value, ",") {
+			cfg.RegistrationAllowedReturnOrigins = append(cfg.RegistrationAllowedReturnOrigins, strings.TrimSpace(entry))
+		}
+		if err := registration.ValidateReturnOrigins(cfg.RegistrationAllowedReturnOrigins); err != nil {
+			return Config{}, fmt.Errorf("RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS: %w", err)
+		}
 	}
 	if err := loadGitHub(&cfg); err != nil {
 		return Config{}, err

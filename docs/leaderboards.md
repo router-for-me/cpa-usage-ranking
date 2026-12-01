@@ -31,7 +31,7 @@
 - `generated_at` is the UTC start time of the published cache build round, not a client's last report time.
 - `client_id`, `avatar_id`, and `metric` are decimal strings to preserve exact precision. Except for integer `usage` tokens, metrics have two decimal places. `rank` is a JSON integer. Display names are plain text. `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` when synced via GitHub OAuth, or `null` when unavailable); clients render `avatar_url` by default and fall back to `avatar_id` in the built-in [avatar catalog](catalogs.md#avatar-catalog) when `avatar_url` is `null` or fails to load.
 - `reporting_clients` is a sorted, deduplicated list of the latest non-empty panel slug from each writer on the seat, or `[]` if none were reported. The list is independent of the ranking period and score and updates on the regular cache refresh.
-- Empty views return `200` with `entries: []`. Before the first complete cache round finishes, the endpoint returns `503` (`leaderboard_unavailable`). Invalid board or period returns `400` (`invalid_parameter`); extra query parameters are ignored. Subsequent failed cache refreshes retain the previous complete snapshot along with its original period bounds and `generated_at`.
+- Empty views return `200` with `entries: []`. Before the requested period first publishes a snapshot, the endpoint returns `503` (`leaderboard_unavailable`). Invalid board or period returns `400` (`invalid_parameter`); extra query parameters are ignored. A failed period retains its prior snapshot with the original bounds and `generated_at`; other periods can still refresh.
 - Responses never expose credentials, digests, dedicated `github_id` fields, CPA `server_id`s, IP addresses, or score breakdowns (note that standard GitHub `avatar_url` paths on `avatars.githubusercontent.com` may embed the user's public GitHub numeric ID).
 
 ### Overall Detail Values
@@ -84,14 +84,14 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | `usage` | Matched `total_tokens` | Requires `total_tokens > 0`; sorted descending by exact int64 value |
 | `cache` | `cache_read_tokens / input_tokens * 100` | Requires `input_tokens > 0`; sorted descending |
 | `success` | Two-sided 95% Wilson lower bound (`0`–`100` points) | Any eligible seat; sorted descending |
-| `ttft` | Measured mean TTFT (`ms`) | Requires `ttft_samples > 0`; sorted **ascending** (lower is better) |
+| `ttft` | Measured mean TTFT (`ms`) | Requires `ttft_samples > 0` and a strictly positive mean; sorted **ascending** (lower is better) |
 
 ### Overall Composite Formula (Max 100 Points)
 
 - **Usage (40 pts)**: Mid-rank percentile among all eligible seats with positive `total_tokens` (equal totals share the same percentile); zero tokens earn `0`.
 - **Reliability (30 pts)**: Two-sided 95% Wilson score lower bound of `success_count / request_count` (not raw success percentage).
 - **Cache Reuse (20 pts)**: `cache_read_tokens / input_tokens` (exact integer arithmetic for half-up rounding, including near int64 bounds). Missing input earns `0`; measured zero cache read is valid (`0`).
-- **First-Token Latency (10 pts)**: `1 / (1 + mean / median_positive_mean)` multiplied by sample coverage (`ttft_samples / request_count`), using exact rational coverage with half-up rounding. If all measured means are `0`, the performance factor is `0.5`; unmeasured seats earn `0`.
+- **First-Token Latency (10 pts)**: `1 / (1 + mean / median_positive_mean)` multiplied by sample coverage (`ttft_samples / request_count`), using exact rational coverage with half-up rounding. Missing samples or a historical nonpositive mean earn zero response points and do not qualify for the TTFT board.
 
 Each weighted component is rounded **half-up to `0.01` points** before summation; missing components are not redistributed.
 

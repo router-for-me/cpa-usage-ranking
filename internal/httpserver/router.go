@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"cpa-usage-ranking/internal/buildinfo"
+	"cpa-usage-ranking/internal/network"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,6 +18,10 @@ func NewRouter(logger *slog.Logger) *gin.Engine {
 
 // NewRouterWithReadiness 接入内部就绪检查；不在请求路径中构建缓存。
 func NewRouterWithReadiness(logger *slog.Logger, ready func(context.Context) bool) *gin.Engine {
+	return NewRouterWithClientLimit(logger, ready, network.DefaultClientAuthRequestsPerSecond)
+}
+
+func NewRouterWithClientLimit(logger *slog.Logger, ready func(context.Context) bool, sourceRequestsPerSecond int) *gin.Engine {
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 	router.RedirectTrailingSlash = false
@@ -41,7 +46,7 @@ func NewRouterWithReadiness(logger *slog.Logger, ready func(context.Context) boo
 			}
 		}()
 		c.Next()
-	})
+	}, clientRequestAdmission(sourceRequestsPerSecond))
 	// 存活探针为匿名公开接口：仅报告版本与提交，便于核对部署；
 	// 不暴露提交时间、Go 运行时或平台等可辅助指纹识别的细节（这些仅写入启动日志）。
 	info := buildinfo.Get()

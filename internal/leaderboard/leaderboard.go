@@ -151,7 +151,7 @@ func Build(ctx context.Context, s statistics.Snapshot) (map[string][]Entry, erro
 			case Success:
 				c.value = round2(c.wilson * 100)
 			case TTFT:
-				if !c.derived.TTFTMeanMS.Valid {
+				if !c.derived.TTFTMeanMS.Valid || c.derived.TTFTMeanMS.Value <= 0 {
 					continue
 				}
 				c.value = round2(c.derived.TTFTMeanMS.Value)
@@ -232,7 +232,7 @@ func wilson(success, requests int64) float64 {
 // 以已计算的有限 float64 均值为输入，用有理数合并表现和精确覆盖率，
 // 避免多次浮点乘除将恰好半分的贡献舍低。无正参照时取中性 0.5。
 func responseContribution(reference *big.Rat, mean float64, samples, requests int64) int64 {
-	if requests <= 0 {
+	if requests <= 0 || mean <= 0 {
 		return 0
 	}
 	samples = min(max(int64(0), samples), requests)
@@ -241,9 +241,6 @@ func responseContribution(reference *big.Rat, mean float64, samples, requests in
 	}
 	if reference == nil {
 		return int64(roundRatio(samples, requests, 500))
-	}
-	if mean == 0 {
-		return int64(roundRatio(samples, requests, 1000))
 	}
 	measured := new(big.Rat).SetFloat64(mean)
 	if measured.Cmp(reference) == 0 {

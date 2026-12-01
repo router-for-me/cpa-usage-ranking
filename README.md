@@ -40,6 +40,7 @@ Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registrat
 
 **Key protocol guarantees:**
 - **Client-owned credentials**: Only the `SHA-256` digest of each 32-byte secret is stored; multiple writers for one `(GitHub ID, server_id)` seat hold independent credentials.
+- **Registration boundaries**: A GitHub account can hold up to five seats by default. OAuth return URLs are limited to loopback, the service origin, or explicitly allowed origins.
 - **Idempotent full snapshots**: Each writer maintains its own per-day `revision`; retries with matching content confirm safely without double-counting or overwriting newer data.
 - **Reporting clients**: Reports can include a public product slug in `reporting_client`. Each leaderboard seat lists its distinct `reporting_clients` without splitting or summing usage across writers.
 - **Privacy-minimal**: Usage fields carry only per-model aggregate token counts, execution/success counts, and mean latencies—never upstream API keys, prompts, or response payloads.
@@ -50,7 +51,7 @@ See the **[Client Integration Guide](docs/integration.md)** for sequence diagram
 
 - **Five boards**: `overall` (100-point composite score + 6 detail metrics), `usage` (exact int64 total tokens), `cache` (`cache_read / input`), `success` (95% Wilson lower bound), and `ttft` (mean first-token latency, lower is better).
 - **Six UTC periods**: The web UI displays `today`, `yesterday`, `week` (previous complete Monday-start UTC week), and `month` (previous complete UTC calendar month); the API also serves `year` and `all`.
-- **Precision & caching**: All IDs and metrics are serialized as exact decimal strings to preserve 64-bit integer precision. Public Top-100 snapshots are built atomically on a periodic schedule (default `5m`).
+- **Precision & caching**: All IDs and metrics are serialized as exact decimal strings to preserve 64-bit integer precision. Public Top-100 snapshots refresh every `5m` by default; a failed period does not block publication of the others.
 
 Full scoring formulas, tie-breaking, and UI formatting rules are documented in **[Leaderboards and Scoring](docs/leaderboards.md)**.
 

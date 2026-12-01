@@ -135,12 +135,13 @@ func run(logger *slog.Logger) (err error) {
 	go func() { defer close(maintenanceDone); maintenance.Run(maintenanceCtx) }()
 	// 先停止生产者，之后关闭 writer 并等待事务释放，最后才关闭数据库。
 	defer func() { stopMaintenance(); <-maintenanceDone }()
-	reader, err := statistics.NewReader(db.Reader, statistics.DefaultMaxCandidates, statistics.DefaultReadTimeout)
+	reader, err := statistics.NewReader(db.Reader, cfg.StatisticsMaxCandidates, cfg.StatisticsReadTimeout)
 	if err != nil {
 		return err
 	}
 	cacheOptions := cache.DefaultOptions()
 	cacheOptions.Interval = cfg.CacheRefreshInterval
+	cacheOptions.ItemTimeout = max(cacheOptions.ItemTimeout, cfg.StatisticsReadTimeout)
 	cacheService, err := cache.New(reader, leaderboard.Items(), cacheOptions, logger)
 	if err != nil {
 		return err
@@ -155,7 +156,7 @@ func run(logger *slog.Logger) (err error) {
 	}()
 	defer func() { stopCache(); <-cacheDone }()
 	ready := readiness.NewWithRegistry(db, modelManager.Registry, catalog, cacheService)
-	router := httpserver.NewRouterWithReadiness(logger, ready.Ready)
+	router := httpserver.NewRouterWithClientLimit(logger, ready.Ready, cfg.ClientAuthRequestsPerSecond)
 	httpserver.MountLeaderboards(router, cacheService)
 	httpserver.MountModels(router, modelManager)
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -195,6 +196,11 @@ func run(logger *slog.Logger) (err error) {
 	registrationOptions := registration.DefaultOptions()
 	registrationOptions.Enabled = cfg.RegistrationEnabled && github != nil
 	registrationOptions.RequestRefresh = cacheService.RequestRefresh
+	registrationOptions.MaxSeatsPerGitHubAccount = cfg.MaxSeatsPerGitHubAccount
+	registrationOptions.AllowedReturnOrigins = cfg.RegistrationAllowedReturnOrigins
+	if cfg.GitHub != nil {
+		registrationOptions.PublicOrigin = cfg.GitHub.PublicOrigin
+	}
 	registrationService, err := registration.NewService(db, catalog, registrationOptions)
 	if err != nil {
 		return err

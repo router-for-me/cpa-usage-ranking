@@ -17,7 +17,7 @@ func clearEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, key := range []string{"RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
+	for _, key := range []string{"RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT", "RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", "RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -67,6 +67,8 @@ func TestBlankValuesFallBackToDefaults(t *testing.T) {
 		"RANKING_REGISTRATION_REQUEST_MAX_SOURCES", "RANKING_REGISTRATION_REQUEST_WINDOW",
 		"RANKING_PUBLIC_ORIGIN", "RANKING_GITHUB_CLIENT_ID", "RANKING_GITHUB_CLIENT_SECRET",
 		"RANKING_REGISTRATION_ENABLED", "RANKING_REGISTRATION_MAX_BODY_BYTES",
+		"RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS",
+		"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT",
 		"RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY",
 		"RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS",
 		"RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL",
@@ -148,6 +150,41 @@ func TestModelsRefreshConfig(t *testing.T) {
 			cfg, err := config.Load()
 			if err != nil || cfg.ModelsURL != tc.url || cfg.ModelsRefreshInterval != tc.wantDur {
 				t.Fatalf("got url=%q dur=%v err=%v", cfg.ModelsURL, cfg.ModelsRefreshInterval, err)
+			}
+		})
+	}
+}
+
+func TestRegistrationAccountSecurityOptions(t *testing.T) {
+	clearEnvironment(t)
+	t.Setenv("RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "2")
+	t.Setenv("RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", "https://app.example, http://internal.test:8000")
+	cfg, err := config.Load()
+	if err != nil || cfg.MaxSeatsPerGitHubAccount != 2 || len(cfg.RegistrationAllowedReturnOrigins) != 2 {
+		t.Fatalf("account options: %+v %v", cfg, err)
+	}
+	for _, invalid := range []string{"https://app.example/return", "https://app.example?", "https://login@app.example"} {
+		t.Setenv("RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", invalid)
+		if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS") {
+			t.Fatalf("invalid origin accepted: %v", err)
+		}
+	}
+}
+
+func TestStatisticsAndClientAuthLimits(t *testing.T) {
+	clearEnvironment(t)
+	t.Setenv("RANKING_STATISTICS_MAX_CANDIDATES", "150000")
+	t.Setenv("RANKING_STATISTICS_READ_TIMEOUT", "21s")
+	t.Setenv("RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "600")
+	cfg, err := config.Load()
+	if err != nil || cfg.StatisticsMaxCandidates != 150000 || cfg.StatisticsReadTimeout != 21*time.Second || cfg.ClientAuthRequestsPerSecond != 600 {
+		t.Fatalf("limit configuration: %+v %v", cfg, err)
+	}
+	for _, name := range []string{"RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT", "RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "0")
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("accepted nonpositive value for %s: %v", name, err)
 			}
 		})
 	}

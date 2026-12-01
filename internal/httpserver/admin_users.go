@@ -31,7 +31,8 @@ func (h *adminHTTP) ban(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Disabled *bool `json:"disabled"`
+		Disabled *bool  `json:"disabled"`
+		Scope    string `json:"scope"`
 	}
 	if !decodeAdmin(c, &input) {
 		return
@@ -40,14 +41,21 @@ func (h *adminHTTP) ban(c *gin.Context) {
 		h.adminError(c, admin.ErrInput)
 		return
 	}
-	if err := h.service.SetDisabled(c.Request.Context(), adminIdentity(c), id, *input.Disabled); err != nil {
+	change := h.service.SetDisabled
+	if input.Scope == "github_account" {
+		change = h.service.SetDisabledByGitHubID
+	} else if input.Scope != "" && input.Scope != "seat" {
+		h.adminError(c, admin.ErrInput)
+		return
+	}
+	if err := change(c.Request.Context(), adminIdentity(c), id, *input.Disabled); err != nil {
 		h.adminError(c, err)
 		return
 	}
 	if h.options.RequestRefresh != nil {
 		h.options.RequestRefresh()
 	}
-	h.logger.Info("admin action", "actor", adminIdentity(c).ID, "action", "set_ban", "target", c.Param("id"), "disabled", *input.Disabled, "result", "saved")
+	h.logger.Info("admin action", "actor", adminIdentity(c).ID, "action", "set_ban", "scope", input.Scope, "target", c.Param("id"), "disabled", *input.Disabled, "result", "saved")
 	c.JSON(http.StatusOK, gin.H{"disabled": *input.Disabled, "leaderboards": "refresh_requested"})
 }
 

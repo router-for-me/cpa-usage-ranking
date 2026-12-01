@@ -56,7 +56,7 @@ If all three OAuth variables are unset or blank, registration endpoints return `
 
 - **Terminate TLS in front of Ranking**: Registration, reporting, and admin login transmit credentials. Never expose the container's HTTP listener directly to the public internet. Even when the host port binds `127.0.0.1:8080`, the container listens on `0.0.0.0:8080` inside the Docker network—restrict container-network access appropriately.
 - **Scrub sensitive proxy logs**: Exclude `Authorization` headers, cookies, request bodies, and full `/auth/github/*` query strings (log path only on OAuth routes).
-- **Trusted proxies (`RANKING_TRUSTED_PROXIES`)**: Unset by default (all forwarded headers are ignored and only the connection's `RemoteAddr` is used). Behind a reverse proxy, explicitly list only your actual proxy IPs or CIDRs (for example `127.0.0.1,10.2.0.0/24`; empty comma segments and trailing commas are ignored). Only connections from trusted peers honor `X-Forwarded-For` (right-to-left to the first untrusted hop), `X-Real-IP`, `X-Forwarded-Proto` (first comma segment, case-insensitive), and single-value `X-Forwarded-Host`; malformed headers fall back safely. Startup logs a clear warning when the admin console (without `RANKING_ADMIN_ALLOW_INSECURE_LOCAL_HTTP=true`) or HTTPS GitHub OAuth is enabled with an empty `RANKING_TRUSTED_PROXIES`. Never trust `0.0.0.0/0` or client-accessible subnets.
+- **Trusted proxies (`RANKING_TRUSTED_PROXIES`)**: Unset by default (all forwarded headers are ignored and only the connection's `RemoteAddr` is used). Behind a reverse proxy, explicitly list only your actual proxy IPs or CIDRs (for example `127.0.0.1,10.2.0.0/24`; empty comma segments and trailing commas are ignored). Only connections from trusted peers honor `X-Forwarded-For` (right-to-left to the first untrusted hop), `X-Real-IP`, `X-Forwarded-Proto` (rightmost comma-separated value, case-insensitive), and single-value `X-Forwarded-Host`; malformed headers fall back safely. Startup logs a clear warning when the admin console (without `RANKING_ADMIN_ALLOW_INSECURE_LOCAL_HTTP=true`) or HTTPS GitHub OAuth is enabled with an empty `RANKING_TRUSTED_PROXIES`. Never trust `0.0.0.0/0` or client-accessible subnets.
 - **IPv6 source grouping (`RANKING_REGISTRATION_IPV6_64`)**: Enabled (`true`) by default, masking native IPv6 addresses to `/64` (IPv4-mapped IPv6 is unmapped to IPv4) for registration start and admin login rate limits. Source keys are abuse-control keys only—never identity or account ownership.
 - **Two-layer registration admission**: `POST /v1/clients/register/start` runs an in-memory per-source and global fixed-window gate **before** Bearer/body validation (resets on restart); requests rejected by per-source limits or a full in-memory source table (`429 registration_capacity`) do not spend global slots. Valid admitted requests then allocate a fixed `10m` SQLite transaction capped at `2,000` unexpired rows (not env-configurable); when the table is full, terminal `denied`/`failed` rows are pruned first and then the oldest `completed` rows are evicted, returning `429 registration_capacity` only when active in-flight requests reach the cap.
 
@@ -74,12 +74,14 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 | `RANKING_MODELS_URL` | Source: unset (`""`)<br>Image: `https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json` | Optional remote HTTPS URL for periodic and manual model catalog sync (loopback `http://127.0.0.1`, `localhost`, `[::1]` allowed for local testing; no userinfo/fragment; set `RANKING_MODELS_URL=` in Docker to disable remote sync) |
 | `RANKING_MODELS_REFRESH_INTERVAL` | `30m` | Background model catalog refresh interval (`0` / `0s` disables periodic polling while keeping admin manual sync enabled if `RANKING_MODELS_URL` is set) |
 | `RANKING_WEB_DIR` | Source: unset<br>Image: `/app/web` | Built frontend directory; omit when running from source for API-only mode |
+| `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | Candidate cap per period read |
+| `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | Timeout for the read-only merge of one period |
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | Periodic leaderboard cache rebuild interval |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | Drain deadline per graceful shutdown stage |
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | Retention days (`1`–`36500`) for finalized daily total summaries |
 | `RANKING_HEALTHCHECK_URL` | Image: `http://127.0.0.1:8080/healthz` | Container `HEALTHCHECK` URL only (not read by the Go binary) |
 
-- **Probes**: `GET` / `HEAD /healthz` returns `200 {"status":"ok","version":…,"commit":…}` while alive (used by the default image `HEALTHCHECK` so heavy report write bursts do not trigger false container restarts; update `RANKING_HEALTHCHECK_URL` if changing ports). `GET` / `HEAD /readyz` returns `200 {"status":"ready"}` once catalogs, the initial cache round, and a 1-second coalesced read-only SQLite probe succeed (without contending for the SQLite writer connection), or `503 {"status":"not_ready","reason":"initializing_or_unavailable"}` otherwise.
+- **Probes**: `GET` / `HEAD /healthz` returns `200 {"status":"ok","version":…,"commit":…}` while alive (used by the default image `HEALTHCHECK` so heavy report write bursts do not trigger false container restarts; update `RANKING_HEALTHCHECK_URL` if changing ports). `GET` / `HEAD /readyz` returns `200 {"status":"ready"}` once catalogs, at least one period snapshot, and a 1-second coalesced read-only SQLite probe succeed (without contending for the SQLite writer connection), or `503 {"status":"not_ready","reason":"initializing_or_unavailable"}` otherwise.
 - **Build metadata**: The service logs `version`, `commit`, `commit_time`, `go_version`, and `platform` in its first `service starting` log line; the anonymous `/healthz` probe exposes only `version` and `commit` so operators can confirm which build is deployed without disclosing runtime details. Published GHCR images carry the release tag (or `dev-…` name) and full commit SHA; `make build` stamps `git describe` output; builds without metadata (for example a plain `docker build`) report `version` `dev` and `commit` `unknown` unless `--build-arg VERSION=… --build-arg COMMIT=… --build-arg COMMIT_TIME=…` is passed.
 
 ### Reverse Proxy and GitHub OAuth Registration
@@ -91,6 +93,8 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 | `RANKING_PUBLIC_ORIGIN` | unset | Public HTTPS origin (`https://host[:port]`, no path/query/fragment; loopback `http://localhost`, `127.0.0.1`, `[::1]` also accepted for local integration) |
 | `RANKING_GITHUB_CLIENT_ID` | unset | GitHub OAuth App client ID |
 | `RANKING_GITHUB_CLIENT_SECRET` | unset | GitHub OAuth App client secret (runtime only) |
+| `RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT` | `5` | Seat cap per GitHub account, including withdrawn seats |
+| `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` | unset | Comma-separated additional HTTP(S) return origins (scheme, host, optional port; no path, query or fragment) |
 | `RANKING_REGISTRATION_ENABLED` | `true` | Permit new/unbound credentials to register when OAuth is configured (`false` still allows already-bound credentials to recover or rejoin) |
 | `RANKING_REGISTRATION_MAX_BODY_BYTES` | `4096` | Max JSON body bytes for registration `start` and `complete` |
 | `RANKING_REGISTRATION_SOURCE_REQUESTS` | `20` | Max `/register/start` attempts per source per window |
@@ -102,9 +106,10 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND` | `32` | Shared pre-authentication `1s` limit for report and withdraw per IPv4 or IPv6 `/64` (fixed global cap `2048`) |
 | `RANKING_REPORT_MAX_BODY_BYTES` | `524288` | Max JSON body bytes per report (`512 KiB`; applies to compressed and decompressed gzip bodies) |
 | `RANKING_REPORT_MAX_ITEMS` | `1024` | Max raw model items per report (before catalog matching) |
-| `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | Max concurrent request body reads and decodes |
+| `RANKING_REPORT_DECODE_CONCURRENCY` | `16` | Concurrent gzip/JSON decodes after the complete request body has been read |
 | `RANKING_REPORT_QUEUE_CAPACITY` | `128` | Pending serialized report write queue length |
 | `RANKING_REPORT_TRANSACTION_TIMEOUT` | `5s` | Execution timeout per report or maintenance SQLite transaction |
 | `RANKING_REPORT_CLIENT_INTERVAL` | `10s` | Per-seat token refill interval (shared by all writers of a seat; rejected client attempts do not spend global tokens) |
@@ -127,6 +132,8 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 - **Single instance on local disk**: Never share one SQLite database across replicas or NFS/network filesystems. Preserve `-wal` and `-shm` sidecars while the database is open.
 - **Graceful stop**: Compose allows `30s` (`stop_grace_period`) for `SIGTERM` while `RANKING_SHUTDOWN_TIMEOUT` defaults to `10s` per stage; raise `stop_grace_period` with headroom if increasing the timeout. Avoid `docker compose down -v` unless you intend to delete persistent data.
 - **Resource limits**: Set `cpus`, `mem_limit`, and `memswap_limit` in Compose according to your host budget.
+
+Before upgrading to schema v3, take a verified backup. The migration adds `settlement_quarantine` in place; older binaries reject the new migration version, so a binary rollback requires restoring a compatible backup.
 
 ### Offline Backup
 

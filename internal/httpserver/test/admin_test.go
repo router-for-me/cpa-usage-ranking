@@ -176,8 +176,9 @@ func TestAdminTrustedHTTPSAndLocalException(t *testing.T) {
 	}{
 		{peer: "192.0.2.2:1", host: "ranking.test", origin: "https://ranking.test", proto: "https", want: 403},
 		{trusted: []string{"192.0.2.0/24"}, peer: "192.0.2.2:1", host: "ranking.test", origin: "https://ranking.test", proto: "https", want: 200},
-		// 多层反代 X-Forwarded-Proto 取逗号首段且不区分大小写，默认端口与大小写 Host 归一化。
-		{trusted: []string{"192.0.2.0/24"}, peer: "192.0.2.2:1", host: "internal:8080", fwdHost: "Ranking.Test:443", origin: "https://ranking.test", proto: "HTTPS, http", want: 200},
+		// 多层反代 X-Forwarded-Proto 取逗号末段且不区分大小写，默认端口与大小写 Host 归一化。
+		{trusted: []string{"192.0.2.0/24"}, peer: "192.0.2.2:1", host: "internal:8080", fwdHost: "Ranking.Test:443", origin: "https://ranking.test", proto: "http, HTTPS", want: 200},
+		{trusted: []string{"192.0.2.0/24"}, peer: "192.0.2.2:1", host: "ranking.test", origin: "https://ranking.test", proto: "HTTPS, http", want: 403},
 		{trusted: []string{"192.0.2.0/24"}, peer: "192.0.2.2:1", host: "ranking.test", origin: "https://RANKING.TEST:443", proto: "https", want: 200},
 		// 多值或非法 X-Forwarded-Host 不采信，回退至 Host。
 		{trusted: []string{"192.0.2.0/24"}, peer: "192.0.2.2:1", host: "ranking.test", fwdHost: "a.test, b.test", origin: "https://a.test", proto: "https", want: 403},
@@ -202,8 +203,16 @@ func TestAdminTrustedHTTPSAndLocalException(t *testing.T) {
 		if response.Code != scenario.want {
 			t.Fatalf("%+v: %d %s", scenario, response.Code, response.Body.String())
 		}
-		if response.Code == 200 && response.Result().Cookies()[0].Secure == scenario.allow {
-			t.Fatal("cookie security mismatch")
+		if response.Code == 200 {
+			cookie := response.Result().Cookies()[0]
+			secure := strings.HasPrefix(scenario.origin, "https://")
+			wantName := "ranking_admin"
+			if secure {
+				wantName = "__Host-" + wantName
+			}
+			if cookie.Secure != secure || cookie.Name != wantName || cookie.Path != "/" || cookie.Domain != "" {
+				t.Fatal("cookie security mismatch")
+			}
 		}
 	}
 }

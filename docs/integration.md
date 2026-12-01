@@ -19,7 +19,7 @@ All paths are relative to the deployment's HTTPS origin (for example `https://ra
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the built-in fallback avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch a fallback avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
 | `GET` / `HEAD` | `/healthz` | None | Liveness probe (`200 {"status":"ok", ...}` plus build `version` and `commit`) |
-| `GET` / `HEAD` | `/readyz` | None | Readiness probe (`200` when DB, catalogs, and initial cache are ready; `503` otherwise) |
+| `GET` / `HEAD` | `/readyz` | None | Readiness probe (`200` when DB, catalogs, and at least one period snapshot are ready; `503` otherwise) |
 
 Browsers also traverse `/auth/github/authorize` and `/auth/github/callback` during OAuth authorization; these are browser redirect routes rather than JSON client APIs. When unready or if SQLite becomes unavailable, `/readyz` returns `503 {"status":"not_ready","reason":"initializing_or_unavailable"}` (not the business `error.code` envelope).
 
@@ -79,7 +79,7 @@ Content-Type: application/json
 ```
 
 - `server_id`: Persistent, nonzero UUID identifying the CPA instance. Outer whitespace is trimmed, and both standard 36-character hyphenated (`8-4-4-4-12`) and 32-character compact hex UUIDs are accepted (normalized to 36-character lowercase hyphenated; all-zero UUID is rejected). Matches CPA's `server.server-id`, readable from CPA's `GET /v8/management/server/server-id` or the `X-CPA-SERVER-ID` header on authenticated management responses. Multiple collectors reporting for the same CPA instance must submit its shared `server_id` rather than inventing independent UUIDs.
-- `return_to` (optional): Omit, pass `null`, or pass a blank string for headless/CLI flows—after callback verification, Ranking renders a minimal static completion or cancellation page (`200 OK`, `text/html; charset=utf-8`, strict CSP) instructing the user to close the tab. When non-empty, must be an absolute `http` or `https` URL without userinfo (`localhost`, LAN IPs, public IPs, and DNS names are allowed; ports, paths, query strings, and fragments are preserved). Never put secrets in `return_to`.
+- `return_to` (optional): Omit, pass `null`, or pass blank text to show a static bilingual completion/cancellation page (`200 OK`, strict CSP). A nonempty value must be an absolute HTTP(S) URL without userinfo. Only `localhost`, `127.0.0.1`, `[::1]` (with optional local port), and the exact `RANKING_PUBLIC_ORIGIN` are allowed by default. Additional origins must be listed in `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS`. Disallowed values return `400 invalid_request`. Allowed destinations preserve their path, query and fragment; never put secrets in them.
 - `avatar_id` (optional): Positive int64 decimal string without leading zeros (for example `"12"`, outer whitespace tolerated) or positive JSON integer (`12`) matching an entry in `GET /avatars/catalog.json`. Sets the seat's **fallback** built-in catalog avatar used when the synced GitHub avatar (`avatar_url`) is unavailable or fails to load. Omit or pass `null` when the user did not actively pick a fallback avatar (for example headless mode, automatic recovery, or adding another writer)—new seats fall back to `default_avatar_id` (`"1"`), while existing seats preserve their current fallback `avatar_id` instead of overwriting it. Malformed values (`""`, `"0"`, `0`, negative numbers, leading zeros, non-numeric) return `400 invalid_request`; valid positive IDs absent from the catalog return `422 invalid_avatar`.
 - `200 OK` returns `{"request_id":"...","authorize_url":"https://ranking.example.com/auth/github/authorize?request_id=..."}`. Save `request_id` (valid for up to 10 minutes; when the server-wide 2,000-transaction capacity is full, terminal `denied`, `failed`, or oldest `completed` records may be evicted early, causing `complete` to return `410 registration_request_expired` so clients can start a new registration with the original Bearer secret without waiting out the 10 minutes) and open `authorize_url` unchanged in the user's browser. This step grants no write permission.
 
@@ -89,7 +89,7 @@ Content-Type: application/json
 - Link-preview or browser prefetch requests (`Purpose` or `Sec-Purpose` containing `prefetch`) receive `204 No Content` (`Cache-Control: no-store`) without consuming or rotating authorization state.
 - While a request is still in `pending` or `authorizing` stage and unexpired, reopening `authorize_url` rotates `(state, browser cookie, PKCE)` cleanly so a misfired tab or chat preview does not strand the user (rapid loops are bounded at `6` opens per minute per `request_id`, returning `429 registration_rate_limited` with `Retry-After`); once callback verification begins (`verifying` and terminal stages), reopening is rejected.
 - The server exchanges the authorization code server-side to read the authenticated GitHub user (`id`, `name`/`login`, and `avatar_url`)—requesting no repository or email scopes and storing no GitHub token. GitHub `avatar_url` values are strictly allowlisted to `https://avatars.githubusercontent.com/<path>[?<query>]` (`<= 512` bytes, no port, userinfo, fragment, traversal, or control characters); missing or unrecognized URLs degrade smoothly to empty/`null` without failing OAuth.
-- After recording approval or denial, Ranking redirects `302 Found` to the exact saved `return_to` with no added query parameters (or renders a static bilingual completion/cancellation HTML page when `return_to` was omitted) and sets `Referrer-Policy: no-referrer`. Ranking never makes a server-side HTTP request to `return_to`, and a browser return is **not** proof of registration.
+- After recording approval or denial, Ranking sets `Referrer-Policy: no-referrer`. It redirects (`302 Found`) to the exact saved destination without adding parameters only if it still passes the allowlist; otherwise it renders the static page. Ranking never makes a server-side request to that URL. A browser return is **not** proof of registration.
 
 #### Step 3: Complete Registration
 
@@ -113,6 +113,7 @@ Success response (`client_id` and `avatar_id` are positive int64 decimal strings
 
 **Seat identity, profile sync, and recovery rules:**
 - **Seat key**: Uniquely identified by **`(GitHub numeric user ID, server_id)`**. Additional writers for the same pair share the seat; a credential can never be rebound to another seat.
+- **Account seat limit**: Each GitHub account may have five seats by default, including withdrawn seats. An existing unbanned seat can still add writers. An account with any banned seat cannot create new seats.
 - **Profile sync on authorization**: Every completed GitHub authorization (`201 Created` new seat, or `200 OK` active reuse / withdrawn rejoin) normalizes the current GitHub `name` (falling back to `login` when empty or invisible) using Unicode NFKC, cleaning control/line-separator/bidi characters, trimming outer whitespace, and safely truncating to `≤32` code points / `≤128` UTF-8 bytes on rune boundaries (requiring at least one visible character) and syncs it to `clients.display_name`. It also validates and syncs the GitHub user's `avatar_url` (strictly allowlisted to `https://avatars.githubusercontent.com/...`, `≤512` bytes; missing or invalid values degrade to empty / JSON `null` without failing authorization) to `clients.avatar_url`. Leaderboards and user views display `avatar_url` by default and fall back to the built-in avatar catalog (`avatar_id` → `default_avatar_id` → neutral brand icon) when `avatar_url` is `null` or fails to load. If `avatar_id` was explicitly passed in `start`, `clients.avatar_id` updates to that fallback selection; if `avatar_id` was omitted or `null`, new seats use the catalog default (`"1"`) and existing seats keep their current fallback `avatar_id` unchanged. Clients should **omit `avatar_id`** (rather than hardcoding `"1"`) whenever the user did not actively pick a fallback avatar. Any rejoin or actual `display_name`, `avatar_url`, or `avatar_id` change triggers an asynchronous leaderboard cache refresh. Duplicate names are allowed; render `display_name` as escaped plain text. There is no separate post-registration profile-edit endpoint.
 - **Closed registration vs. existing credentials**: When `RANKING_REGISTRATION_ENABLED=false` (with GitHub OAuth configured), already-bound writer credentials can still run `start` → `authorize` → `complete` to recover lost responses or rejoin a withdrawn seat; only unbound credentials receive `503 registration_closed`.
 - **Lost-response recovery**: If a `start` response is lost, call `start` again with the same secret. If a `complete` response is lost or times out, retry `complete` with the same `request_id` and secret while the record is retained; if it has expired or was evicted early when the 2,000-transaction table filled (`410 registration_request_expired`), keep the **same secret** and run `start` → authorize → `complete` again with the same GitHub account and `server_id` (no need to wait out the 10 minutes).
@@ -209,7 +210,7 @@ The canonical 13-field item schema is shown below (sending decimal strings for 6
 | `ttft_avg_ms`<br>`latency_avg_ms` | Item | Number, decimal string, or `null` | Finite and `>= 0` (e.g. `320.5` or `"320.5"`); ignored when samples `== "0"` |
 | `ttft_samples`<br>`latency_samples` | Item | Decimal string / integer / `null` | Each `<= request_count` (`null` or omitted defaults to `0`) |
 
-Decimal strings must contain nonnegative int64 digits without `+` signs (avoid leading zeros). For upstream accounting quirks where non-negative cross-field invariants diverge slightly (for example `cache_read_tokens + cache_write_tokens > input_tokens`, `reasoning_tokens > output_tokens`, `input_tokens + output_tokens > total_tokens`, `success_count > request_count`, sample/average mismatches, or positive usage with `request_count: "0"`), the server applies safe lower-bound normalization and clamping rather than rejecting the whole snapshot. Negative counts, non-finite floats, and integer or floating-point aggregation overflow still reject the snapshot.
+Decimal strings must contain nonnegative int64 digits without `+` signs (avoid leading zeros). A line item and the whole daily payload (including duplicate and unknown models) may contain at most `10,000,000,000,000` tokens and `100,000,000` requests. Averages must be at most `3,600,000 ms`; TTFT samples require an average of at least `1 ms`. Cache read plus write cannot exceed input, reasoning cannot exceed output, and input plus output cannot exceed a nonzero total. Successes and each sample count cannot exceed requests. Violations return `422 invalid_report`. For compatibility, a zero total is inferred from input and output, token-only usage counts as one execution, and latency samples without a latency average are ignored.
 
 Different panels on the same CPA instance should use separate Bearer credentials for the same seat. The server records each writer’s latest non-empty `reporting_client` when it accepts a new snapshot from that writer; omission, `null`, and an empty string leave the previous slug unchanged. The field is not part of the snapshot digest, and idempotent retries do not update it. It is self-reported and public; never send instance URLs or other private data here.
 
@@ -347,23 +348,26 @@ Business API errors use the JSON envelope below. Branch on HTTP status and `erro
 | Status | `error.code` | Client Action |
 | --- | --- | --- |
 | `202` | — (`Retry-After` header) | Registration pending browser approval; retry `complete` with same `request_id` and Bearer |
-| `400` / `422` | `invalid_request`, `invalid_source`<br>`invalid_parameter`, `invalid_day`<br>`invalid_report`, `too_many_items` | Fix request payload or path; do not retry unchanged |
+| `400` / `422` | `invalid_request`, `invalid_source`<br>`invalid_parameter`, `invalid_day`<br>`too_many_items` | Fix request payload or path; do not retry unchanged |
 | `422` | `future_day` | Target `{utc_day}` is ahead of server UTC today (e.g. slight clock skew across UTC midnight); back off briefly and retry |
 | `422` | `invalid_avatar` | Submitted `avatar_id` is not in `/avatars/catalog.json`; refresh the catalog and choose a valid ID |
+| `422` | `invalid_report` | The snapshot is malformed, contradictory, or over a metric limit; correct it before retrying |
 | `401` | `invalid_credential`<br>(`WWW-Authenticate: Bearer`) | Verify origin, Bearer secret, and registration state; do not auto-generate a new secret |
 | `403` | `github_authorization_denied` | GitHub authorization was not approved (e.g., denied by user or restricted OAuth app); stop without automatic retry |
 | `403` | `client_disabled` | Seat banned by admin; stop reporting and contact the operator |
 | `403` | `client_withdrawn` | Stop reporting and retrying the completed request; start a new registration only if the user wants to rejoin |
 | `404` / `405` | `not_found`, `method_not_allowed` | Verify endpoint URL and HTTP method |
+| `408` | `request_timeout` | The report body did not finish within `5s`; back off and retry the same revision and payload |
 | `409` | `revision_conflict` (includes `revision`) | Reconcile local state and concurrent writers before revising |
+| `409` | `github_account_seat_limit` | This GitHub account cannot add another `server_id` seat |
 | `410` | `registration_request_expired` | Request expired or terminal record was evicted early; keep the original secret and start a new registration if still desired (no need to wait 10 minutes) |
 | `410` | `expired_day` | Stop retrying that UTC day; never move its data into another date |
 | `413` | `request_too_large` | Reduce payload size; never split one day into incremental `PUT`s |
 | `415` | `unsupported_media_type` | Send `application/json` with `identity` or `gzip` encoding |
-| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`report_rate_limited`, `report_capacity` | Wait at least `Retry-After` seconds plus random jitter before retrying |
+| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`client_request_rate_limited`<br>`report_rate_limited`, `report_capacity` | Wait at least `Retry-After` seconds plus random jitter before retrying |
 | `503` | `report_overloaded` | Keep original `revision` and payload; obey `Retry-After` with exponential backoff |
 | `503` | `registration_closed` | Pause new registrations; existing writers and unexpired recovery retries continue |
-| `503` | `leaderboard_unavailable` | First cache round not ready yet; retry later without displaying a fake empty board |
+| `503` | `leaderboard_unavailable` | The requested period has not published a usable snapshot; retry later without displaying a fake empty board |
 | `500` / network | `internal_error` | Bounded backoff with jitter (preserve secret / `revision` + payload); if GitHub OAuth exchange failed, start a **new `request_id`** with the original Bearer |
 
 ### Default Limits and Boundaries
@@ -375,6 +379,7 @@ Deployers can tune configurable defaults via [environment variables](deployment.
 | Registration request body | `4,096` bytes | Yes |
 | Registration start rate | `20`/source and `200` global per `1m` window; max `10,000` sources | Yes |
 | Registration transactions | Up to `10m` lifetime; max `2,000` unexpired transactions server-wide (when full, terminal `denied`, `failed`, or oldest `completed` records may be evicted early; `complete` then returns `410 registration_request_expired`) | Fixed |
+| Pre-authentication budget for report and withdraw | Shared `32` per IP / IPv6 `/64`, `2048` globally per `1s` window | Per-source limit is configurable |
 | Report body and items | `524,288` bytes (`512 KiB`); `1,024` raw items (before catalog matching) | Yes |
 | Report rate per seat (shared by writers) | `1` token per `10s`, burst `10` (per-seat rejections do not consume global budget) | Yes |
 | Global report rate | `1` token per `5ms`, burst `400` | Yes |

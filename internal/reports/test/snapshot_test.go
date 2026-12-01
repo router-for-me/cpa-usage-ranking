@@ -155,19 +155,14 @@ func TestPreparedValidationMergingAndOverflow(t *testing.T) {
 		t.Fatalf("duplicate model merge mismatch: %+v", mergedRows)
 	}
 
-	// 合并溢出或跨模型总计溢出仍必须返回 ErrInvalid。
+	// 两条各自合法的明细，合计仍不得绕过快照上限（含已知别名或未知模型）。
 	for _, pair := range [][]reports.Item{
-		{usage("alpha", math.MaxInt64, 1, 1), usage("alias", 1, 1, 1)},
-		{usage("alpha", math.MaxInt64, 1, 1), usage("beta", 1, 1, 1)},
-		{usage("alpha", 1, 1, math.MaxFloat64), usage("beta", 1, 1, math.MaxFloat64)},
-		{usage("alpha", 1, 1, math.MaxFloat64), usage("alias", 1, 1, math.MaxFloat64)},
+		{usage("alpha", 10_000_000_000_000, 1, 1), usage("alias", 1, 1, 1)},
+		{usage("alpha", 1, 100_000_000, 1), usage("beta", 1, 1, 1)},
+		{usage("alpha", 10_000_000_000_000, 1, 1), usage("unknown", 1, 1, 1)},
 	} {
-		prepared, err := reports.Prepare(reports.Report{Items: pair})
-		if err != nil {
-			t.Fatalf("individual valid items rejected: %v", err)
-		}
-		if _, err := prepared.Aggregate(registry); !errors.Is(err, reports.ErrInvalid) {
-			t.Fatalf("aggregation overflow accepted: %v", err)
+		if _, err := reports.Prepare(reports.Report{Items: pair}); !errors.Is(err, reports.ErrInvalid) {
+			t.Fatalf("daily limit was bypassed: %v", err)
 		}
 	}
 	p, err := reports.Prepare(reports.Report{Items: []reports.Item{usage("unknown", 1, 1, 1), {Model: "alpha"}}})
@@ -181,11 +176,12 @@ func TestPreparedValidationMergingAndOverflow(t *testing.T) {
 }
 
 func TestEquivalentNumericSpellingsHaveSameDigest(t *testing.T) {
-	first, err := reports.Decode([]byte(validPayload))
+	payload := strings.Replace(validPayload, "9223372036854775807", "10000000000000", 1)
+	first, err := reports.Decode([]byte(payload))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := reports.Decode([]byte(validPayload))
+	second, err := reports.Decode([]byte(payload))
 	if err != nil {
 		t.Fatal(err)
 	}

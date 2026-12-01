@@ -4,6 +4,8 @@
 
 This document summarizes the sustained 500 TPS SQLite ingestion benchmark and provides a quick reference for the built-in `cmd/ranking-capacity` load and ledger-verification CLI.
 
+When benchmarking from one source, set `RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND` on the isolated server above the expected per-source peak. The default `32` requests per second includes reports and withdrawals and would otherwise measure the ingress limit rather than SQLite throughput.
+
 ## 500 TPS Sustained Ingestion Benchmark
 
 **Test date: 2026-11-13.** Under a `2 vCPU / 1 GiB RAM (0 swap)` cgroup v2 limit, the server sustained **499.91 logical report arrivals/sec** for **1,200.727 seconds** (~20 minutes) while draining an initial backlog and completing 4 periodic leaderboard cache rebuilds.

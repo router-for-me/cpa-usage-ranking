@@ -10,8 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const withdrawRoute = "/v1/clients/withdraw"
+
 func MountWithdraw(router *gin.Engine, repo *clients.Repository, requestRefresh func()) {
-	mountExact(router, http.MethodPost, "/v1/clients/withdraw", func(c *gin.Context) {
+	mountExact(router, http.MethodPost, withdrawRoute, func(c *gin.Context) {
 		hash, err := auth.BearerHash(c.Request.Header)
 		if err != nil {
 			writeInvalidCredential(c)

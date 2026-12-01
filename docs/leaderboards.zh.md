@@ -31,7 +31,7 @@
 - `generated_at` 为本轮缓存构建的 UTC 开始时间，而非客户端最后上报时间。
 - `client_id`、`avatar_id` 与 `metric` 均为十进制字符串以保留完整精度；除 `usage` 为整数外，其余指标保留两位小数。`rank` 为 JSON 整数。昵称按纯文本渲染。`avatar_url` 为可空的白名单 GitHub 头像地址（经 GitHub OAuth 同步时为 `https://avatars.githubusercontent.com/...`，不可用时为 `null`）；客户端默认优先展示 `avatar_url`，仅当其为 `null` 或加载失败时回退至内置[头像目录](catalogs.zh.md#头像目录)中的 `avatar_id`。
 - `reporting_clients` 是该席位各上报端最新非空面板标识的去重排序列表，未上报时为 `[]`。该列表不随榜单周期变化，也不参与排名计算；随常规缓存刷新更新。
-- 空榜返回 `200` 与 `entries: []`；首轮缓存构建完成前返回 `503`（`leaderboard_unavailable`）；非法 `board` 或 `period` 返回 `400`（`invalid_parameter`），附加查询参数会被静默忽略。后续刷新失败时保留上一轮完整快照及其原始周期边界与 `generated_at`。
+- 空榜返回 `200` 与 `entries: []`；所请求周期尚无可用快照时返回 `503`（`leaderboard_unavailable`）；非法 `board` 或 `period` 返回 `400`（`invalid_parameter`），附加查询参数会被静默忽略。刷新失败的周期保留其旧快照、原始周期边界和 `generated_at`，不阻断其他周期更新。
 - 响应不暴露凭据、摘要、独立的 `github_id` 字段、CPA `server_id`、IP 地址或各分项得分拆解（注：来自 `avatars.githubusercontent.com` 的标准 GitHub `avatar_url` 路径本身可能包含公开的 GitHub 数字用户编号）。
 
 ### 综合总榜明细（`details`）
@@ -84,14 +84,14 @@
 | `usage` | 已匹配模型的 `total_tokens` | 需 `total_tokens > 0`；按精确 int64 降序 |
 | `cache` | `cache_read_tokens / input_tokens × 100` | 需 `input_tokens > 0`；降序 |
 | `success` | 双侧 95% Wilson 置信下界（`0`–`100` 分） | 所有有资格席位；降序 |
-| `ttft` | 实测平均首字延迟（`ms`） | 需 `ttft_samples > 0`；**升序**（越低越靠前） |
+| `ttft` | 实测平均首字延迟（`ms`） | 需 `ttft_samples > 0` 且均值严格大于零；**升序**（越低越靠前） |
 
 ### 综合总榜公式（满分 100 分）
 
 - **用量分（40 分）**：在全部正 Token 席位中的中位分位百分位（相同总量共享同一分位）；零 Token 得 `0` 分。
 - **稳定性分（30 分）**：`success_count / request_count` 的双侧 95% Wilson 置信下界（兼顾高成功率与样本量，非原始成功率）。
 - **缓存复用分（20 分）**：`cache_read_tokens / input_tokens`（全程精确整数运算并四舍五入，兼容 int64 边界）。无输入 Token 得 `0` 分；实测零缓存读取有效（得 `0` 分）。
-- **首字响应分（10 分）**：`1 / (1 + mean / median_positive_mean)` 乘以样本覆盖率（`ttft_samples / request_count`），覆盖率使用精确有理数半入舍入。若所有实测均值均为 `0`，性能因子取 `0.5`；无样本得 `0` 分。
+- **首字响应分（10 分）**：`1 / (1 + mean / median_positive_mean)` 乘以样本覆盖率（`ttft_samples / request_count`），覆盖率使用精确有理数半入舍入。缺失样本或历史均值非正的席位得 `0` 响应分，不进入 TTFT 榜单。
 
 四个加权项各自按**四舍五入保留两位小数（`0.01` 分）**后再求和；缺失分项不向其他项重分配权重。
 

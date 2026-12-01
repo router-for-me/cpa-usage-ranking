@@ -44,21 +44,33 @@ func TestConcurrentStartsCannotExceedOutstandingCapacity(t *testing.T) {
 	counts(t, db, 0, 0, 1)
 }
 
-func TestRegistrationDoesNotCapSuccessfulSeatsPerGitHubUser(t *testing.T) {
+func TestRegistrationCapsNewSeatsButAllowsAnotherWriter(t *testing.T) {
 	ctx := context.Background()
-	db, svc := open(t, filepath.Join(t.TempDir(), "registration.db"), registration.DefaultOptions())
-	for i, suffix := range "123456789abc" {
-		hash := digest(byte(i))
-		id, err := svc.Start(ctx, hash, serverID[:35]+string(suffix), returnTo, nil)
+	opts := registration.DefaultOptions()
+	opts.MaxSeatsPerGitHubAccount = 1
+	db, svc := open(t, filepath.Join(t.TempDir(), "registration.db"), opts)
+	complete := func(i byte, seat string) (registration.Result, error) {
+		t.Helper()
+		hash := digest(i)
+		id, err := svc.Start(ctx, hash, seat, returnTo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		approve(t, db, id)
-		if result, err := svc.Complete(ctx, hash, id); err != nil || !result.Created {
-			t.Fatalf("authorized seat %d failed: %+v %v", i, result, err)
-		}
+		return svc.Complete(ctx, hash, id)
 	}
-	counts(t, db, 12, 12, 12)
+	first, err := complete(1, serverID)
+	if err != nil || !first.Created {
+		t.Fatalf("first seat: %+v %v", first, err)
+	}
+	if _, err := complete(2, serverID[:35]+"b"); !errors.Is(err, registration.ErrSeatLimit) {
+		t.Fatalf("new seat exceeded configured limit: %v", err)
+	}
+	reused, err := complete(3, serverID)
+	if err != nil || reused.Created || reused.Client.ID != first.Client.ID {
+		t.Fatalf("reuse: %+v %v", reused, err)
+	}
+	counts(t, db, 1, 2, 3)
 }
 
 func TestFailedStartsDoNotAllocateRequests(t *testing.T) {

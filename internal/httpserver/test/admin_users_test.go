@@ -66,7 +66,7 @@ func TestAdminUserListHTTP(t *testing.T) {
 			t.Fatalf("accepted %q: %d", query, got)
 		}
 	}
-	for _, cookie := range []string{"", "ranking_admin=forged"} {
+	for _, cookie := range []string{"", "__Host-ranking_admin=forged", "ranking_admin=forged"} {
 		if got := adminCall(router, "GET", "/v1/admin/users", "", cookie, "", "", true).Code; got != 401 {
 			t.Fatal("anonymous list exposed", got)
 		}

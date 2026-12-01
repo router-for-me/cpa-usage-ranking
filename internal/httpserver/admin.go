@@ -91,7 +91,7 @@ func (h *adminHTTP) status(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"enabled": false, "authenticated": false})
 		return
 	}
-	token, _ := c.Cookie(adminCookie)
+	token, _ := c.Cookie(h.cookieName(c.Request))
 	session, err := h.service.Lookup(c.Request.Context(), token)
 	if err != nil {
 		if errors.Is(err, admin.ErrSession) {
@@ -170,7 +170,7 @@ func (h *adminHTTP) login(c *gin.Context) {
 		writeError(c, http.StatusServiceUnavailable, "login_unavailable", "Login temporarily unavailable")
 		return
 	}
-	if old, _ := c.Cookie(adminCookie); old != "" {
+	if old, _ := c.Cookie(h.cookieName(c.Request)); old != "" {
 		h.service.Logout(old)
 	}
 	h.cookie(c, token, int(admin.SessionTTL/time.Second))
@@ -178,12 +178,20 @@ func (h *adminHTTP) login(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"enabled": true, "authenticated": true, "user": session.Identity, "csrf_token": session.CSRF, "expires_at": session.ExpiresAt, "models_refresh_enabled": h.modelsRefreshEnabled()})
 }
 
+func (h *adminHTTP) cookieName(r *http.Request) string {
+	if !h.options.AllowLocalHTTP || h.isHTTPS(r) {
+		return "__Host-" + adminCookie
+	}
+	return adminCookie
+}
+
 func (h *adminHTTP) cookie(c *gin.Context, token string, maxAge int) {
-	http.SetCookie(c.Writer, &http.Cookie{Name: adminCookie, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: !h.options.AllowLocalHTTP, SameSite: http.SameSiteStrictMode})
+	name := h.cookieName(c.Request)
+	http.SetCookie(c.Writer, &http.Cookie{Name: name, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: name != adminCookie, SameSite: http.SameSiteStrictMode})
 }
 
 func (h *adminHTTP) authorize(c *gin.Context) {
-	token, _ := c.Cookie(adminCookie)
+	token, _ := c.Cookie(h.cookieName(c.Request))
 	session, err := h.service.Lookup(c.Request.Context(), token)
 	if err != nil {
 		if errors.Is(err, admin.ErrSession) {
@@ -207,7 +215,7 @@ func (h *adminHTTP) csrf(c *gin.Context) {
 }
 
 func (h *adminHTTP) logout(c *gin.Context) {
-	token, _ := c.Cookie(adminCookie)
+	token, _ := c.Cookie(h.cookieName(c.Request))
 	h.service.Logout(token)
 	h.cookie(c, "", -1)
 	c.Status(http.StatusNoContent)
@@ -218,12 +226,9 @@ func (h *adminHTTP) logout(c *gin.Context) {
 // requests use scheme "http" while keeping strict same-origin, non-cross-site, and CSRF checks.
 func (h *adminHTTP) sameOrigin(c *gin.Context) {
 	scheme := "https"
-	secure := c.Request.TLS != nil
+	secure := h.isHTTPS(c.Request)
 	expectedHost := c.Request.Host
 	if isTrustedPeer(c.Request.RemoteAddr, h.options.TrustedProxies) {
-		if proto := firstCommaSegment(c.GetHeader("X-Forwarded-Proto")); strings.EqualFold(proto, "https") {
-			secure = true
-		}
 		if forwardedHost, ok := singleForwardedHost(c.Request.Header.Values("X-Forwarded-Host")); ok {
 			expectedHost = forwardedHost
 		}
@@ -260,11 +265,19 @@ func isTrustedPeer(remoteAddr string, trusted []string) bool {
 	return false
 }
 
-func firstCommaSegment(raw string) string {
-	if i := strings.IndexByte(raw, ','); i >= 0 {
-		raw = raw[:i]
+func (h *adminHTTP) isHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
 	}
-	return strings.TrimSpace(raw)
+	if !isTrustedPeer(r.RemoteAddr, h.options.TrustedProxies) {
+		return false
+	}
+	values := r.Header.Values("X-Forwarded-Proto")
+	if len(values) == 0 {
+		return false
+	}
+	last := values[len(values)-1]
+	return strings.EqualFold(strings.TrimSpace(last[strings.LastIndexByte(last, ',')+1:]), "https")
 }
 
 func singleForwardedHost(values []string) (string, bool) {

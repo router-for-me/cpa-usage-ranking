@@ -82,3 +82,17 @@ func applyMigration(ctx context.Context, writer *sql.DB, migration Migration) er
 	}
 	return nil
 }
+
+// Quarantine has no foreign key to daily_reports: it survives deletion of the
+// pending snapshot and its cascading stats and writer revisions.
+func migrateV3AddSettlementQuarantine(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `CREATE TABLE settlement_quarantine (
+		day TEXT NOT NULL,
+		client_id INTEGER NOT NULL,
+		reason TEXT NOT NULL,
+		payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
+		quarantined_at_ms INTEGER NOT NULL,
+		PRIMARY KEY (day, client_id)
+	) WITHOUT ROWID`)
+	return err
+}

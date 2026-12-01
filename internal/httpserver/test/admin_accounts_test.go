@@ -49,7 +49,7 @@ func adminLoginCookie(t *testing.T, service *admin.Service, username, password s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return "ranking_admin=" + token, session
+	return "__Host-ranking_admin=" + token, session
 }
 
 func TestAdminAccountHTTPPermissions(t *testing.T) {
