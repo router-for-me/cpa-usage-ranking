@@ -72,12 +72,14 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_SQLITE_PATH` | 源码：`data/ranking.db`<br>镜像：`/data/ranking.db` | 本地持久存储上的 SQLite 文件路径 |
 | `RANKING_MODELS_PATH` | 源码：`config/models.json`<br>镜像：`/app/config/models.json` | 启动加载的标准模型与别名目录 |
 | `RANKING_WEB_DIR` | 源码：未设置<br>镜像：`/app/web` | 前端构建产物目录；源码运行不设置时为纯 API 模式 |
+| `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | 单个周期最多候选席位数 |
+| `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | 单个周期只读合并的超时 |
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | 排行榜缓存定时刷新周期 |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | 优雅停机各阶段排空超时 |
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | 已日结单日总计保留天数（范围 `1`–`36500`） |
 | `RANKING_HEALTHCHECK_URL` | 镜像：`http://127.0.0.1:8080/healthz` | 仅用于容器 `HEALTHCHECK`（Go 进程不读取） |
 
-- **探针约定**：`GET` / `HEAD /healthz` 存活时返回 `200 {"status":"ok","version":…,"commit":…}`（镜像默认 `HEALTHCHECK` 探测此接口，避免高写入负载下触发容器误重启；改端口时须同步更新 `RANKING_HEALTHCHECK_URL`）。`GET` / `HEAD /readyz` 在目录、首轮榜单缓存及带 `1s` 短时复用/并发合并的只读 SQLite 探针就绪后返回 `200 {"status":"ready"}`（不再争抢唯一写连接），否则返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`。
+- **探针约定**：`GET` / `HEAD /healthz` 存活时返回 `200 {"status":"ok","version":…,"commit":…}`（镜像默认 `HEALTHCHECK` 探测此接口，避免高写入负载下触发容器误重启；改端口时须同步更新 `RANKING_HEALTHCHECK_URL`）。`GET` / `HEAD /readyz` 在目录、至少一个周期的榜单缓存及带 `1s` 短时复用/并发合并的只读 SQLite 探针就绪后返回 `200 {"status":"ready"}`（不再争抢唯一写连接），否则返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`。
 - **构建信息**：服务启动时首条 `service starting` 日志输出 `version`、`commit`、`commit_time`、`go_version` 与 `platform`，匿名公开的 `/healthz` 仅返回 `version` 与 `commit`，便于核对线上部署版本且不暴露运行时细节。GHCR 发布镜像写入发布标签（或 `dev-…` 名称）与完整提交 SHA；`make build` 写入 `git describe` 结果；未注入构建信息时（例如直接 `docker build`）`version` 为 `dev`、`commit` 为 `unknown`，可通过 `--build-arg VERSION=… --build-arg COMMIT=… --build-arg COMMIT_TIME=…` 指定。
 
 ### 反向代理与 GitHub OAuth 注册

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"cpa-usage-ranking/internal/avatars"
 	"cpa-usage-ranking/internal/cache"
 	"cpa-usage-ranking/internal/httpserver"
+	"cpa-usage-ranking/internal/leaderboard"
 	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/periods"
 	"cpa-usage-ranking/internal/readiness"
@@ -264,5 +266,75 @@ func TestReadinessFirstProbeHonorsCallerCancellation(t *testing.T) {
 	_ = held.Close()
 	if !check.Ready(ctx) {
 		t.Fatal("probe did not recover after reader connection released")
+	}
+}
+
+func TestReadyWithCurrentPeriodWhenAllExceedsCandidateLimit(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "degraded.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(ctx, db.Writer, &models.Catalog{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	avatar, err := avatars.Load(avatars.BuiltinFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms) VALUES
+		(1,1,'550e8400-e29b-41d4-a716-446655440000','historical',1,0),
+		(2,2,'550e8400-e29b-41d4-a716-446655440000','today',1,0);
+		INSERT INTO period_stats VALUES('all','0001-01-01',0,1,10,10,0,0,0,0,1,1,0,0,0,0);
+		INSERT INTO daily_reports VALUES('2026-11-01',2,0);
+		INSERT INTO daily_stats VALUES('2026-11-01',2,0,4,4,0,0,0,0,1,1,0,0,0,0);`); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := statistics.NewReader(db.Reader, 1, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	opts := cache.DefaultOptions()
+	opts.Now = func() time.Time { return time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC) }
+	c, err := cache.New(reader, leaderboard.Items(), opts, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- c.Run(worker) }()
+	defer func() { cancel(); <-done }()
+	until := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := c.Current(); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("current period did not publish")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	router := httpserver.NewRouterWithReadiness(logger, readiness.New(db, reg, avatar, c).Ready)
+	httpserver.MountLeaderboards(router, c)
+	for _, test := range []struct {
+		path string
+		want int
+		text string
+	}{
+		{"/readyz", 200, `"ready"`},
+		{"/v1/leaderboards/usage/today", 200, `"metric":"4"`},
+		{"/v1/leaderboards/usage/all", 503, `"leaderboard_unavailable"`},
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.path, nil))
+		if w.Code != test.want || !strings.Contains(w.Body.String(), test.text) {
+			t.Fatalf("%s: %d %s", test.path, w.Code, w.Body)
+		}
 	}
 }

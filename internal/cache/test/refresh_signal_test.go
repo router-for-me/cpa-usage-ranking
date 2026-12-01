@@ -58,8 +58,10 @@ func TestManagementRefreshCoalescesAndRetainsChangesDuringBuild(t *testing.T) {
 	}
 	permits <- struct{}{}
 	getRound(2)
-	if _, err := c.Current(); !errors.Is(err, cache.ErrUnavailable) {
-		t.Fatal("superseded pre-change build was published")
+	snapshot, err := c.Current()
+	entry, _ := snapshot.Get("round")
+	if err != nil || entry.Content != "1" {
+		t.Fatalf("first build did not publish: %v %v", entry, err)
 	}
 	// Signal while the follow-up build is in progress: it must not be discarded
 	// with old timer ticks, and a burst must still produce only one later round.
@@ -68,8 +70,10 @@ func TestManagementRefreshCoalescesAndRetainsChangesDuringBuild(t *testing.T) {
 	}
 	permits <- struct{}{}
 	getRound(3)
-	if _, err := c.Current(); !errors.Is(err, cache.ErrUnavailable) {
-		t.Fatal("second superseded build was published")
+	snapshot, err = c.Current()
+	entry, _ = snapshot.Get("round")
+	if err != nil || entry.Content != "2" {
+		t.Fatalf("second build did not publish: %v %v", entry, err)
 	}
 	permits <- struct{}{}
 	waitFor(t, func() bool {
@@ -93,8 +97,8 @@ func TestManagementRefreshCoalescesAndRetainsChangesDuringBuild(t *testing.T) {
 	getRound(4)
 	permits <- struct{}{}
 	waitFor(t, func() bool { return active.Load() == 0 })
-	snapshot, _ := c.Current()
-	entry, _ := snapshot.Get("round")
+	snapshot, _ = c.Current()
+	entry, _ = snapshot.Get("round")
 	if entry.Content != "3" {
 		t.Fatal("failed management refresh replaced published cache")
 	}

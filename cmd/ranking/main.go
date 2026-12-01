@@ -121,12 +121,13 @@ func run(logger *slog.Logger) (err error) {
 	go func() { defer close(maintenanceDone); maintenance.Run(maintenanceCtx) }()
 	// 先停止生产者，之后关闭 writer 并等待事务释放，最后才关闭数据库。
 	defer func() { stopMaintenance(); <-maintenanceDone }()
-	reader, err := statistics.NewReader(db.Reader, statistics.DefaultMaxCandidates, statistics.DefaultReadTimeout)
+	reader, err := statistics.NewReader(db.Reader, cfg.StatisticsMaxCandidates, cfg.StatisticsReadTimeout)
 	if err != nil {
 		return err
 	}
 	cacheOptions := cache.DefaultOptions()
 	cacheOptions.Interval = cfg.CacheRefreshInterval
+	cacheOptions.ItemTimeout = max(cacheOptions.ItemTimeout, cfg.StatisticsReadTimeout)
 	cacheService, err := cache.New(reader, leaderboard.Items(), cacheOptions, logger)
 	if err != nil {
 		return err

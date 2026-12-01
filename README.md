@@ -50,7 +50,7 @@ See the **[Client Integration Guide](docs/integration.md)** for sequence diagram
 
 - **Five boards**: `overall` (100-point composite score + 6 detail metrics), `usage` (exact int64 total tokens), `cache` (`cache_read / input`), `success` (95% Wilson lower bound), and `ttft` (mean first-token latency, lower is better).
 - **Six UTC periods**: The web UI displays `today`, `yesterday`, `week` (previous complete Monday-start UTC week), and `month` (previous complete UTC calendar month); the API also serves `year` and `all`.
-- **Precision & caching**: All IDs and metrics are serialized as exact decimal strings to preserve 64-bit integer precision. Public Top-100 snapshots are built atomically on a periodic schedule (default `5m`).
+- **Precision & caching**: All IDs and metrics are serialized as exact decimal strings to preserve 64-bit integer precision. Public Top-100 snapshots refresh every `5m` by default; a failed period does not block publication of the others.
 
 Full scoring formulas, tie-breaking, and UI formatting rules are documented in **[Leaderboards and Scoring](docs/leaderboards.md)**.
 

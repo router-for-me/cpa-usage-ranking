@@ -46,9 +46,13 @@ func TestFirstFailureThenSuccessAndCombinedCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = run(t, full)
-	time.Sleep(65 * time.Millisecond)
-	if _, err := full.Current(); !errors.Is(err, cache.ErrUnavailable) {
-		t.Fatal("oversized round published", err)
+	waitFor(t, func() bool { _, err := full.Current(); return err == nil })
+	snapshot, _ := full.Current()
+	if snapshot.Len() != 1 {
+		t.Fatal("combined cache budget exceeded", snapshot.Len())
+	}
+	if entry, ok := snapshot.Get("a"); !ok || entry.Content != "ab" {
+		t.Fatal(entry, ok)
 	}
 }
 func TestCancellationDuringBuild(t *testing.T) {

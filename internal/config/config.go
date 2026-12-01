@@ -14,6 +14,7 @@ import (
 	"cpa-usage-ranking/internal/network"
 	"cpa-usage-ranking/internal/registration"
 	"cpa-usage-ranking/internal/reports"
+	"cpa-usage-ranking/internal/statistics"
 )
 
 // Config contains only settings used by the current service.
@@ -34,6 +35,8 @@ type Config struct {
 	ClientAuthRequestsPerSecond      int
 	ReportIngestion                  reports.IngestionLimits
 	ReportWriter                     reports.WriterOptions
+	StatisticsMaxCandidates          int
+	StatisticsReadTimeout            time.Duration
 	DailyRetentionDays               int
 	CacheRefreshInterval             time.Duration
 	AdminOwner                       *admin.Owner
@@ -50,8 +53,10 @@ func Load() (Config, error) {
 		ClientAuthRequestsPerSecond: network.DefaultClientAuthRequestsPerSecond,
 		MaxSeatsPerGitHubAccount:    registration.DefaultMaxSeatsPerGitHubAccount,
 		ReportIngestion:             reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
-		DailyRetentionDays:   reports.DefaultMaintenanceOptions().DailyRetentionDays,
-		CacheRefreshInterval: cache.DefaultRefreshInterval,
+		DailyRetentionDays:      reports.DefaultMaintenanceOptions().DailyRetentionDays,
+		CacheRefreshInterval:    cache.DefaultRefreshInterval,
+		StatisticsMaxCandidates: statistics.DefaultMaxCandidates,
+		StatisticsReadTimeout:   statistics.DefaultReadTimeout,
 	}
 	if value, ok := lookupTrimmed("RANKING_HTTP_ADDR"); ok {
 		cfg.HTTPAddr = value
@@ -124,6 +129,7 @@ func Load() (Config, error) {
 		{"RANKING_REPORT_GLOBAL_BURST", &cfg.ReportIngestion.GlobalBurst},
 		{"RANKING_REPORT_MAX_CLIENTS", &cfg.ReportIngestion.MaxClients},
 		{"RANKING_REPORT_QUEUE_CAPACITY", &cfg.ReportWriter.QueueCapacity},
+		{"RANKING_STATISTICS_MAX_CANDIDATES", &cfg.StatisticsMaxCandidates},
 		{"RANKING_SETTLED_DAY_RETENTION_DAYS", &cfg.DailyRetentionDays},
 	} {
 		if err := positiveInt(setting.key, setting.target); err != nil {
@@ -139,6 +145,7 @@ func Load() (Config, error) {
 		{"RANKING_REPORT_GLOBAL_INTERVAL", &cfg.ReportIngestion.GlobalInterval},
 		{"RANKING_REPORT_STATE_TTL", &cfg.ReportIngestion.StateTTL},
 		{"RANKING_REPORT_TRANSACTION_TIMEOUT", &cfg.ReportWriter.TransactionTimeout},
+		{"RANKING_STATISTICS_READ_TIMEOUT", &cfg.StatisticsReadTimeout},
 		{"RANKING_CACHE_REFRESH_INTERVAL", &cfg.CacheRefreshInterval},
 	} {
 		if err := positiveDuration(setting.key, setting.target); err != nil {

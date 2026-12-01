@@ -129,7 +129,7 @@ func TestNoItemsAndLegitimateEmptyResult(t *testing.T) {
 		t.Fatal(e, ok)
 	}
 }
-func TestCompleteRoundAtomicReplacementFailureAndImmutableReaders(t *testing.T) {
+func TestRoundPublishesAtomicallyAndRetainsFailedPeriod(t *testing.T) {
 	_, r := cacheFixture(t)
 	var round atomic.Int64
 	var fail atomic.Bool
@@ -203,12 +203,15 @@ func TestCompleteRoundAtomicReplacementFailureAndImmutableReaders(t *testing.T) 
 		t.Fatal("partial cache")
 	}
 	close(release)
-	time.Sleep(70 * time.Millisecond)
+	waitFor(t, func() bool {
+		s, _ := c.Current()
+		a, _ := s.Get("one")
+		return a != firstOne
+	})
 	s, _ := c.Current()
-	a, _ := s.Get("one")
 	b, _ := s.Get("two")
-	if a != firstOne || b != firstTwo {
-		t.Fatal("failed round replaced cache", a, b)
+	if b != firstTwo {
+		t.Fatal("failed period replaced its previous entry", b)
 	}
 	fail.Store(false)
 	waitFor(t, func() bool {
@@ -216,11 +219,11 @@ func TestCompleteRoundAtomicReplacementFailureAndImmutableReaders(t *testing.T) 
 		if e != nil {
 			return false
 		}
-		a, _ := s.Get("one")
-		return a.Start != firstOne.Start
+		b, _ := s.Get("two")
+		return b.Start != firstTwo.Start
 	})
 	s, _ = c.Current()
-	a, _ = s.Get("one")
+	a, _ := s.Get("one")
 	b, _ = s.Get("two")
 	if a.Start != b.Start {
 		t.Fatal(a, b)
@@ -369,7 +372,7 @@ func TestRealBoardsPublishFixedPeriodsAcrossMidnight(t *testing.T) {
 	}
 }
 
-func TestRealBoardFailureKeepsWholePublishedRound(t *testing.T) {
+func TestRealBoardFailureKeepsOnlyFailedPeriod(t *testing.T) {
 	db, r := cacheFixture(t)
 	var fail atomic.Bool
 	var tick atomic.Int32
@@ -402,17 +405,17 @@ func TestRealBoardFailureKeepsWholePublishedRound(t *testing.T) {
 	if _, err := db.Writer.Exec(`UPDATE daily_stats SET total_tokens=99 WHERE client_id=1`); err != nil {
 		t.Fatal(err)
 	}
-	receive(t, failed)
-	still, err := c.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range items {
-		a, aok := first.Get(item.ID)
-		b, bok := still.Get(item.ID)
-		if !aok || !bok || a != b {
-			t.Fatal("partial publication", item.ID, a, b)
-		}
+	waitFor(t, func() bool {
+		s, _ := c.Current()
+		entry, _ := s.Get("today")
+		var boards map[string][]leaderboard.Entry
+		return json.Unmarshal([]byte(entry.Content), &boards) == nil && len(boards[leaderboard.Usage]) == 1 && boards[leaderboard.Usage][0].Metric == "99"
+	})
+	still, _ := c.Current()
+	before, _ := first.Get("all")
+	after, _ := still.Get("all")
+	if before != after || still.Len() != len(items) {
+		t.Fatal("failed all period did not retain old entry", before, after)
 	}
 	fail.Store(false)
 	waitFor(t, func() bool {
