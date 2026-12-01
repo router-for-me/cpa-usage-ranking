@@ -213,3 +213,24 @@ func TestMaintenanceShutdownCancelsRealSQLiteLock(t *testing.T) {
 		t.Fatal("source or timeout changed")
 	}
 }
+
+func TestMaintenanceQuarantinesOverflowAndContinues(t *testing.T) {
+	db := reportDB(t)
+	ids := seedClosedReports(t, db, 2)
+	if _, err := db.Writer.Exec(`INSERT INTO period_stats VALUES('all','0001-01-01',0,?,9223372036854775807,4,0,0,0,0,1,1,1,1,0,0)`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	opts := reports.DefaultMaintenanceOptions()
+	opts.Interval, opts.Cooldown = 10*time.Millisecond, 20*time.Millisecond
+	var logs bytes.Buffer
+	_, cancel, done := startMaintenance(t, db, opts, slog.New(slog.NewTextHandler(&logs, nil)), processorFunc(func(context.Context, int64, string, reports.Prepared) (int64, error) { return 0, nil }))
+	waitFor(t, func() bool { return scalar(t, db.Reader, `SELECT count(*) FROM daily_reports`) == 0 })
+	time.Sleep(3 * opts.Cooldown)
+	cancel()
+	<-done
+	if scalar(t, db.Reader, `SELECT count(*) FROM settlement_quarantine WHERE client_id=?`, ids[0]) != 1 ||
+		scalar(t, db.Reader, `SELECT count(*) FROM period_stats WHERE kind='all' AND model_id=0 AND client_id=? AND total_tokens=4`, ids[1]) != 1 ||
+		strings.Count(logs.String(), "settlement quarantined") != 1 || strings.Contains(logs.String(), "settlement item failed") {
+		t.Fatalf("maintenance did not isolate overflow cleanly: %s", logs.String())
+	}
+}

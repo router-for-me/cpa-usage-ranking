@@ -22,11 +22,11 @@
 
 ## 核心表结构概览
 
-启动时先在 `IMMEDIATE` 事务内幂等创建 `v1.0.0` 基线表结构与 `schema_migrations` 版本账本，随后按序逐版本在独立 `IMMEDIATE` 事务中执行未应用的增量迁移（结构/数据变更与版本号写入原子提交），并校验 `clients`、`registration_requests` 与 `client_writers` 的必需列。已有的 `v1.0.0` 数据库可就地无损升级（第 `1` 版迁移为 `clients` 与 `registration_requests` 补齐 `avatar_url` 列；第 `2` 版为 `client_writers` 增加 `reporting_client`，完整保留既有席位与历史统计）；缺失必需列或高于当前二进制版本的数据库会回滚当前未完成事务并拒绝启动。
+启动时先在 `IMMEDIATE` 事务内幂等创建 `v1.0.0` 基线表结构与 `schema_migrations` 版本账本，随后按序逐版本在独立 `IMMEDIATE` 事务中执行未应用的增量迁移（结构/数据变更与版本号写入原子提交），并校验 `clients`、`registration_requests`、`client_writers` 和 `settlement_quarantine` 的必需列。已有的 `v1.0.0` 数据库可就地无损升级（第 `1` 版迁移为 `clients` 与 `registration_requests` 补齐 `avatar_url` 列；第 `2` 版为 `client_writers` 增加 `reporting_client`；第 `3` 版创建 `settlement_quarantine`，保留既有席位与历史统计）；缺失必需列或高于当前二进制版本的数据库会回滚当前未完成事务并拒绝启动。
 
 | 表名 | 主键与职责 |
 | --- | --- |
-| `schema_migrations` | 正整数主键 `version`；记录已应用的 `v1.0.0` 之后增量事务迁移版本（当前最新版本 `2`） |
+| `schema_migrations` | 正整数主键 `version`；记录已应用的 `v1.0.0` 之后增量事务迁移版本（当前最新版本 `3`） |
 | `clients` | 自增正整数 `id`；唯一席位 `(github_id, server_id)`；`display_name`、回退 `avatar_id`、同步的 GitHub `avatar_url`（不可用时为空串 `""`，有效时限 `https://avatars.githubusercontent.com/...` 且 `≤512` 字节）、`created_at_ms`；独立的 `disabled`、`ranking_hidden`、`withdrawn` 标志 |
 | `client_writers` | `(id, client_id)` 与全局唯一 32 字节 `SHA-256` `token_hash`（不存凭据原文，不跨席位改绑）；`reporting_client` 随成功替换日快照原子更新，未上报时为空串 |
 | `registration_requests` | `WITHOUT ROWID`（主键 `id`）；有界 OAuth 请求（最长 `10m` 有效、全站最多 `2,000` 笔未过期；容量满时 `denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，提前回收后 `complete` 返回 `410 registration_request_expired`），保存 `server_id`、`return_to`（省略时为空串 `""`）、可空正整数 `avatar_id`（省略时为 `NULL`）、临时 `github_id` / `display_name` / 白名单 `avatar_url`（完成后清空为 `NULL`）、摘要、state/PKCE 与完成结果 |
@@ -35,6 +35,7 @@
 | `daily_writer_versions` | `WITHOUT ROWID`（主键 `(day, writer_id)`）；各上报端最新 `revision` 与 32 字节内容摘要 |
 | `daily_stats` | `WITHOUT ROWID`（主键 `(day, client_id, model_id)`）；生效快照的 12 项原始汇总（`model_id = 0` 为全模型总计行） |
 | `period_stats` | 主键 `(kind, start_day, model_id, client_id)`；已日结单日总计及周、月、累计（`0001-01-01`）汇总行 |
+| `settlement_quarantine` | 每个 `(day, client_id)` 一行，含隔离原因、按模型归档的明细和总计指标 JSON 数组、毫秒时间戳；不参与榜单或自动重试 |
 | `report_window` | 单行表（`id = 1`），保存单调递增的 `closed_before_day` UTC 封窗水位线 |
 | `admin_accounts` | 可选的数据库普通管理员账号（仅存 bcrypt 密码哈希） |
 
@@ -46,7 +47,7 @@
 - **持久 UTC 水位线（`closed_before_day`）**：根据服务端观察到的 UTC 时间仅向前推进（至少推进至 UTC 昨日），在启动时、后台周期检查（最长 `1m`）及每笔上报事务前后推进校验。时钟回拨、重试或重启均无法重新打开已关闭日期。
 - **后台日结（Settlement）**：
   - 按 `(day, client_id)` 顺序扫描早于 `closed_before_day` 的日快照，逐席逐日单事务结转：将 12 项原始汇总累加至 `period_stats` 的周/月/累计行，并写入仅含总计的已日结单日行（空快照不生成）。
-  - 同事务内删除 `daily_reports` 源行（级联清理 `daily_stats` 与 `daily_writer_versions`）；算术溢出检查或数据库错误会回滚该条以便重试，绝不重复累加。
+  - 同事务内删除 `daily_reports` 源行（级联清理 `daily_stats` 与 `daily_writer_versions`）；算术合并溢出时，回滚该笔已写入的周期数据，在同一事务内把原指标存入 `settlement_quarantine` 并删除待结算源行。维护日志记录一条 `settlement quarantined`，不再重试该快照。其他数据库错误仍回滚以便重试。隔离记录保留供运维排查，不自动重放或清理。
 - **自然保留策略（`RANKING_SETTLED_DAY_RETENTION_DAYS`）**：仅清理已日结的 `period_stats`（绝不触碰未结 `daily_stats`），经同一写协程分批执行：
   - **单日总计行**：默认保留 UTC 今日及此前 `30` 天（共 `31` 天，可配 `1`–`36500`）。
   - **周汇总行**：保留当前与上一完整 UTC 自然周（周一起）。

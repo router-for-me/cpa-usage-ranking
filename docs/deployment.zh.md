@@ -129,6 +129,8 @@ docker compose -p cpa-ranking up -d --no-build
 - **优雅停机**：Compose 默认 `stop_grace_period: 30s`，服务端 `RANKING_SHUTDOWN_TIMEOUT` 每阶段默认 `10s`；调大停机超时请同步留足 Docker 停止宽限。除非确认销毁数据，否则避免执行 `docker compose down -v`。
 - **资源配额**：建议按宿主机资源在 Compose 中显式配置 `cpus`、`mem_limit` 与 `memswap_limit`。
 
+升级至 schema v3 前先完成并验证备份。迁移原地新增 `settlement_quarantine`；旧版二进制拒绝新版迁移版本，回滚二进制时需恢复兼容的备份。
+
 ### 离线备份
 
 先正常停止容器并确认其进入 `exited` 状态且退出码为 `0`，动态解析并校验实际挂载到 `/data` 的命名卷（避免恢复切换卷后误备旧卷），先写入临时文件成功后再原子改名：

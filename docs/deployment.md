@@ -129,6 +129,8 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 - **Graceful stop**: Compose allows `30s` (`stop_grace_period`) for `SIGTERM` while `RANKING_SHUTDOWN_TIMEOUT` defaults to `10s` per stage; raise `stop_grace_period` with headroom if increasing the timeout. Avoid `docker compose down -v` unless you intend to delete persistent data.
 - **Resource limits**: Set `cpus`, `mem_limit`, and `memswap_limit` in Compose according to your host budget.
 
+Before upgrading to schema v3, take a verified backup. The migration adds `settlement_quarantine` in place; older binaries reject the new migration version, so a binary rollback requires restoring a compatible backup.
+
 ### Offline Backup
 
 Stop the container cleanly, verify it reached `exited` with exit code `0`, resolve the actual `/data` volume mounted on the container (so backups still target the active volume after any restore), write to a temporary archive, and rename atomically on success:

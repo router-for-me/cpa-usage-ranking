@@ -223,3 +223,25 @@ func TestNewerSchemaMigrationVersionIsRejectedWithoutMutatingSchema(t *testing.T
 		t.Fatalf("expected Migrate newer version rejection, got: %v", err)
 	}
 }
+
+func TestV2UpgradesToQuarantineWithoutChangingPendingReports(t *testing.T) {
+	ctx := context.Background()
+	db := openDatabase(t, filepath.Join(t.TempDir(), "v2.db"))
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, db.Writer, `DROP TABLE settlement_quarantine;
+		DELETE FROM schema_migrations WHERE version=3;
+		INSERT INTO clients(github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(42,'550e8400-e29b-41d4-a716-446655440000','v2',1,0);
+		INSERT INTO daily_reports VALUES('2026-11-01',1,0);`)
+	for range 2 {
+		if err := storage.InitSchema(ctx, db.Writer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if queryInt(t, db.Reader, `SELECT count(*) FROM schema_migrations WHERE version=3`) != 1 ||
+		queryInt(t, db.Reader, `SELECT count(*) FROM daily_reports WHERE day='2026-11-01' AND client_id=1`) != 1 ||
+		queryInt(t, db.Reader, `SELECT count(*) FROM settlement_quarantine`) != 0 {
+		t.Fatal("unexpected migration state")
+	}
+}

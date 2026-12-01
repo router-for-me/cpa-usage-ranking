@@ -22,11 +22,11 @@ Read transactions run on independent WAL snapshots without blocking writes. Both
 
 ## Schema Overview
 
-On startup, schema initialization creates the `v1.0.0` baseline tables and `schema_migrations` ledger inside an `IMMEDIATE` transaction, then applies each unapplied incremental migration (`Migration{Version, Apply}`) atomically in its own `IMMEDIATE` transaction—recording the version alongside its schema/data changes and verifying required columns on `clients`, `registration_requests`, and `client_writers`. Existing `v1.0.0` databases upgrade in place without losing seats or historical stats: migration `1` adds `avatar_url` to `clients` and `registration_requests`; migration `2` adds `client_writers.reporting_client`. Databases missing required columns or created by newer schema versions roll back the failing transaction and fail startup cleanly.
+On startup, schema initialization creates the `v1.0.0` baseline tables and `schema_migrations` ledger inside an `IMMEDIATE` transaction, then applies each unapplied incremental migration (`Migration{Version, Apply}`) atomically in its own `IMMEDIATE` transaction—recording the version alongside its schema/data changes and verifying required columns on `clients`, `registration_requests`, `client_writers`, and `settlement_quarantine`. Existing `v1.0.0` databases upgrade in place without losing seats or historical stats: migration `1` adds `avatar_url` to `clients` and `registration_requests`; migration `2` adds `client_writers.reporting_client`; migration `3` creates `settlement_quarantine`. Databases missing required columns or created by newer schema versions roll back the failing transaction and fail startup cleanly.
 
 | Table | Key & Purpose |
 | --- | --- |
-| `schema_migrations` | Positive integer `PRIMARY KEY` `version`; records applied post-`v1.0.0` transactional migrations (current version `2`) |
+| `schema_migrations` | Positive integer `PRIMARY KEY` `version`; records applied post-`v1.0.0` transactional migrations (current version `3`) |
 | `clients` | Positive `AUTOINCREMENT` `id`; unique `(github_id, server_id)` seat; `display_name`, fallback `avatar_id`, synced GitHub `avatar_url` (`""` when unavailable or `https://avatars.githubusercontent.com/...`, `<= 512` bytes), `created_at_ms`; independent `disabled`, `ranking_hidden`, `withdrawn` flags |
 | `client_writers` | `(id, client_id)` and globally unique 32-byte `SHA-256` `token_hash` per writer (never raw credentials, never rebound across seats); `reporting_client` defaults to `""` and is updated atomically with an accepted snapshot replacement |
 | `registration_requests` | `WITHOUT ROWID` keyed by `id`; bounded OAuth requests (up to `10m`, max `2,000` unexpired; when full, terminal `denied`, `failed`, or oldest `completed` rows may be evicted early so `complete` returns `410 registration_request_expired`) storing `server_id`, `return_to` (`""` when omitted), nullable positive `avatar_id` (`NULL` when omitted), transient `github_id` / `display_name` / allowlisted `avatar_url` (cleared to `NULL` on completion), writer digest, state/PKCE, and completion result |
@@ -35,6 +35,7 @@ On startup, schema initialization creates the `v1.0.0` baseline tables and `sche
 | `daily_writer_versions` | `WITHOUT ROWID` keyed by `(day, writer_id)`; each writer's latest `revision` and 32-byte snapshot digest |
 | `daily_stats` | `WITHOUT ROWID` keyed by `(day, client_id, model_id)`; 12 raw sums/counts for the active snapshot (`model_id = 0` holds the all-model total) |
 | `period_stats` | Keyed by `(kind, start_day, model_id, client_id)`; finalized daily totals plus finalized weekly, monthly, and cumulative (`0001-01-01`) sums/counts |
+| `settlement_quarantine` | One row per `(day, client_id)` with a reason, JSON array of archived model and total metrics, and a millisecond timestamp; not used for ranking or automatic retries |
 | `report_window` | Single-row (`id = 1`) forward-only `closed_before_day` UTC boundary |
 | `admin_accounts` | Optional ordinary database administrator accounts (bcrypt password hashes only) |
 
@@ -46,7 +47,7 @@ On startup, schema initialization creates the `v1.0.0` baseline tables and `sche
 - **Persistent UTC watermark (`closed_before_day`)**: Advances only forward from observed server UTC time (to at least UTC yesterday) on startup, periodically (at most `1m` recheck), and before/inside every report transaction. Clock rollbacks, retries, and restarts cannot reopen a closed day.
 - **Background settlement**:
   - Scans snapshots before `closed_before_day` in `(day, client_id)` order and settles each seat/day in its own transaction, adding its 12 raw sums/counts into `period_stats` (weekly, monthly, cumulative) plus a total-only finalized daily row (omitted for empty snapshots).
-  - Deletes the source `daily_reports` row (cascading to `daily_stats` and `daily_writer_versions`) in the same transaction; overflow checks or DB errors roll back the item for retry without double-counting.
+  - Deletes the source `daily_reports` row (cascading to `daily_stats` and `daily_writer_versions`) in the same transaction; if a merge overflows, a savepoint rolls back partial period writes. The original metrics are archived in `settlement_quarantine` and removed from the pending tables in the same transaction. The worker logs `settlement quarantined` once for that item. Other database errors still roll back the item for retry. Quarantined rows are retained for operator investigation; no automatic replay or pruning is performed.
 - **Retention (`RANKING_SETTLED_DAY_RETENTION_DAYS`)**: Applies only to finalized `period_stats` (never unsettled `daily_stats`), running in bounded batches through the same writer:
   - **Daily total summaries**: retains UTC today plus the preceding `30` days by default (`31` days inclusive; configurable `1`–`36500`).
   - **Weekly rows**: retains the current and previous Monday-start UTC weeks (inclusive).

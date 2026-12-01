@@ -88,8 +88,10 @@ func (m *Maintenance) advance(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
+			var outcome settlementOutcome
 			result, err := m.writer.EnqueueMaintenance(ctx, func(txctx context.Context) error {
-				_, err := Finalize(txctx, m.db, key.day, key.client)
+				var err error
+				outcome, err = finalize(txctx, m.db, key.day, key.client)
 				return err
 			})
 			if err != nil {
@@ -102,6 +104,9 @@ func (m *Maintenance) advance(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case err = <-result:
+			}
+			if outcome == settlementQuarantined {
+				m.logger.Warn("settlement quarantined", "day", key.day, "client_id", key.client, "reason", "settlement_overflow")
 			}
 			if err != nil {
 				if ctx.Err() != nil {
