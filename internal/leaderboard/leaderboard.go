@@ -88,7 +88,7 @@ func Build(ctx context.Context, s statistics.Snapshot) (map[string][]Entry, erro
 		if err != nil && !errors.Is(err, statistics.ErrOverflow) {
 			return nil, err
 		}
-		if m.RequestCount == 0 {
+		if m.RequestCount == 0 || (m.SuccessCount == 0 && m.TotalTokens == 0) {
 			continue
 		}
 		c := &candidate{id: id, profile: p, metrics: m, derived: d, wilson: wilson(m.SuccessCount, m.RequestCount)}
@@ -149,6 +149,9 @@ func Build(ctx context.Context, s statistics.Snapshot) (map[string][]Entry, erro
 				}
 				c.value = float64(roundRatio(c.metrics.CacheReadTokens, c.metrics.InputTokens, 10000)) / 100
 			case Success:
+				if c.metrics.SuccessCount == 0 {
+					continue
+				}
 				c.value = round2(c.wilson * 100)
 			case TTFT:
 				if !c.derived.TTFTMeanMS.Valid || c.derived.TTFTMeanMS.Value <= 0 {

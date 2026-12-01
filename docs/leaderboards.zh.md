@@ -55,10 +55,10 @@
 | `request_count` | 精确已接纳执行次数（int64 十进制字符串） |
 | `success_rate` | 实际 `success_count / request_count × 100`（**不是** Wilson 成功率得分） |
 | `cache_read_rate` | `cache_read_tokens / input_tokens × 100`；无输入 Token 时为 `null` |
-| `ttft_mean_ms` | `ttft_sum / ttft_samples`（毫秒）；无样本时为 `null` |
-| `latency_mean_ms` | `latency_sum / latency_samples`（毫秒）；无样本时为 `null` |
+| `ttft_mean_ms` | `ttft_sum / ttft_samples`（毫秒）；无样本或均值非正时为 `null` |
+| `latency_mean_ms` | `latency_sum / latency_samples`（毫秒）；无样本或均值非正时为 `null` |
 
-比例（`"0.00"`–`"100.00"`，自动钳制在 `[0, 100%]` 内）与均值均为保留两位小数的字符串。跨日均值按耗时总和除以总样本数加权计算，而非对每日均值再平均。真实零保持 `"0.00"`，缺失值为 JSON `null`（页面显示 `—`）。其他分榜不包含 `details`。
+比例（`"0.00"`–`"100.00"`，自动钳制在 `[0, 100%]` 内）与均值均为保留两位小数的字符串。跨日均值按耗时总和除以总样本数加权计算，而非对每日均值再平均。实测零比例保持 `"0.00"`，缺失值与非正耗时均值为 JSON `null`（页面显示 `—`）。其他分榜不包含 `details`。
 
 ## 统计周期与参榜资格
 
@@ -72,7 +72,7 @@
 | `all` | 仅 API | 历史累计全量统计 |
 
 - 由于上报窗口开放 UTC 昨日，周一的 `week` 与月初 1 日的 `month` 在昨日封窗前仍可能随修订更新。
-- 参榜资格要求席位处于**未封禁、未下榜、未退出**状态，且在所选 UTC 周期内至少有 1 次已接纳执行（不设最低样本数或成功率门槛）。仅汇总全模型总计行。
+- 参榜资格要求席位处于**未封禁、未下榜、未退出**状态，且在所选 UTC 周期内至少有 1 次已接纳执行，并满足 `success_count > 0` 或 `total_tokens > 0`（排除零成功且零 Token 的纯失败席位；不设最低样本数或成功率下限）。仅汇总全模型总计行。
 - 资料、状态标志与统计数据在同一只读 SQLite 快照中读取；封禁、下榜与退出席位在候选上限和评分参考计算**之前**即被过滤。
   - 下榜（`ranking_hidden`）仍允许上报；封禁（`disabled`）与[主动退出](integration.zh.md#退出席位withdraw)会拒绝上报。详见[管理员控制台](admin.zh.md)与[存储与缓存架构](storage.zh.md)。
 
@@ -83,7 +83,7 @@
 | `overall` | 0–100 综合分 | 所有有资格席位；按百分之一分整数降序 |
 | `usage` | 已匹配模型的 `total_tokens` | 需 `total_tokens > 0`；按精确 int64 降序 |
 | `cache` | `cache_read_tokens / input_tokens × 100` | 需 `input_tokens > 0`；降序 |
-| `success` | 双侧 95% Wilson 置信下界（`0`–`100` 分） | 所有有资格席位；降序 |
+| `success` | 双侧 95% Wilson 置信下界（`0`–`100` 分） | 需 `success_count > 0`；降序 |
 | `ttft` | 实测平均首字延迟（`ms`） | 需 `ttft_samples > 0` 且均值严格大于零；**升序**（越低越靠前） |
 
 ### 综合总榜公式（满分 100 分）
@@ -107,5 +107,5 @@
 - 前端页面提供全部五个榜单的 `today`、`yesterday`、`week`、`month` 视图（默认 `overall/today`），清晰区分加载、空榜与错误状态；切换或重试失败时，已保留的结果始终保持自身对应的榜单、周期与 `generated_at` 标签。
 - 参与者头像默认优先加载经白名单校验的 GitHub `avatar_url`（附带 `referrerpolicy="no-referrer"`）；当 GitHub 头像缺失或加载失败时，依次平滑回退至席位内置头像库 `avatar_id`、目录默认头像与品牌中性图标。
 - 数值列使用等宽数字对齐。Token 与请求数采用紧凑 `K`（`1,000`）、`M`（`1,000,000`）、`B`（`1,000,000,000`）单位，通过精确 `BigInt` 整数缩放后保留两位小数，不经过 JavaScript `Number` 转换 int64 计数。
-- 耗时在 `ms`、`s`、`m`、`h`、`d` 间自适应切换；正的亚毫秒值显示 `<1 ms`，实测零显示 `0 ms`，缺失值显示 `—`。数字与单位以空格分隔（如 `1.20 B`、`99.00 %`、`1.75 s`）。
+- 耗时在 `ms`、`s`、`m`、`h`、`d` 间自适应切换；正的亚毫秒值显示 `<1 ms`（四舍五入为 `0.00` 时显示 `0 ms`），缺失或非正值显示 `—`。数字与单位以空格分隔（如 `1.20 B`、`99.00 %`、`1.75 s`）。
 - 紧凑格式仅用于页面展示，不影响 API 原始精度、评分或并列判定。
