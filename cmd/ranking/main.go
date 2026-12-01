@@ -179,6 +179,11 @@ func run(logger *slog.Logger) (err error) {
 	registrationOptions := registration.DefaultOptions()
 	registrationOptions.Enabled = cfg.RegistrationEnabled && github != nil
 	registrationOptions.RequestRefresh = cacheService.RequestRefresh
+	registrationOptions.MaxSeatsPerGitHubAccount = cfg.MaxSeatsPerGitHubAccount
+	registrationOptions.AllowedReturnOrigins = cfg.RegistrationAllowedReturnOrigins
+	if cfg.GitHub != nil {
+		registrationOptions.PublicOrigin = cfg.GitHub.PublicOrigin
+	}
 	registrationService, err := registration.NewService(db, catalog, registrationOptions)
 	if err != nil {
 		return err

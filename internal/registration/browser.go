@@ -168,5 +168,9 @@ func (s *Service) finishCallback(requestCtx context.Context, id, stage string, g
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	// 旧版本持久化的返回地址同样需要通过当前白名单。
+	if returnTo != "" && !s.allowedReturnURL(returnTo) {
+		return "", nil
+	}
 	return returnTo, nil
 }

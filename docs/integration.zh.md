@@ -78,7 +78,7 @@ Content-Type: application/json
 ```
 
 - `server_id`：CPA 实例的持久、非零 UUID（自动清理首尾空白，同时兼容标准 36 位连字符 `8-4-4-4-12` 与 32 位无连字符十六进制 UUID，落盘规范化为 36 位小写连字符格式，仍拒绝全零 UUID；对应 CPA 配置项 `server.server-id`，可通过 CPA 的 `GET /v8/management/server/server-id` 或任意已鉴权管理接口响应头 `X-CPA-SERVER-ID` 获取）。同一 CPA 实例下的多个采集端须提交相同 `server_id`，不要各自随机生成。
-- `return_to`（可选）：无界面/CLI 客户端可直接省略、传 `null` 或空白字符串——回调核销完成后，服务端将直接返回极简静态中英双语提示页（`200 OK`、`text/html; charset=utf-8`、严格 CSP），提示授权已完成或已取消、可关闭标签页返回客户端。非空时仍须为不含用户信息的绝对 `http` 或 `https` URL（支持 `localhost`、局域网 IP、公网 IP 及域名，保留端口、路径、查询串与锚点）。切勿在其中携带密钥。
+- `return_to`（可选）：可省略、传 `null` 或空白字符串，回调后返回静态中英双语提示页（`200 OK`，严格 CSP）。非空时须为不含用户信息的绝对 HTTP(S) URL：默认只允许 `localhost`、`127.0.0.1`、`[::1]`（可带本地端口）及 `RANKING_PUBLIC_ORIGIN` 同源，其他来源须通过 `RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS` 显式放行。未获允许返回 `400 invalid_request`。允许时原样保留路径、查询串与锚点；切勿携带密钥。
 - `avatar_id`（可选）：无前导零的正 64 位整数十进制字符串（例如 `"12"`，字符串形式自动清理首尾空白）或正 JSON 整数（例如 `12`），须存在于 `GET /avatars/catalog.json` 目录中，用于指定当 GitHub 头像（`avatar_url`）不可用或加载失败时使用的**回退**内置头像。当用户未主动选择回退头像时（如无界面模式、自动重连恢复或同席位新增采集端），请直接**省略 `avatar_id` 或传 `null`**，切勿硬编码默认传 `"1"`——新建席位会自动使用目录默认头像（`"1"`），已有席位则会保留原回退 `avatar_id` 不被覆盖。格式错误（如 `""`、`"0"`、`0`、负数、前导零、非数字）返回 `400 invalid_request`；正整数合法但不在目录中返回 `422 invalid_avatar`。
 - `200 OK` 返回 `{"request_id":"...","authorize_url":"https://ranking.example.com/auth/github/authorize?request_id=..."}`。保存 `request_id`（最长 10 分钟有效；当全站 2,000 笔容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，提前回收后 `complete` 返回 `410 registration_request_expired`，客户端可保留原 Bearer 凭据重新开始注册，无需等满 10 分钟），并在用户浏览器中原样打开 `authorize_url`。此步骤不创建席位也不授予写入权限。
 
@@ -88,7 +88,7 @@ Content-Type: application/json
 - 带有 `Purpose` 或 `Sec-Purpose` 含 `prefetch` 的链接预览/预取请求会直接返回 `204 No Content`（`Cache-Control: no-store`），不消耗也不轮换授权状态。
 - 在进入回调核销之前（`pending` 或 `authorizing` 且未过期），用户可重复打开 `authorize_url` 重新签发最新 `(state, 浏览器 Cookie, PKCE)`，避免远程 CLI 链接被聊天预览或误关标签页作废（单笔 `request_id` 高频刷开受每分钟 `6` 次上限保护，超限返回 `429 registration_rate_limited` 及 `Retry-After`）；进入 `verifying` 及终态后仍严格拒绝重入。
 - 服务端用回调授权码向 GitHub 换取访问令牌并读取认证用户资料（`id`、`name`/`login` 与 `avatar_url`），不申请仓库或邮箱权限，也不持久化 GitHub Token。`avatar_url` 仅接受经严格白名单校验的 `https://avatars.githubusercontent.com/<path>[?<query>]`（`≤512` 字节，禁止端口、用户信息、片段、路径遍历与控制字符）；缺失或不合法时静默降级为空/`null`，不会阻断 OAuth 授权。
-- 记录同意或拒绝后，服务端带 `Referrer-Policy: no-referrer` 响应：若保存了 `return_to` 则 `302 Found` 原样跳回（不附加任何参数），若省略了 `return_to` 则直接渲染静态中英双语提示页。服务端绝不会主动请求 `return_to`，浏览器回跳**不是**注册成功的确认凭证。
+- 记录同意或拒绝后，服务端设置 `Referrer-Policy: no-referrer`。仅在保存的地址仍获当前白名单允许时才 `302 Found` 原样跳回（不附加参数）；否则展示静态提示页。服务端不主动请求该地址；浏览器回跳**不是**注册成功的凭证。
 
 #### 第三步：完成注册（Complete）
 
@@ -112,6 +112,7 @@ Content-Type: application/json
 
 **席位归属、资料同步与恢复规则：**
 - **席位主键**：由 **`(GitHub 数字用户 ID, server_id)`** 唯一确定。同一组合新增上报端时共用席位；同一凭据不可改绑到其他席位。
+- **账号席位上限**：默认每个 GitHub 账号最多 5 个席位（含已退出席位）。已有未封禁席位可继续绑定上报端；若账号下任一席位封禁，则拒绝创建新席位。
 - **授权完成自动同步资料**：每次走完 GitHub 授权并完成绑定（含 `201 Created` 新建席位、以及 `200 OK` 已有席位重授权或退榜重回）时，服务端取本次拉取的 GitHub `name`（为空或不含可见字符时回退至 `login`），经 Unicode NFKC 规范化、清理控制/行段分隔与双向控制字符、去首尾空白并按完整码点边界安全截断至 `≤32` 码点且 `≤128` UTF-8 字节（须含可见内容），自动更新到 `clients.display_name`；同时校验并同步 GitHub 用户的 `avatar_url`（仅限 `https://avatars.githubusercontent.com/...`、`≤512` 字节；缺失或非法时降级为空串 / JSON `null`，不阻断授权）至 `clients.avatar_url`。排行榜与用户列表默认优先展示 `avatar_url`，仅当其为 `null` 或加载失败时依次回退至内置头像库（席位 `avatar_id` → 目录 `default_avatar_id` → 品牌中性图标）。若本次 `start` 显式提交了 `avatar_id`，则同步更新回退 `clients.avatar_id`；若未提交（省略或 `null`），新席位取目录默认头像（`"1"`），老席位保留原回退 `avatar_id` 不变。**客户端提醒：用户未主动选择回退头像时请省略 `avatar_id`，不要硬编码默认传 `"1"`。** 发生退榜恢复、昵称变更、`avatar_url` 变更或回退 `avatar_id` 变更时，事务提交后会自动触发异步榜单缓存刷新。允许重名，展示时按纯文本转义渲染；不单独提供日常改资料接口。
 - **关闭新注册时放行老凭据**：当已配置 GitHub OAuth 且 `RANKING_REGISTRATION_ENABLED=false` 时，已在 `client_writers` 绑定过的老凭据仍可正常执行 `start` → `authorize` → `complete`（支持老设备丢包重试与退榜重回），仅陌生未绑定凭据返回 `503 registration_closed`。
 - **丢包恢复**：`start` 响应丢失时用原凭据重新开始注册；`complete` 超时或丢包时，在记录尚未过期且未被容量淘汰前可用原 `request_id` 和原凭据重试；若已过期或在全站 2,000 笔容量满时被提前回收（返回 `410 registration_request_expired`），保留**原凭据**直接重新执行 `start` → 授权 → `complete`（须使用同一 GitHub 账号与 `server_id`，无需等满 10 分钟）。
@@ -352,6 +353,7 @@ GET /v1/leaderboards/{board}/{period}
 | `404` / `405` | `not_found`、`method_not_allowed` | 检查路径与 HTTP 方法 |
 | `408` | `request_timeout` | 上报正文未在 `5s` 内读完；退避后可重试原修订号与正文 |
 | `409` | `revision_conflict`（附带 `revision`） | 核对本地持久化状态与并发写入后再修正 |
+| `409` | `github_account_seat_limit` | 达到该 GitHub 账号席位上限，不能创建新的 `server_id` 席位 |
 | `410` | `registration_request_expired` | 请求已过期或终态记录被提前回收；保留原凭据，如需继续参榜可直接重新开始注册并授权（无需等满 10 分钟） |
 | `410` | `expired_day` | 停止补报该日期，不得把数据挪到其他日期 |
 | `413` | `request_too_large` | 精简正文体积，不得拆成增量 `PUT` |

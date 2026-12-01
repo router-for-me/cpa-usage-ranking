@@ -18,11 +18,13 @@ import (
 )
 
 func TestGitHubReturnToWithoutReferer(t *testing.T) {
-	f := newRegistrationFixture(t, defaultRegistrationSettings())
+	settings := defaultRegistrationSettings()
+	settings.service.AllowedReturnOrigins = []string{"https://public.example:9999"}
+	f := newRegistrationFixture(t, settings)
 	returns := []string{
-		returnURL, "http://192.168.1.2:9000/path//keep?one=%2f&one=2#anchor",
-		"https://[2001:db8::8]:8443/path/../keep?empty=#", "https://203.0.113.7/?",
-		"https://public.example:9999/%E4%B8%AD?tab=x%20y#status", "http://internal/?one=2",
+		returnURL, "http://127.0.0.1:9000/path//keep?one=%2f&one=2#anchor",
+		"https://[::1]:8443/path/../keep?empty=#", "https://ranking.example:9443/?",
+		"https://public.example:9999/%E4%B8%AD?tab=x%20y#status", "http://localhost/?one=2",
 	}
 	for i, dest := range returns {
 		secret := testSecret(byte(i + 1))
@@ -354,4 +356,20 @@ func TestGitHubAvatarURLSyncAndFallbackDegradation(t *testing.T) {
 			t.Fatalf("untrusted/empty avatar_url %q did not degrade to null: %+v", badURL, got)
 		}
 	}
+}
+
+func TestGitHubCallbackDoesNotRedirectLegacyUntrustedReturnTo(t *testing.T) {
+	f := newRegistrationFixture(t, defaultRegistrationSettings())
+	secret := testSecret(1)
+	id := f.start(t, secret, serverID, returnURL)
+	if _, err := f.db.Writer.Exec(`UPDATE registration_requests SET return_to='https://outside.example/done' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	browser := f.open(t, id)
+	f.github.setGrant("legacy-code", fakeGrant{challenge: browser.challenge, userJSON: `{"id":42,"login":"account"}`})
+	r := f.callback(t, browser.state, browser.cookie, "code=legacy-code")
+	if r.status != 200 || r.header.Get("Location") != "" || !strings.Contains(string(r.body), "Authorization Complete") {
+		t.Fatal(r.status, r.header.Get("Location"), string(r.body))
+	}
+	identity(t, f.complete(t, secret, id))
 }

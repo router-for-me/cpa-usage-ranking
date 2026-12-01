@@ -2,9 +2,10 @@ package admin
 
 import (
 	"context"
-	"cpa-usage-ranking/internal/clients"
 	"database/sql"
 	"errors"
+
+	"cpa-usage-ranking/internal/clients"
 )
 
 func (s *Service) Users(ctx context.Context, query clients.ListQuery) (clients.Page, error) {
@@ -14,6 +15,16 @@ func (s *Service) Users(ctx context.Context, query clients.ListQuery) (clients.P
 // SetDisabled only writes the target column, using the existing serial writer.
 // The ordinary administrator is rechecked after acquiring the write transaction.
 func (s *Service) SetDisabled(ctx context.Context, actor Identity, id int64, disabled bool) error {
+	return s.setDisabled(ctx, actor, id, disabled, `UPDATE clients SET disabled = ? WHERE id = ?`)
+}
+
+// SetDisabledByGitHubID applies the ban to all existing seats without changing
+// their independent withdrawal and ranking-visibility flags.
+func (s *Service) SetDisabledByGitHubID(ctx context.Context, actor Identity, id int64, disabled bool) error {
+	return s.setDisabled(ctx, actor, id, disabled, `UPDATE clients SET disabled = ? WHERE github_id = ?`)
+}
+
+func (s *Service) setDisabled(ctx context.Context, actor Identity, id int64, disabled bool, query string) error {
 	if id <= 0 {
 		return ErrInput
 	}
@@ -25,7 +36,7 @@ func (s *Service) SetDisabled(ctx context.Context, actor Identity, id int64, dis
 	if err := s.checkActor(ctx, tx, actor); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE clients SET disabled = ? WHERE id = ?", disabled, id)
+	result, err := tx.ExecContext(ctx, query, disabled, id)
 	if err != nil {
 		return err
 	}

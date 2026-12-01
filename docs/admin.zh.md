@@ -34,7 +34,8 @@
 主管理员与普通管理员均可访问 `/admin/users` 与 `/admin/leaderboards`。
 
 - **用户管理（`/admin/users`）**：列出所有已注册席位（含未上报、正常、封禁及主动退出席位，不含管理员账号），显示内部 ID、头像/昵称（默认优先展示经白名单校验的 GitHub `avatar_url` 并附带 `referrerpolicy="no-referrer"`，缺失或加载失败时依次回退至席位内置 `avatar_id`、目录默认头像与品牌中性图标）与实例 `server_id`、注册 UTC 时间、席位状态（正常 / 已封禁 / 已退出）与榜单状态（正常在榜 / 已下榜 / 未在榜）。`GET /v1/admin/users` 返回 `id`、`github_id`、`server_id`、`display_name`、`avatar_id`、可空 `avatar_url`、`disabled`、`withdrawn`、`ranking_hidden`、`created_at`，并支持 `disabled`、`hidden`、`withdrawn` 布尔筛选。单个搜索框（`q`，自动清理首尾空白）同时支持昵称字面子串、精确正整数 `id` / `github_id` 以及不区分大小写的 `server_id` 子串查询，采用游标分页（默认每页 `50` 条，接口上限 `100` 条），绝不返回凭据、摘要或日报正文。
-- **封禁 / 解封（`disabled`）**：作用于该 `client_id` 席位及其全部上报端（同一 GitHub 账号下其他 `server_id` 的席位不受影响）。封禁后拒绝后续上报（包括已鉴权但尚在等待最终写事务的请求），并从全部五榜、六个后端周期及评分参考样本中排除，不删除历史统计。状态接口显式设置 `disabled: true/false`（幂等）。
+- **封禁 / 解封（`disabled`）**：作用于该 `client_id` 席位及其全部上报端（默认仅改变当前席位，同账号其他已有席位不受影响；但只要仍有席位封禁，该账号就不能创建新席位）。封禁后拒绝后续上报（包括已鉴权但尚在等待最终写事务的请求），并从全部五榜、六个后端周期及评分参考样本中排除，不删除历史统计。状态接口显式设置 `disabled: true/false`（幂等）。
+- **按 GitHub 账号封禁 / 解封（API）**：`PUT /v1/admin/users/{id}/ban` 传 `{"disabled":true,"scope":"github_account"}`，其中 `{id}` 为 `github_id`，一次变更全部已有席位；传 `false` 批量解封。须通过同源和 CSRF 校验，未知账号返回 `404`。省略 `scope` 时 `{id}` 仍指 `client_id`。
 - **下榜 / 恢复（`ranking_hidden`）**：同时提供于 `/admin/users` 列表操作列（方便直接治理未进入前百名的用户）以及 `/admin/leaderboards` 的**当前榜单**与**已下榜用户**视图。下榜在评分**之前**将该席位从全部五榜、六个后端周期及参考样本中排除，但仍继续接收其每日上报，直到管理员手动恢复；跨自然周期或重启不会自动清除。
 
 ### 管理状态矩阵（未主动退出时）
@@ -53,9 +54,9 @@
 
 ## 会话安全与 Docker 挂载
 
-- **会话与 CSRF**：服务端内存会话固定 `8h`（上限 `1024` 个活跃会话，满额时淘汰最早到期的旧会话以避免锁死管理员登录；重启后清空）。Cookie 默认 `HttpOnly`、`SameSite=Strict`、`Secure`。登录（`POST /v1/admin/session`）要求同源 JSON（容忍省略 `Content-Type` 与未知扩展字段，显式非 JSON 返回 `415`）；登出及管理员账号 `DELETE` 接口仅需同源校验与 `X-CSRF-Token`，无需携带请求体。客户端 Bearer 凭据不可用于管理登录。
+- **会话与 CSRF**：服务端内存会话固定 `8h`（上限 `1024` 个活跃会话，满额时淘汰最早到期的旧会话以避免锁死管理员登录；重启后清空）。HTTPS 会话使用 `__Host-ranking_admin`（路径 `/`、无 `Domain`，`HttpOnly`、`SameSite=Strict`、`Secure`）；仅显式启用的本地 HTTP 使用 `ranking_admin`。登录（`POST /v1/admin/session`）要求同源 JSON（容忍省略 `Content-Type` 与未知扩展字段，显式非 JSON 返回 `415`）；登出及管理员账号 `DELETE` 接口仅需同源校验与 `X-CSRF-Token`，无需携带请求体。客户端 Bearer 凭据不可用于管理登录。
 - **登录限流**：每来源每分钟 `5` 次、全站每分钟 `2000` 次（防止外部扫描耗尽全局额度连坐锁死管理员），复用部署的可信代理与 IPv6 `/64` 来源解析规则（与客户端注册限流独立，详见[部署、配置与运维指南](deployment.zh.md#反向代理安全与来源识别)）。
-- **HTTPS 与反向代理**：生产环境必须经由列入 `RANKING_TRUSTED_PROXIES` 的受信任 HTTPS 反向代理访问。在可信代理连接下，同源校验自动取 `X-Forwarded-Proto` 逗号首段（不区分大小写）、采信合法单值 `X-Forwarded-Host`，并在比对 `Origin` 与目标 Host 时忽略大小写且剥离协议默认端口（`:443` / `:80`）。若开启后台但未配置 `RANKING_TRUSTED_PROXIES`（且未启用本地 HTTP 开关），启动会打印明确告警日志，前端在收到 `https_required` / `same_origin_required` 时也会展示对应的反向代理排查提示。仅本地或容器隔离 HTTP 测试可显式设置 `RANKING_ADMIN_ALLOW_INSECURE_LOCAL_HTTP=true`（仍严格校验 `Origin` 与 `X-CSRF-Token`；切勿对公网开启）。
+- **HTTPS 与反向代理**：生产环境必须经由列入 `RANKING_TRUSTED_PROXIES` 的受信任 HTTPS 反向代理访问。在可信代理连接下，同源校验自动取 `X-Forwarded-Proto` 逗号分隔的最右值（不区分大小写）、采信合法单值 `X-Forwarded-Host`，并在比对 `Origin` 与目标 Host 时忽略大小写且剥离协议默认端口（`:443` / `:80`）。若开启后台但未配置 `RANKING_TRUSTED_PROXIES`（且未启用本地 HTTP 开关），启动会打印明确告警日志，前端在收到 `https_required` / `same_origin_required` 时也会展示对应的反向代理排查提示。仅本地或容器隔离 HTTP 测试可显式设置 `RANKING_ADMIN_ALLOW_INSECURE_LOCAL_HTTP=true`（仍严格校验 `Origin` 与 `X-CSRF-Token`；切勿对公网开启）。
 
 ### Docker 只读挂载示例
 
