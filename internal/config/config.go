@@ -11,30 +11,32 @@ import (
 
 	"cpa-usage-ranking/internal/admin"
 	"cpa-usage-ranking/internal/cache"
+	"cpa-usage-ranking/internal/network"
 	"cpa-usage-ranking/internal/registration"
 	"cpa-usage-ranking/internal/reports"
 )
 
 // Config contains only settings used by the current service.
 type Config struct {
-	HTTPAddr                 string
-	ShutdownTimeout          time.Duration
-	WebDir                   string
-	SQLitePath               string
-	ModelsPath               string
-	TrustedProxies           []string
-	RegistrationIPv6By64     bool
-	RegistrationRequests     registration.RequestLimits
-	GitHub                   *registration.GitHubOptions
-	RegistrationEnabled      bool
-	RegistrationMaxBodyBytes int
-	ReportIngestion          reports.IngestionLimits
-	ReportWriter             reports.WriterOptions
-	DailyRetentionDays       int
-	CacheRefreshInterval     time.Duration
-	AdminOwner               *admin.Owner
-	AdminConfigInsecurePerm  bool
-	AdminAllowLocalHTTP      bool
+	HTTPAddr                    string
+	ShutdownTimeout             time.Duration
+	WebDir                      string
+	SQLitePath                  string
+	ModelsPath                  string
+	TrustedProxies              []string
+	RegistrationIPv6By64        bool
+	RegistrationRequests        registration.RequestLimits
+	GitHub                      *registration.GitHubOptions
+	RegistrationEnabled         bool
+	RegistrationMaxBodyBytes    int
+	ClientAuthRequestsPerSecond int
+	ReportIngestion             reports.IngestionLimits
+	ReportWriter                reports.WriterOptions
+	DailyRetentionDays          int
+	CacheRefreshInterval        time.Duration
+	AdminOwner                  *admin.Owner
+	AdminConfigInsecurePerm     bool
+	AdminAllowLocalHTTP         bool
 }
 
 // Load reads environment variables. Unset or whitespace-only values keep defaults.
@@ -42,8 +44,9 @@ func Load() (Config, error) {
 	cfg := Config{
 		HTTPAddr: "127.0.0.1:8080", ShutdownTimeout: 10 * time.Second, SQLitePath: "data/ranking.db", ModelsPath: "config/models.json",
 		RegistrationIPv6By64: true, RegistrationEnabled: true, RegistrationMaxBodyBytes: 4096,
-		RegistrationRequests: registration.DefaultRequestLimits(),
-		ReportIngestion:      reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
+		RegistrationRequests:        registration.DefaultRequestLimits(),
+		ClientAuthRequestsPerSecond: network.DefaultClientAuthRequestsPerSecond,
+		ReportIngestion:             reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
 		DailyRetentionDays:   reports.DefaultMaintenanceOptions().DailyRetentionDays,
 		CacheRefreshInterval: cache.DefaultRefreshInterval,
 	}
@@ -109,6 +112,7 @@ func Load() (Config, error) {
 		{"RANKING_REGISTRATION_GLOBAL_REQUESTS", &cfg.RegistrationRequests.GlobalRequests},
 		{"RANKING_REGISTRATION_REQUEST_MAX_SOURCES", &cfg.RegistrationRequests.MaxSources},
 		{"RANKING_REGISTRATION_MAX_BODY_BYTES", &cfg.RegistrationMaxBodyBytes},
+		{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", &cfg.ClientAuthRequestsPerSecond},
 		{"RANKING_REPORT_MAX_BODY_BYTES", &cfg.ReportIngestion.MaxBodyBytes},
 		{"RANKING_REPORT_MAX_ITEMS", &cfg.ReportIngestion.MaxItems},
 		{"RANKING_REPORT_DECODE_CONCURRENCY", &cfg.ReportIngestion.ConcurrentDecodes},

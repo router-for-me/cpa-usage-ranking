@@ -8,10 +8,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -390,4 +392,123 @@ func TestReportHTTPQueueFullAndShutdown(t *testing.T) {
 		t.Fatal(result.Err)
 	}
 	requireHTTPError(t, f.report(t, "2026-11-01", testSecret(1), reportJSON, nil), 503, "report_overloaded")
+}
+
+func TestClientRequestRateLimitBeforeCredentialLookup(t *testing.T) {
+	f := reportSetup(t, defaultRegistrationSettings(), generousReportLimits(), nil)
+	httpserver.MountWithdraw(f.router, f.repo, nil)
+	// Use a well-formed but unregistered credential, so the allowed requests
+	// reach SQLite rather than failing credential syntax validation.
+	secret := testSecret(42)
+	attempt := func(method, path, peer string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, nil)
+		r.RemoteAddr = peer
+		r.Header.Set("Authorization", "Bearer "+secret)
+		w := httptest.NewRecorder()
+		f.router.ServeHTTP(w, r)
+		return w
+	}
+	const reportPath = "/v1/clients/report/2026-11-01"
+	for range 32 {
+		if got := attempt(http.MethodPut, reportPath, "[2001:db8::1]:1234").Code; got != 401 {
+			t.Fatalf("within source budget: got %d", got)
+		}
+	}
+	for _, req := range [][2]string{{http.MethodPut, reportPath}, {http.MethodPost, "/v1/clients/withdraw"}} {
+		w := attempt(req[0], req[1], "[2001:db8::2]:5678")
+		if w.Code != 429 || w.Header().Get("Retry-After") != "1" {
+			t.Fatalf("%s within exhausted /64: got %d %s", req[0], w.Code, w.Body)
+		}
+	}
+	if got := attempt(http.MethodPut, reportPath, "[2001:db8:0:1::1]:1234").Code; got != 401 {
+		t.Fatalf("independent source: got %d", got)
+	}
+}
+
+type signaledReader struct {
+	io.Reader
+	started chan struct{}
+	once    sync.Once
+}
+
+func (r *signaledReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.started) })
+	return r.Reader.Read(p)
+}
+
+func TestSlowReportBodyDoesNotOccupyDecoder(t *testing.T) {
+	limits := generousReportLimits()
+	limits.ConcurrentDecodes = 1
+	f := reportSetup(t, defaultRegistrationSettings(), limits, nil)
+	f.seed(t, testSecret(1))
+	f.seed(t, testSecret(2))
+	reader, pipe := io.Pipe()
+	defer pipe.Close()
+	body := &signaledReader{Reader: reader, started: make(chan struct{})}
+	const day = "2026-11-01"
+	req, err := http.NewRequest(http.MethodPut, f.server.URL+"/v1/clients/report/"+day, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+testSecret(1))
+	// net/http starts the client body when the server first reads it.
+	req.Header.Set("Expect", "100-continue")
+	transport := &http.Transport{ExpectContinueTimeout: 15 * time.Second}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 9 * time.Second}
+	done := make(chan struct{})
+	var status int
+	var requestErr error
+	go func() {
+		defer close(done)
+		response, err := client.Do(req)
+		requestErr = err
+		if err == nil {
+			status = response.StatusCode
+			response.Body.Close()
+		}
+	}()
+	select {
+	case <-body.started:
+	case <-done:
+		t.Fatalf("request rejected before body: %d %v", status, requestErr)
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not start reading body")
+	}
+	expectRevision(t, f.report(t, day, testSecret(2), reportJSON, nil), 200, "1")
+	const wait = 8 * time.Second // client timeout is 9s; the server should answer after its 5s body deadline
+	select {
+	case <-done:
+	case <-time.After(wait):
+		// Unblock the client's body read before waiting for the request goroutine;
+		// otherwise a regressed deadline would leave this test hanging.
+		pipe.CloseWithError(errors.New("slow body test timed out"))
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("slow body request did not finish after closing the pipe")
+		}
+		t.Fatalf("slow body: request did not finish within %s", wait)
+	}
+	if requestErr != nil || status != http.StatusRequestTimeout {
+		t.Fatalf("slow body: got %d %v, want 408", status, requestErr)
+	}
+}
+
+func TestHTTPRejectsContradictoryMetricsWithoutReplacingSnapshot(t *testing.T) {
+	f := reportSetup(t, defaultRegistrationSettings(), generousReportLimits(), nil)
+	secret := testSecret(1)
+	f.seed(t, secret)
+	const day = "2026-11-01"
+	expectRevision(t, f.report(t, day, secret, reportJSON, nil), 200, "1")
+	next := strings.Replace(reportJSON, `"revision":"1"`, `"revision":"2"`, 1)
+	for _, invalid := range []string{
+		strings.Replace(next, `"ttft_avg_ms":null,"ttft_samples":"0"`, `"ttft_avg_ms":0,"ttft_samples":"2"`, 1),
+		strings.Replace(next, `"success_count":"1"`, `"success_count":"3"`, 1),
+		strings.Replace(next, `"total_tokens":"10"`, `"total_tokens":"10000000000001"`, 1),
+	} {
+		requireHTTPError(t, f.report(t, day, secret, invalid, nil), 422, "invalid_report")
+	}
+	expectRevision(t, f.report(t, day, secret, reportJSON, nil), 200, "1")
 }

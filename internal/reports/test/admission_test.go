@@ -2,8 +2,6 @@ package test
 
 import (
 	"errors"
-	"io"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -128,11 +126,7 @@ func TestGlobalAndClientLimitRetryAndConcurrency(t *testing.T) {
 	}
 }
 
-type blockedBody struct{ started, release chan struct{} }
-
-func (b *blockedBody) Read(_ []byte) (int, error) { close(b.started); <-b.release; return 0, io.EOF }
-
-func TestBodyItemAndDecodeConcurrencyLimits(t *testing.T) {
+func TestBufferedBodyAndItemLimits(t *testing.T) {
 	limits := reports.DefaultIngestionLimits()
 	limits.MaxBodyBytes = len(validPayload)
 	limits.MaxItems = 1
@@ -141,27 +135,13 @@ func TestBodyItemAndDecodeConcurrencyLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Decode(strings.NewReader(validPayload)); err != nil {
+	if _, err := a.Decode([]byte(validPayload), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Decode(strings.NewReader(validPayload + " ")); !errors.Is(err, reports.ErrBodyTooLarge) {
+	if _, err := a.Decode([]byte(validPayload+" "), false); !errors.Is(err, reports.ErrBodyTooLarge) {
 		t.Fatalf("body limit: %v", err)
 	}
 	if _, err := reports.DecodeLimited([]byte(`{"schema_version":1,"revision":"0","items":[{},{}]}`), 1); !errors.Is(err, reports.ErrTooManyItems) {
 		t.Fatalf("raw item limit: %v", err)
-	}
-	blocked := &blockedBody{started: make(chan struct{}), release: make(chan struct{})}
-	done := make(chan error, 1)
-	go func() { _, err := a.Decode(blocked); done <- err }()
-	<-blocked.started
-	if _, err := a.Decode(strings.NewReader(validPayload)); !errors.Is(err, reports.ErrDecodeBusy) {
-		t.Fatalf("decode concurrency: %v", err)
-	}
-	close(blocked.release)
-	if err := <-done; !errors.Is(err, reports.ErrInvalid) {
-		t.Fatalf("blocked body result: %v", err)
-	}
-	if _, err := a.Decode(strings.NewReader(validPayload)); err != nil {
-		t.Fatalf("decode permit leaked: %v", err)
 	}
 }

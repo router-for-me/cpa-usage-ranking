@@ -22,6 +22,10 @@ func (b cancellingReportBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
+type reportRecorder struct{ *httptest.ResponseRecorder }
+
+func (reportRecorder) SetReadDeadline(time.Time) error { return nil }
+
 func TestCancelledReportNeverFallsThroughToEmptySuccess(t *testing.T) {
 	for _, queued := range []bool{false, true} {
 		name := "before-enqueue"
@@ -51,7 +55,7 @@ func TestCancelledReportNeverFallsThroughToEmptySuccess(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			recorder := httptest.NewRecorder()
 			done := make(chan struct{})
-			go func() { defer close(done); f.router.ServeHTTP(recorder, req) }()
+			go func() { defer close(done); f.router.ServeHTTP(reportRecorder{recorder}, req) }()
 			if queued {
 				select {
 				case <-started:

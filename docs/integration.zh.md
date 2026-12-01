@@ -208,7 +208,7 @@ Content-Type: application/json
 | `ttft_avg_ms`<br>`latency_avg_ms` | 明细项 | 数字、十进制字符串或 `null` | 有限且 `>= 0`（如 `320.5` 或 `"320.5"`）；样本数为 `"0"` 时自动忽略 |
 | `ttft_samples`<br>`latency_samples` | 明细项 | 十进制字符串 / 整数 / `null` | 各自 `<= request_count`（省略或 `null` 按 `0` 处理） |
 
-十进制字符串不得带 `+` 号（建议不带前导零）。若因上游统计口径差异导致非负字段之间出现轻微不一致（如 `cache_read_tokens + cache_write_tokens > input_tokens`、`reasoning_tokens > output_tokens`、`input_tokens + output_tokens > total_tokens`、`success_count > request_count`、样本数与均值/请求数不匹配或有正用量但 `request_count` 为 `"0"`），服务端会自动执行下界补齐与安全钳制而不再整包拒收；负数、非有限浮点数以及整数或浮点聚合溢出仍会拒绝整份快照。
+十进制字符串不得带 `+` 号（建议不带前导零）。每条明细及整份日快照（含重复项及未知模型）最多 `10,000,000,000,000` Token 和 `100,000,000` 次请求，均值最多 `3,600,000 ms`，有 TTFT 样本时必须提供至少 `1 ms` 的均值。缓存读写之和不得超过输入，思考 Token 不得超过输出，输入与输出之和不得超过非零总量，成功数及两种样本数分别不得超过请求数；违反任一条件返回 `422 invalid_report`。兼容总量为零时由输入和输出推导、纯 Token 用量按 `1` 次执行计入，以及总耗时缺失均值时不计该样本。
 
 同一 CPA 实例上的不同面板应各用独立 Bearer 凭据绑定同一席位。服务端在接受该上报端的新日快照时记录其最新非空 `reporting_client`；省略、`null` 或空串不会清除已有标识。该字段不参与快照摘要，幂等重试不会更新标识。它由上报端自行声明，并通过榜单 API 公开，请勿填写实例地址或其他私密信息。
 
@@ -341,20 +341,22 @@ GET /v1/leaderboards/{board}/{period}
 | 状态码 | `error.code` | 客户端处理建议 |
 | --- | --- | --- |
 | `202` | —（含 `Retry-After` 头） | 等待浏览器授权；按间隔用原 `request_id` 与原 Bearer 重试 `complete` |
-| `400` / `422` | `invalid_request`、`invalid_source`<br>`invalid_parameter`、`invalid_day`<br>`invalid_report`、`too_many_items` | 修正参数或正文，不要原样无限重试 |
+| `400` / `422` | `invalid_request`、`invalid_source`<br>`invalid_parameter`、`invalid_day`<br>`too_many_items` | 修正参数或正文，不要原样无限重试 |
 | `422` | `future_day` | 目标 `{utc_day}` 晚于服务端 UTC 今日（例如跨 UTC 零点轻微时钟偏移），短暂退避后重试即可 |
 | `422` | `invalid_avatar` | 所选 `avatar_id` 不在 `/avatars/catalog.json` 目录中，刷新目录后重新选择 |
+| `422` | `invalid_report` | 快照字段矛盾、超限或格式无效；修正后再提交 |
 | `401` | `invalid_credential`<br>（含 `WWW-Authenticate: Bearer`） | 检查入口、凭据与注册状态，不要自动重生成新凭据 |
 | `403` | `github_authorization_denied` | 本次 GitHub 授权未获批准（如用户拒绝或 OAuth 应用受限），停止流程且不自动再次拉起授权 |
 | `403` | `client_disabled` | 席位已被管理员封禁，停止上报并联系部署者 |
 | `403` | `client_withdrawn` | 停止上报及重试已完成的注册请求；仅在用户希望恢复席位时发起新注册 |
 | `404` / `405` | `not_found`、`method_not_allowed` | 检查路径与 HTTP 方法 |
+| `408` | `request_timeout` | 上报正文未在 `5s` 内读完；退避后可重试原修订号与正文 |
 | `409` | `revision_conflict`（附带 `revision`） | 核对本地持久化状态与并发写入后再修正 |
 | `410` | `registration_request_expired` | 请求已过期或终态记录被提前回收；保留原凭据，如需继续参榜可直接重新开始注册并授权（无需等满 10 分钟） |
 | `410` | `expired_day` | 停止补报该日期，不得把数据挪到其他日期 |
 | `413` | `request_too_large` | 精简正文体积，不得拆成增量 `PUT` |
 | `415` | `unsupported_media_type` | 改用 `application/json` 及 `identity` 或 `gzip` 编码 |
-| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`report_rate_limited`、`report_capacity` | 至少等待 `Retry-After` 秒并叠加随机抖动后重试 |
+| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`client_request_rate_limited`<br>`report_rate_limited`、`report_capacity` | 至少等待 `Retry-After` 秒并叠加随机抖动后重试 |
 | `503` | `report_overloaded` | 保留原 `revision` 与正文，遵守 `Retry-After` 指数退避重试 |
 | `503` | `registration_closed` | 暂停新注册；不影响已有端上报，也不影响未过期注册请求的完成恢复 |
 | `503` | `leaderboard_unavailable` | 首轮缓存尚未就绪，延迟重试，不要伪装为空榜 |
@@ -369,6 +371,7 @@ GET /v1/leaderboards/{board}/{period}
 | 注册请求体上限 | `4,096` 字节 | 可配置 |
 | 开始注册请求额度 | 每来源 `20` 次、全局 `200` 次 / `1m` 窗口；最多 `10,000` 个活跃来源 | 可配置 |
 | 注册事务状态 | 最长 `10m` 有效；全站最多保留 `2,000` 笔未过期事务（容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，之后 `complete` 返回 `410 registration_request_expired`） | 固定常量 |
+| 上报与退出认证前额度 | 每 IP / IPv6 `/64` 共 `32` 次、全站 `2048` 次 / `1s` 窗口 | 可调整每来源额度 |
 | 上报正文与条目上限 | `524,288` 字节（`512 KiB`）；`1,024` 条原始模型项（匹配目录前） | 可配置 |
 | 单席位上报额度（同席各端共用） | 每 `10s` 补充 `1` 个令牌，突发 `10`（单席限流拒绝不消耗全局额度） | 可配置 |
 | 全局上报额度 | 每 `5ms` 补充 `1` 个令牌，突发 `400` | 可配置 |

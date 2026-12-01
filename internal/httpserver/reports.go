@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"mime"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"cpa-usage-ranking/internal/auth"
 	"cpa-usage-ranking/internal/clients"
@@ -15,13 +19,16 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// MountReports binds identity before admission, decoding or writing. Neither
+const reportRoute = "/v1/clients/report/:utc_day"
+const reportBodyReadTimeout = 5 * time.Second
+
+// MountReports binds identity before per-seat admission, decoding or writing. Neither
 // the JSON body nor query parameters may select a different client.
 func MountReports(router *gin.Engine, authenticator *auth.Authenticator, admission *reports.Admission, writer *reports.Writer, maxBodyBytes int64) error {
-	if authenticator == nil || admission == nil || writer == nil || maxBodyBytes <= 0 {
+	if authenticator == nil || admission == nil || writer == nil || maxBodyBytes <= 0 || maxBodyBytes == math.MaxInt64 {
 		return fmt.Errorf("invalid report HTTP configuration")
 	}
-	mountExact(router, http.MethodPut, "/v1/clients/report/:utc_day", ClientAuthentication(authenticator), func(c *gin.Context) {
+	mountExact(router, http.MethodPut, reportRoute, ClientAuthentication(authenticator), func(c *gin.Context) {
 		client, ok := AuthenticatedClient(c)
 		if !ok {
 			writeError(c, http.StatusInternalServerError, "internal_error", "Internal server error")
@@ -53,13 +60,27 @@ func MountReports(router *gin.Engine, authenticator *auth.Authenticator, admissi
 			writeError(c, http.StatusRequestEntityTooLarge, "request_too_large", "Report body is too large")
 			return
 		}
-		var input reports.Report
-		var err error
-		if encoding == "gzip" {
-			input, err = admission.DecodeGzip(c.Request.Body)
-		} else {
-			input, err = admission.Decode(c.Request.Body)
+		controller := http.NewResponseController(c.Writer)
+		if err := controller.SetReadDeadline(time.Now().Add(reportBodyReadTimeout)); err != nil {
+			writeError(c, http.StatusInternalServerError, "internal_error", "Internal server error")
+			return
 		}
+		body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBodyBytes+1))
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			writeError(c, http.StatusRequestTimeout, "request_timeout", "Timed out reading report body")
+			return
+		}
+		if err != nil {
+			writeError(c, http.StatusUnprocessableEntity, "invalid_report", "Invalid report")
+			return
+		}
+		if int64(len(body)) > maxBodyBytes {
+			writeError(c, http.StatusRequestEntityTooLarge, "request_too_large", "Report body is too large")
+			return
+		}
+		// Only clear the deadline once we have consumed the entire body.
+		_ = controller.SetReadDeadline(time.Time{})
+		input, err := admission.Decode(body, encoding == "gzip")
 		switch {
 		case errors.Is(err, reports.ErrDecodeBusy):
 			c.Header("Retry-After", "1")

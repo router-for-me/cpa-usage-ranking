@@ -5,14 +5,14 @@ test('shows real submitted data across approved boards and periods', async ({ pa
   const { headers } = seedReportingSeat('真实测试参与者', 2)
   const day = new Date().toISOString().slice(0, 10)
   const report = await request.put(`/v1/clients/report/${day}`, { headers, data: {
-    schema_version: 1, revision: '1', items: [{ model: 'claude-fable-5', total_tokens: '9007199254740993', input_tokens: '10', output_tokens: '0', cache_read_tokens: '5', cache_write_tokens: '0', reasoning_tokens: '0', request_count: '2', success_count: '1', ttft_avg_ms: 12, ttft_samples: '1', latency_avg_ms: null, latency_samples: '0' }],
+    schema_version: 1, revision: '1', items: [{ model: 'claude-fable-5', total_tokens: '9876543210000', input_tokens: '10', output_tokens: '0', cache_read_tokens: '5', cache_write_tokens: '0', reasoning_tokens: '0', request_count: '2', success_count: '1', ttft_avg_ms: 12, ttft_samples: '1', latency_avg_ms: null, latency_samples: '0' }],
   } })
   expect(report.status()).toBe(200)
   await expect.poll(async () => {
     const response = await request.get('/v1/leaderboards/usage/today')
     if (response.status() !== 200) return false
     const value = await response.json() as { entries: { display_name: string; metric: string }[] }
-    return value.entries.some((entry) => entry.display_name === '真实测试参与者' && entry.metric === '9007199254740993')
+    return value.entries.some((entry) => entry.display_name === '真实测试参与者' && entry.metric === '9876543210000')
   }).toBe(true)
   await page.route('**/avatars/images/002.webp', (route) => route.fulfill({ status: 404, body: '' }), { times: 1 })
   await page.goto('/')
@@ -20,12 +20,12 @@ test('shows real submitted data across approved boards and periods', async ({ pa
   await expect(page.getByText('真实测试参与者')).toBeVisible()
   await expect(page.getByRole('row', { name: /真实测试参与者/ }).locator('.avatar img')).toHaveAttribute('src', '/avatars/images/001.webp')
   const row = page.getByRole('row', { name: /真实测试参与者/ })
-  await expect(row.locator('.detail-cell')).toHaveText(['9007199.25 B', '2', '50.00 %', '50.00 %', '12 ms', '—'])
+  await expect(row.locator('.detail-cell')).toHaveText(['9876.54 B', '2', '50.00 %', '50.00 %', '12 ms', '—'])
   await expect(row.getByRole('button')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Token Usage' }).click()
   await expect(page.getByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
-  await expect(page.getByText('9007199.25')).toBeVisible()
+  await expect(page.getByText('9876.54')).toBeVisible()
   await page.screenshot({ path: info.outputPath('real-desktop.png'), fullPage: true })
   await page.getByRole('button', { name: 'Cache Reuse' }).click()
   await expect(page.getByRole('columnheader', { name: 'Cache Hit Rate' })).toBeVisible()
@@ -54,7 +54,7 @@ test('shows real submitted data across approved boards and periods', async ({ pa
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('button', { name: 'Token Usage' }).click()
-  await expect(page.getByText('9007199.25')).toBeVisible()
+  await expect(page.getByText('9876.54')).toBeVisible()
   await page.screenshot({ path: info.outputPath('real-mobile.png'), fullPage: true })
 })
 
