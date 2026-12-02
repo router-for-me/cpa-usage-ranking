@@ -249,3 +249,107 @@ func TestRegistryScoringMetaFromProductionCatalog(t *testing.T) {
 		t.Fatalf("qwen3-coder-plus meta = %+v, %v", coder, ok)
 	}
 }
+
+func TestRegistryPricingMeta(t *testing.T) {
+	db := openModelDB(t, filepath.Join(t.TempDir(), "pricing.db"))
+	hugeDigits := strings.Repeat("9", 400)
+	tinyDecimal := "0." + strings.Repeat("0", 30) + "1"
+	reg := register(t, db,
+		item("claude-opus", nil, `{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}`),
+		item("gpt-fallback", nil, `{"default":{"input":"2.50","output":"15.0","cache_read":"0.25","cache_write":null}}`),
+		item("pro-nocache", nil, `{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null},"flex":{"input":"15","output":"90","cache_read":null,"cache_write":null}}`),
+		item("free-model", nil, `{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}`),
+		item("unpriced-null", nil, `{"default":{"input":null,"output":null,"cache_read":null,"cache_write":null}}`),
+		item("priority-only", nil, `{"priority":{"input":"10","output":"20","cache_read":"1","cache_write":"12"}}`),
+		item("partial-output", nil, `{"default":{"input":null,"output":"8.125","cache_read":null,"cache_write":null}}`),
+		item("huge-and-tiny", nil, `{"default":{"input":"`+hugeDigits+`","output":"`+tinyDecimal+`","cache_read":null,"cache_write":null}}`),
+	)
+
+	var nilReg *models.Registry
+	if _, ok := nilReg.PricingMeta(1); ok {
+		t.Fatal("nil registry returned pricing meta")
+	}
+	if _, ok := reg.PricingMeta(0); ok {
+		t.Fatal("model_id=0 returned pricing meta")
+	}
+	if _, ok := reg.PricingMeta(99999); ok {
+		t.Fatal("unknown model_id returned pricing meta")
+	}
+
+	opus, ok := reg.PricingMeta(modelID(t, reg, "claude-opus"))
+	if !ok || opus.Input.String() != "5" || opus.Output.String() != "25" || opus.CacheRead.String() != "0.5" || opus.CacheWrite.String() != "6.25" {
+		t.Fatalf("claude-opus pricing = %+v, %v", opus, ok)
+	}
+	if v, ok := opus.CacheWrite.ScaledUint64(9); !ok || v != 6_250_000_000 {
+		t.Fatalf("claude-opus scaled cache_write = %d, %v", v, ok)
+	}
+
+	gpt, ok := reg.PricingMeta(modelID(t, reg, "gpt-fallback"))
+	if !ok || gpt.Input.String() != "2.5" || gpt.Output.String() != "15" || gpt.CacheRead.String() != "0.25" || gpt.CacheWrite.String() != "2.5" {
+		t.Fatalf("gpt-fallback pricing = %+v, %v", gpt, ok)
+	}
+
+	pro, ok := reg.PricingMeta(modelID(t, reg, "pro-nocache"))
+	if !ok || pro.Input.String() != "30" || pro.Output.String() != "180" || pro.CacheRead.String() != "30" || pro.CacheWrite.String() != "30" {
+		t.Fatalf("pro-nocache pricing = %+v, %v", pro, ok)
+	}
+
+	free, ok := reg.PricingMeta(modelID(t, reg, "free-model"))
+	if !ok || !free.Input.Valid() || free.Input.IsPositive() || !free.Output.Valid() || free.Output.IsPositive() || !free.CacheWrite.Valid() || free.CacheWrite.IsPositive() {
+		t.Fatalf("free-model pricing = %+v, %v", free, ok)
+	}
+
+	if _, ok := reg.PricingMeta(modelID(t, reg, "unpriced-null")); ok {
+		t.Fatal("unpriced-null should not have pricing meta")
+	}
+	if _, ok := reg.PricingMeta(modelID(t, reg, "priority-only")); ok {
+		t.Fatal("priority-only should ignore non-default tiers")
+	}
+
+	partial, ok := reg.PricingMeta(modelID(t, reg, "partial-output"))
+	if !ok || partial.Input.Valid() || partial.CacheRead.Valid() || partial.CacheWrite.Valid() || !partial.Output.Valid() || partial.Output.String() != "8.125" {
+		t.Fatalf("partial-output pricing = %+v, %v", partial, ok)
+	}
+
+	extreme, ok := reg.PricingMeta(modelID(t, reg, "huge-and-tiny"))
+	if !ok || !extreme.Input.IsPositive() || extreme.Input.String() != hugeDigits || !extreme.Output.IsPositive() {
+		t.Fatalf("huge-and-tiny pricing = %+v, %v", extreme, ok)
+	}
+	if _, ok := extreme.Input.ScaledUint64(9); ok {
+		t.Fatal("400-digit input should not fit in uint64")
+	}
+	if got := extreme.Input.BigScaled(0).String(); got != hugeDigits {
+		t.Fatalf("400-digit BigScaled = %q", got)
+	}
+}
+
+func TestRegistryPricingMetaFromProductionCatalog(t *testing.T) {
+	db := openModelDB(t, filepath.Join(t.TempDir(), "prod-pricing.db"))
+	cat, err := models.Load(filepath.Join("..", "..", "..", "config", "models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(context.Background(), db.Writer, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opus, ok := reg.PricingMeta(modelID(t, reg, "claude-opus-4-6"))
+	if !ok || opus.Input.String() != "5" || opus.Output.String() != "25" || opus.CacheRead.String() != "0.5" || opus.CacheWrite.String() != "6.25" {
+		t.Fatalf("claude-opus-4-6 pricing = %+v, %v", opus, ok)
+	}
+	gpt, ok := reg.PricingMeta(modelID(t, reg, "gpt-5.4"))
+	if !ok || !gpt.Input.IsPositive() || !gpt.Output.IsPositive() || gpt.CacheWrite.String() != gpt.Input.String() {
+		t.Fatalf("gpt-5.4 pricing fallback = %+v, %v", gpt, ok)
+	}
+	pro, ok := reg.PricingMeta(modelID(t, reg, "gpt-5.4-pro"))
+	if !ok || pro.CacheRead.String() != pro.Input.String() || pro.CacheWrite.String() != pro.Input.String() {
+		t.Fatalf("gpt-5.4-pro pricing fallback = %+v, %v", pro, ok)
+	}
+	free, ok := reg.PricingMeta(modelID(t, reg, "glm-4.7-flash"))
+	if !ok || free.Input.IsPositive() || free.Output.IsPositive() {
+		t.Fatalf("glm-4.7-flash should be explicitly free: %+v, %v", free, ok)
+	}
+	if _, ok := reg.PricingMeta(modelID(t, reg, "glm-5.4")); ok {
+		t.Fatal("glm-5.4 with all-null prices should not return PricingMeta")
+	}
+}

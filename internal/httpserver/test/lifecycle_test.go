@@ -788,4 +788,158 @@ func TestOverallLeaderboardAppliesModelTiersEndToEnd(t *testing.T) {
 		overall.Entries[0].Rank != 1 || overall.Entries[1].Rank != 2 {
 		t.Fatalf("overall board should rank frontier opus strictly ahead of free flash: %+v", overall.Entries)
 	}
+	// opus: uncached=60M*5 + cr=1910M*0.5 + out=30M*25 = 300 + 955 + 750 = $2005.00; free-flash = $0 -> excluded.
+	cost := f.readBoard(t, "cost", "today")
+	if len(cost.Entries) != 1 || cost.Entries[0].ClientID != strconv.FormatInt(opusSeat.ID, 10) ||
+		cost.Entries[0].Rank != 1 || cost.Entries[0].Metric != "2005.00" {
+		t.Fatalf("cost board mismatch: %+v", cost.Entries)
+	}
+}
+
+func TestCostLeaderboardReflectsModelCatalogHotRefresh(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "cost-refresh.db")
+	v1 := `{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{"default":{"input":"2","output":"10","cache_read":"0.2","cache_write":null}}}]}`
+	v2 := `{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{"default":{"input":"4","output":"20","cache_read":"0.4","cache_write":null}}}]}`
+	var currentCatalog atomic.Value
+	currentCatalog.Store(v1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, currentCatalog.Load().(string))
+	}))
+	defer upstream.Close()
+
+	seedPath := filepath.Join(dir, "seed-models.json")
+	if err := os.WriteFile(seedPath, []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var clock atomic.Int64
+	when := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	clock.Store(when.UnixNano())
+	now := func() time.Time { return time.Unix(0, clock.Load()).UTC() }
+
+	f := &lifecycleRuntime{reportFixture: &reportFixture{registrationFixture: &registrationFixture{}}}
+	var err error
+	f.db, err = storage.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.InitSchema(ctx, f.db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	if err := reports.AdvanceWindow(ctx, f.db.Writer, now()); err != nil {
+		t.Fatal(err)
+	}
+	var cachePtr atomic.Pointer[cache.Cache]
+	var roundReg atomic.Pointer[models.Registry]
+	mgr, err := models.NewManager(ctx, f.db.Writer, models.ManagerOptions{
+		SeedPath:    seedPath,
+		PersistPath: models.PersistPath(dbPath),
+		RemoteURL:   upstream.URL + "/models.json",
+		Register: func(regCtx context.Context, cat *models.Catalog) (*models.Registry, error) {
+			var reg *models.Registry
+			resCh, err := f.writer.EnqueueMaintenance(regCtx, func(txCtx context.Context) error {
+				var regErr error
+				reg, regErr = models.Register(txCtx, f.db.Writer, cat)
+				return regErr
+			})
+			if err != nil {
+				return nil, err
+			}
+			return reg, <-resCh
+		},
+		OnUpdated: func() {
+			if cs := cachePtr.Load(); cs != nil {
+				cs.RequestRefresh()
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mgr.Close(); f.close(t) })
+	roundReg.Store(mgr.Registry())
+
+	f.repo = clients.NewRepository(f.db)
+	avatarCatalog, err := avatars.Load(avatars.BuiltinFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.store = reports.NewStoreWithRegistry(f.db.Writer, mgr.Registry, now)
+	f.writer, err = reports.NewWriter(f.store, reports.DefaultWriterOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := generousReportLimits()
+	admission, err := reports.NewAdmission(limits, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := statistics.NewReader(f.db.Reader, statistics.DefaultMaxCandidates, statistics.DefaultReadTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := cache.DefaultOptions()
+	opts.Interval = time.Hour
+	opts.Now = now
+	opts.OnRoundStart = func() { roundReg.Store(mgr.Registry()) }
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	f.cache, err = cache.New(reader, leaderboard.ItemsWithModels(roundReg.Load), opts, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePtr.Store(f.cache)
+	ready := readiness.NewWithRegistry(f.db, mgr.Registry, avatarCatalog, f.cache)
+	f.router = httpserver.NewRouterWithReadiness(logger, ready.Ready)
+	if err := f.router.SetTrustedProxies(nil); err != nil {
+		t.Fatal(err)
+	}
+	settings := defaultRegistrationSettings()
+	settings.service.Now = now
+	f.mountRegistration(t, settings, avatarCatalog)
+	if err := httpserver.MountReports(f.router, auth.NewAuthenticator(f.repo), admission, f.writer, int64(limits.MaxBodyBytes)); err != nil {
+		t.Fatal(err)
+	}
+	httpserver.MountLeaderboards(f.router, f.cache)
+	f.server = httptest.NewServer(f.router)
+	f.server.Client().Timeout = 5 * time.Second
+	worker, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	f.cacheCancel, f.cacheDone = cancel, done
+	go func() { done <- f.cache.Run(worker) }()
+	f.waitRound(t, now())
+
+	const day = "2026-11-02"
+	secret := testSecret(41)
+	seat := f.register(t, secret, 41, "CostWatcher")
+	// input=1M (uncached=500k, cr=500k), output=100k:
+	// v1: 0.5*2 + 0.5*0.2 + 0.1*10 = 1.00 + 0.10 + 1.00 = $2.10
+	// v2: 0.5*4 + 0.5*0.4 + 0.1*20 = 2.00 + 0.20 + 2.00 = $4.20
+	report := `{"schema_version":1,"revision":"1","items":[{"model":"alpha","total_tokens":"1100000","input_tokens":"1000000","output_tokens":"100000","cache_read_tokens":"500000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"10","success_count":"10"}]}`
+	expectRevision(t, f.report(t, day, secret, report, nil), 200, "1")
+	when = when.Add(time.Second)
+	clock.Store(when.UnixNano())
+	f.cache.RequestRefresh()
+	f.waitRound(t, when)
+
+	first := f.readBoard(t, "cost", "today")
+	if len(first.Entries) != 1 || first.Entries[0].ClientID != strconv.FormatInt(seat.ID, 10) || first.Entries[0].Metric != "2.10" {
+		t.Fatalf("v1 cost board = %+v, want 2.10", first.Entries)
+	}
+
+	// 热更新目录单价翻倍后自动触发 OnUpdated -> RequestRefresh，无需等待 1h 定时器即可刷新总价榜为 $4.20。
+	currentCatalog.Store(v2)
+	when = when.Add(time.Second)
+	clock.Store(when.UnixNano())
+	res, err := mgr.Refresh(ctx)
+	if err != nil || !res.Updated {
+		t.Fatalf("model refresh failed: res=%+v err=%v", res, err)
+	}
+	f.waitRound(t, when)
+
+	second := f.readBoard(t, "cost", "today")
+	if len(second.Entries) != 1 || second.Entries[0].ClientID != strconv.FormatInt(seat.ID, 10) || second.Entries[0].Metric != "4.20" {
+		t.Fatalf("v2 cost board after hot refresh = %+v, want 4.20", second.Entries)
+	}
 }

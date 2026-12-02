@@ -306,7 +306,7 @@ curl -sS "$BASE/v1/leaderboards/overall/today"
 GET /v1/leaderboards/{board}/{period}
 ```
 
-- `board`: `overall`, `usage`, `cache`, `success`, `ttft`
+- `board`: `overall`, `usage`, `cost`, `cache`, `success`, `ttft`
 - `period`: `today`, `yesterday`, `week` (previous complete Monday-start UTC week), `month` (previous complete UTC calendar month), `year` (current UTC year), `all` (all-time)
 - Supports `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), emitting anonymous read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`, `Access-Control-Expose-Headers: ETag, Retry-After`) so third-party browser dashboards can fetch standings directly.
 - Extra URL query parameters are ignored (there is no pagination or model filter).

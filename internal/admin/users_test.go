@@ -12,6 +12,7 @@ import (
 
 	"cpa-usage-ranking/internal/cache"
 	"cpa-usage-ranking/internal/leaderboard"
+	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/statistics"
 )
 
@@ -124,7 +125,7 @@ func waitCacheState(t *testing.T, c *cache.Cache, count int) {
 			if err := json.Unmarshal([]byte(entry.Content), &boards); err != nil {
 				t.Fatal(err)
 			}
-			for _, board := range []string{"overall", "usage", "cache", "success", "ttft"} {
+			for _, board := range []string{"overall", "usage", "cost", "cache", "success", "ttft"} {
 				if len(boards[board]) != count {
 					match = false
 				}
@@ -135,7 +136,26 @@ func waitCacheState(t *testing.T, c *cache.Cache, count int) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatalf("five boards/six periods did not reach %s candidates", strconv.Itoa(count))
+	t.Fatalf("six boards/six periods did not reach %s candidates", strconv.Itoa(count))
+}
+
+func seedRankedModels(t *testing.T, s *Service) *models.Registry {
+	t.Helper()
+	ctx := context.Background()
+	cat, err := models.LoadBytes([]byte(`{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":null}}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(ctx, s.writer, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alphaID, _ := reg.CanonicalID("alpha")
+	if _, err := s.writer.Exec(`INSERT INTO daily_stats SELECT day,client_id,?,total_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,request_count,success_count,ttft_sum_ms,ttft_samples,latency_sum_ms,latency_samples FROM daily_stats WHERE model_id=0;
+		INSERT INTO period_stats SELECT kind,start_day,?,client_id,total_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,request_count,success_count,ttft_sum_ms,ttft_samples,latency_sum_ms,latency_samples FROM period_stats WHERE model_id=0`, alphaID, alphaID); err != nil {
+		t.Fatal(err)
+	}
+	return reg
 }
 
 func TestBanRefreshesAllPublicBoardsWithoutWaitingForTimer(t *testing.T) {
@@ -144,6 +164,7 @@ func TestBanRefreshesAllPublicBoardsWithoutWaitingForTimer(t *testing.T) {
 	s, db := serviceDB(t)
 	seedRankedUsers(t, s)
 	seedPreviousRankedPeriods(t, s)
+	reg := seedRankedModels(t, s)
 	reader, err := statistics.NewReader(db.Reader, 100, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +172,7 @@ func TestBanRefreshesAllPublicBoardsWithoutWaitingForTimer(t *testing.T) {
 	opts := cache.DefaultOptions()
 	opts.Interval = time.Hour
 	opts.Now = func() time.Time { return time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC) }
-	c, err := cache.New(reader, leaderboard.Items(), opts, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c, err := cache.New(reader, leaderboard.ItemsWithModels(func() *models.Registry { return reg }), opts, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

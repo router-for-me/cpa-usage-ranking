@@ -11,6 +11,7 @@ import (
 	"cpa-usage-ranking/internal/cache"
 	"cpa-usage-ranking/internal/clients"
 	"cpa-usage-ranking/internal/leaderboard"
+	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/periods"
 	"cpa-usage-ranking/internal/reports"
 	"cpa-usage-ranking/internal/statistics"
@@ -107,12 +108,13 @@ func TestIndependentVisibilityBanPersistenceAndNaturalRetention(t *testing.T) {
 	}
 }
 
-func TestExclusionRefreshesFiveBoardsSixPeriods(t *testing.T) {
+func TestExclusionRefreshesSixBoardsSixPeriods(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s, db := serviceDB(t)
 	seedRankedUsers(t, s)
 	seedPreviousRankedPeriods(t, s)
+	reg := seedRankedModels(t, s)
 	reader, err := statistics.NewReader(db.Reader, 100, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +122,7 @@ func TestExclusionRefreshesFiveBoardsSixPeriods(t *testing.T) {
 	opts := cache.DefaultOptions()
 	opts.Interval = time.Hour
 	opts.Now = func() time.Time { return time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC) }
-	c, err := cache.New(reader, leaderboard.Items(), opts, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c, err := cache.New(reader, leaderboard.ItemsWithModels(func() *models.Registry { return reg }), opts, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

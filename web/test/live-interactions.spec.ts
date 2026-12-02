@@ -115,7 +115,7 @@ test('uses keyboard navigation to change the real board and period', async ({ pa
   await expect(page.getByRole('button', { name: 'Token Usage' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
   await expect(page.getByRole('row', { name: new RegExp(participant) })).toContainText(usage)
-  for (const name of ['Cache Reuse', 'Reliability', 'First-Token Latency', 'Today', 'Yesterday', 'Weekly']) {
+  for (const name of ['Total Cost', 'Cache Reuse', 'Reliability', 'First-Token Latency', 'Today', 'Yesterday', 'Weekly']) {
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
   }

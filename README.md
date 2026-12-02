@@ -49,7 +49,7 @@ See the **[Client Integration Guide](docs/integration.md)** for sequence diagram
 
 ## Leaderboards
 
-- **Five boards**: `overall` (100-point composite score + 6 detail metrics), `usage` (exact int64 total tokens), `cache` (`cache_read / input`), `success` (95% Wilson lower bound), and `ttft` (mean first-token latency, lower is better).
+- **Six boards**: `overall` (100-point composite score + 6 detail metrics), `usage` (exact int64 total tokens), `cost` (estimated USD total spend from catalog `default` reference prices), `cache` (`cache_read / input`), `success` (95% Wilson lower bound), and `ttft` (mean first-token latency, lower is better).
 - **Six UTC periods**: The web UI displays `today`, `yesterday`, `week` (previous complete Monday-start UTC week), and `month` (previous complete UTC calendar month); the API also serves `year` and `all`.
 - **Precision & caching**: All IDs and metrics are serialized as exact decimal strings to preserve 64-bit integer precision. Public Top-100 snapshots refresh every `5m` by default; a failed period does not block publication of the others.
 
@@ -60,7 +60,7 @@ Full scoring formulas, tie-breaking, and UI formatting rules are documented in *
 | Document | Scope |
 | --- | --- |
 | [Client Integration Guide](docs/integration.md) | Endpoints, OAuth & multi-writer flows, snapshot schema, cURL, errors & retries |
-| [Leaderboards and Scoring](docs/leaderboards.md) | 5 boards, 6 UTC periods, scoring formulas, tie-breaking, UI formatting |
+| [Leaderboards and Scoring](docs/leaderboards.md) | 6 boards, 6 UTC periods, scoring formulas, tie-breaking, UI formatting |
 | [Model, Avatar, and Brand Catalogs](docs/catalogs.md) | Canonical model & alias matching, embedded WebP avatars, brand assets |
 | [Deployment and Configuration Guide](docs/deployment.md) | Docker Compose, GHCR policy, GitHub OAuth, reverse proxy, full env vars, backups |
 | [Administrator Console](docs/admin.md) | Optional moderation console: owner/DB admins, user search, ban & exclude rules |

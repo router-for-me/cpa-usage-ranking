@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exactMetric, formatCount, formatDuration, formatMetric } from '../formatMetrics'
+import { exactMetric, formatCount, formatCurrency, formatDuration, formatMetric } from '../formatMetrics'
 
 describe('compact counts with exact integer scaling', () => {
   it.each([
@@ -37,5 +37,32 @@ describe('adaptive durations', () => {
     expect(formatCount('12.34')).toBe('12.34')
     expect(exactMetric('12.34', 'count')).toBe('12.34')
     expect(formatDuration('N/A')).toBe('N/A')
+  })
+})
+
+describe('currency formatting with exact integer scaling', () => {
+  it.each([
+    ['0.00', '$0.00'],
+    ['0.01', '$0.01'],
+    ['12.34', '$12.34'],
+    ['1234.56', '$1,234.56'],
+    ['999999.99', '$999,999.99'],
+    ['1000000.00', '$1.00 M'],
+    ['1234567.89', '$1.23 M'],
+    ['999994999.99', '$999.99 M'],
+    ['999995000.00', '$1.00 B'],
+    ['1234567890.12', '$1.23 B'],
+    ['9007199254740993.45', '$9007199.25 B'],
+  ])('%s → %s', (value, expected) => expect(formatCurrency(value)).toBe(expected))
+
+  it('retains exact digits with USD suffix and handles missing or malformed inputs safely', () => {
+    expect(formatMetric('1234.56', 'currency')).toBe('$1,234.56')
+    expect(formatMetric('1234.56', 'currency', 'zh')).toBe('$1,234.56')
+    expect(formatMetric(null, 'currency')).toBe('—')
+    expect(exactMetric('0.00', 'currency')).toBe('$0.00 USD')
+    expect(exactMetric('9007199254740993.45', 'currency')).toBe('$9,007,199,254,740,993.45 USD')
+    expect(exactMetric(null, 'currency')).toBe('—')
+    expect(formatCurrency('N/A')).toBe('N/A')
+    expect(exactMetric('N/A', 'currency')).toBe('N/A')
   })
 })

@@ -23,6 +23,7 @@ import (
 const (
 	Overall = "overall"
 	Usage   = "usage"
+	Cost    = "cost"
 	Cache   = "cache"
 	Success = "success"
 	TTFT    = "ttft"
@@ -48,10 +49,11 @@ type candidate struct {
 	derived statistics.Derived
 	wilson  float64
 	score   int64 // 官方百分之一分
+	cost    costAmount
 	value   float64
 }
 
-// Items 是全部六个固定周期；每次读一次原始候选（含按模型明细），构建该周期的五榜。
+// Items 是全部六个固定周期；每次读一次原始候选（含按模型明细），构建该周期的六榜。
 func Items() []cache.Item {
 	return ItemsWithModels(nil)
 }
@@ -79,7 +81,7 @@ func ItemsWithModels(registry func() *models.Registry) []cache.Item {
 	}
 }
 
-// Build 使用中性默认模型元数据构建五榜；供未挂载模型目录的调用方与测试使用。
+// Build 使用中性默认模型元数据构建六榜；供未挂载模型目录的调用方与测试使用。
 func Build(ctx context.Context, s statistics.Snapshot) (map[string][]Entry, error) {
 	return BuildWithModels(ctx, s, nil)
 }
@@ -107,16 +109,23 @@ func BuildWithModels(ctx context.Context, s statistics.Snapshot, registry *model
 	if err := scoreOverall(ctx, all, s, registry); err != nil {
 		return nil, err
 	}
+	if err := scoreCost(ctx, all, s, registry); err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	boards := make(map[string][]Entry, 5)
-	for _, kind := range []string{Overall, Usage, Cache, Success, TTFT} {
+	boards := make(map[string][]Entry, 6)
+	for _, kind := range []string{Overall, Usage, Cost, Cache, Success, TTFT} {
 		rows := make([]*candidate, 0, len(all))
 		for _, c := range all {
 			switch kind {
 			case Usage:
 				if c.metrics.TotalTokens == 0 {
+					continue
+				}
+			case Cost:
+				if !c.cost.valid {
 					continue
 				}
 			case Cache:
@@ -143,6 +152,8 @@ func BuildWithModels(ctx context.Context, s statistics.Snapshot, registry *model
 				return cmpInt(b.score, a.score)
 			case Usage:
 				return cmpInt(b.metrics.TotalTokens, a.metrics.TotalTokens)
+			case Cost:
+				return cmpCost(b.cost, a.cost)
 			case TTFT:
 				return cmpFloat(a.value, b.value)
 			default:
@@ -170,6 +181,8 @@ func BuildWithModels(ctx context.Context, s statistics.Snapshot, registry *model
 				metric = fmt.Sprintf("%d.%02d", c.score/100, c.score%100)
 			case Usage:
 				metric = strconv.FormatInt(c.metrics.TotalTokens, 10)
+			case Cost:
+				metric = c.cost.format()
 			default:
 				metric = strconv.FormatFloat(c.value, 'f', 2, 64)
 			}

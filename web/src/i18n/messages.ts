@@ -25,6 +25,7 @@ export const en = {
   boards: {
     overall: { label: 'Overall', metric: 'Score', unit: 'pts' },
     usage: { label: 'Token Usage', metric: 'Tokens', unit: 'tokens' },
+    cost: { label: 'Total Cost', metric: 'Total Cost', unit: 'USD' },
     cache: { label: 'Cache Reuse', metric: 'Cache Hit Rate', unit: '%' },
     success: { label: 'Reliability', metric: 'Reliability Score', unit: 'pts' },
     ttft: { label: 'First-Token Latency', metric: 'Avg TTFT', unit: 'ms' },
@@ -216,6 +217,7 @@ export const zh: Messages = {
   boards: {
     overall: { label: '综合总榜', metric: '总分', unit: '分' },
     usage: { label: '用量榜', metric: 'Token 用量', unit: 'tokens' },
+    cost: { label: '总价榜', metric: '总价', unit: 'USD' },
     cache: { label: '缓存复用榜', metric: '缓存复用率', unit: '%' },
     success: { label: '成功率榜', metric: '成功率得分', unit: '分' },
     ttft: { label: '首字响应榜', metric: '平均首字', unit: 'ms' },

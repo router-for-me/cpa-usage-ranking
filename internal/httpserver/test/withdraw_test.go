@@ -160,7 +160,7 @@ func TestWithdrawalRefreshExcludesSeatFromBoardsAndScoreReferences(t *testing.T)
 	clock.Store(enter.UnixNano())
 	dir := t.TempDir()
 	catalogPath := filepath.Join(dir, "models.json")
-	if err := os.WriteFile(catalogPath, []byte(`{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{}},{"model_name":"beta","alias":[],"prices":{}}]}`), 0600); err != nil {
+	if err := os.WriteFile(catalogPath, []byte(`{"currency":"USD","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":null}}},{"model_name":"beta","alias":[],"prices":{}}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	f := startLifecycle(t, filepath.Join(dir, "withdraw.db"), catalogPath, &clock, true)
@@ -203,13 +203,16 @@ func TestWithdrawalRefreshExcludesSeatFromBoardsAndScoreReferences(t *testing.T)
 	if len(together.Entries) != 2 || !foundRemaining || remainingTogether.Metric == solo.Entries[0].Metric {
 		t.Fatalf("failed to affect scoring reference set: solo=%+v together=%+v", solo.Entries, together.Entries)
 	}
+	if len(f.readBoard(t, "cost", "all").Entries) != 2 {
+		t.Fatal("expected both seats on cost board before withdrawal")
+	}
 	if r := f.api(t, "POST", withdrawPath, "", a, nil); r.status != 204 {
 		t.Fatalf("withdraw: %d", r.status)
 	}
 	round = enter.Add(3 * time.Second)
 	clock.Store(round.UnixNano())
 	f.waitRound(t, round)
-	for _, board := range []string{"overall", "usage", "cache", "success", "ttft"} {
+	for _, board := range []string{"overall", "usage", "cost", "cache", "success", "ttft"} {
 		for _, period := range []string{"today", "yesterday", "week", "month", "year", "all"} {
 			data := f.readBoard(t, board, period)
 			for _, row := range data.Entries {

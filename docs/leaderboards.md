@@ -2,7 +2,7 @@
 
 [简体中文](leaderboards.zh.md) · [README](../README.md)
 
-`GET /v1/leaderboards/{board}/{period}` reads exclusively from the latest complete published in-memory cache. Allowed boards are `overall`, `usage`, `cache`, `success`, and `ttft`; allowed periods are `today`, `yesterday`, `week`, `month`, `year`, and `all`. Arbitrary dates, pagination, and model filters are not supported (extra URL query parameters are ignored).
+`GET /v1/leaderboards/{board}/{period}` reads exclusively from the latest complete published in-memory cache. Allowed boards are `overall`, `usage`, `cost`, `cache`, `success`, and `ttft`; allowed periods are `today`, `yesterday`, `week`, `month`, `year`, and `all`. Arbitrary dates, pagination, and model filters are not supported (extra URL query parameters are ignored).
 
 ## Response Format
 
@@ -72,7 +72,7 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | `all` | API only | All-time cumulative totals |
 
 - Because the open reporting window includes UTC yesterday, `week` on Mondays and `month` on the 1st can still update until yesterday closes.
-- Eligibility requires an **enabled, non-hidden, non-withdrawn** seat with at least one accepted execution and either `success_count > 0` or `total_tokens > 0` in the selected UTC period (excluding all-failed zero-token seats; no minimum sample count or success rate threshold). The four single-metric boards (`usage`, `cache`, `success`, `ttft`) and `overall` `details` use all-model totals (`model_id = 0`), while the `overall` composite score additionally reads per-model rows (`model_id > 0`) in the same read-only snapshot (falling back to a neutral unattributed row only for any residual totals not covered by model rows, such as finalized single-day rows).
+- Eligibility requires an **enabled, non-hidden, non-withdrawn** seat with at least one accepted execution and either `success_count > 0` or `total_tokens > 0` in the selected UTC period (excluding all-failed zero-token seats; no minimum sample count or success rate threshold). The four totals-based single-metric boards (`usage`, `cache`, `success`, `ttft`) and `overall` `details` use all-model totals (`model_id = 0`), while the `overall` composite score and the `cost` board additionally read per-model rows (`model_id > 0`) in the same read-only snapshot (`overall` falls back to a neutral unattributed row for any residual totals not covered by model rows, whereas `cost` only prices conserved `model_id > 0` rows and never fabricates cost for unattributed totals).
 - Seat profiles, flags, and statistics are read in one consistent SQLite snapshot; banned, hidden, and withdrawn seats are filtered **before** candidate limits and scoring references.
   - Hiding (`ranking_hidden`) still permits reports; banning (`disabled`) and [withdrawal](integration.md#withdraw-an-entire-seat) reject reports. See [Admin Console](admin.md) and [Storage & Caching](storage.md).
 
@@ -82,9 +82,18 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | --- | --- | --- |
 | `overall` | 0–100 composite points | Any eligible seat; sorted descending by integer hundredths of points |
 | `usage` | Matched `total_tokens` | Requires `total_tokens > 0`; sorted descending by exact int64 value |
+| `cost` | Estimated reference total spend (`USD`) | Requires strictly positive priced usage across conserved `model_id > 0` rows using `models.json` `default` prices; sorted descending by published cents (`0.01 USD`) |
 | `cache` | `cache_read_tokens / input_tokens * 100` | Requires `input_tokens > 0`; sorted descending |
 | `success` | Two-sided 95% Wilson lower bound (`0`–`100` points) | Requires `success_count > 0`; sorted descending |
 | `ttft` | Measured mean TTFT (`ms`) | Requires `ttft_samples > 0` and a strictly positive mean; sorted **ascending** (lower is better) |
+
+### Total Cost Calculation (`cost`)
+
+During each leaderboard cache build round, `cost` computes each seat's estimated total spend in `USD` using the round's pinned read-only `models.json` catalog (`prices.default`, in `USD` per `1,000,000` tokens) and exact decimal integer arithmetic:
+
+- For each conserved `model_id > 0` row, tokens are split without double counting: `cache_read_tokens` and `cache_write_tokens` are clamped within `input_tokens` so `uncached_input = input_tokens - cache_read_tokens - cache_write_tokens`; `output_tokens` already includes `reasoning_tokens` and is billed once at `default.output`. Unclassified remainder tokens (`total_tokens - input_tokens - output_tokens`) are not estimated.
+- When `default.cache_read` or `default.cache_write` is `null` (for example providers that bill cache writes at the standard input rate or do not offer prompt caching), that token bucket falls back to `default.input`. Missing/unpriced models, explicitly free (`"0"`) models, non-default tiers (`priority`/`flex`), and unattributed `model_id = 0` fallback rows (such as when `ModelRows` exceeds its read budget) contribute `$0` without failing the build.
+- Exact per-model costs are summed across the seat and rounded **half-up to `0.01 USD`** (decimal string without currency symbol, e.g. `"123.45"`). Seats must have strictly positive pre-rounding priced spend to appear on `cost` (excluding free-only and unpriced-only seats). Results are reference estimates from official list prices, not real invoices.
 
 ### Overall Composite Formula (FCIS — Max 100 Points)
 
@@ -129,15 +138,15 @@ Each weighted component (`40`, `28`, `18`, `14` after gating and guardrail) is r
 
 ### Rounding, Ties, and Truncation
 
-- `cache`, `success`, and `ttft` metrics are rounded half-up to two decimal places before sorting and publication; equal published metrics tie.
+- `cost`, `cache`, `success`, and `ttft` metrics are rounded half-up to two decimal places before sorting and publication; equal published metrics tie.
 - Ties receive standard competition ranks (`1, 1, 3`) and are ordered deterministically by stable `client_id` without altering rank.
 - Each board is truncated to the **Top 100** only after evaluating all candidates and scoring references, without expanding ties beyond 100.
 - Metrics reflect self-reported client data and are not controlled performance certifications or SLA guarantees.
 
 ## Web UI Presentation
 
-- The web dashboard exposes all five boards across `today`, `yesterday`, `week`, and `month` (defaulting to `overall/today`), with distinct loading, empty, and error states. While a reload is pending or failing, any retained table keeps its own board, period, and `generated_at` label.
+- The web dashboard exposes all six boards across `today`, `yesterday`, `week`, and `month` (defaulting to `overall/today`), with distinct loading, empty, and error states. While a reload is pending or failing, any retained table keeps its own board, period, and `generated_at` label.
 - Participant avatars default to the seat's allowlisted GitHub `avatar_url` (loaded with `referrerpolicy="no-referrer"`), falling back cleanly through the seat's built-in catalog `avatar_id`, the catalog default avatar, and the neutral brand mark if GitHub's avatar is absent or fails to load.
-- Numeric columns use aligned tabular figures. Token and request counts use compact `K` (`1,000`), `M` (`1,000,000`), and `B` (`1,000,000,000`) units computed with exact `BigInt` integer arithmetic before rounding to two decimals—never converting int64 counters through JavaScript `Number`.
+- Numeric columns use aligned tabular figures. Token and request counts use compact `K` (`1,000`), `M` (`1,000,000`), and `B` (`1,000,000,000`) units computed with exact `BigInt` integer arithmetic before rounding to two decimals—never converting int64 counters through JavaScript `Number`. Total cost renders exact comma-grouped USD (`$1,234.56`) below `$1,000,000` and compact `BigInt`-scaled `$1.23 M` / `$1.23 B` at or above `$1,000,000`, with the full comma-grouped `$… USD` value in the tooltip.
 - Durations adapt across `ms`, `s`, `m`, `h`, and `d`; positive sub-millisecond values show `<1 ms` (or `0 ms` when rounded to `0.00`), and missing or nonpositive values show `—`. Numbers and units are separated by a space (`1.20 B`, `99.00 %`, `1.75 s`).
 - Compact formatting is display-only and does not affect API precision, scoring, or tie-breaking.

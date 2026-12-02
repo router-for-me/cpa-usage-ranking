@@ -2,7 +2,7 @@
 // counters. Never pass an int64 counter through Number before scaling it.
 import { getLocale, getMessages, type Locale } from './i18n'
 
-export type MetricKind = 'count' | 'duration' | 'percent' | 'points'
+export type MetricKind = 'count' | 'currency' | 'duration' | 'percent' | 'points'
 
 export function formatCount(value: string): string {
   if (!/^\d+$/.test(value)) return value
@@ -16,6 +16,24 @@ export function formatCount(value: string): string {
     scaled = (count * 100n + units[index].base / 2n) / units[index].base
   }
   return `${scaled / 100n}.${String(scaled % 100n).padStart(2, '0')} ${units[index].suffix}`
+}
+
+export function formatCurrency(value: string): string {
+  if (!/^\d+(?:\.\d+)?$/.test(value)) return value
+  const [wholeRaw, fraction = ''] = value.split('.')
+  const cents = BigInt(wholeRaw) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2))
+  const whole = cents / 100n
+  if (whole < 1000000n) {
+    return `$${whole.toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`
+  }
+  const units = [{ base: 100000000n, suffix: 'M' }, { base: 100000000000n, suffix: 'B' }]
+  let index = cents >= units[1].base ? 1 : 0
+  let scaled = (cents * 100n + units[index].base / 2n) / units[index].base
+  if (scaled >= 100000n && index < units.length - 1) {
+    index++
+    scaled = (cents * 100n + units[index].base / 2n) / units[index].base
+  }
+  return `$${scaled / 100n}.${String(scaled % 100n).padStart(2, '0')} ${units[index].suffix}`
 }
 
 export function formatDuration(value: string): string {
@@ -56,6 +74,7 @@ export function formatDuration(value: string): string {
 export function formatMetric(value: string | null | undefined, kind: MetricKind, locale: Locale = getLocale()): string {
   if (value == null) return '—'
   if (kind === 'count') return formatCount(value)
+  if (kind === 'currency') return formatCurrency(value)
   if (kind === 'duration') return formatDuration(value)
   return `${value}${kind === 'percent' ? ' %' : ` ${getMessages(locale).table.pointsUnit}`}`
 }
@@ -63,5 +82,11 @@ export function formatMetric(value: string | null | undefined, kind: MetricKind,
 export function exactMetric(value: string | null | undefined, kind: MetricKind, locale: Locale = getLocale()): string {
   if (value == null) return '—'
   if (kind === 'count') return /^\d+$/.test(value) ? BigInt(value).toLocaleString('en-US') : value
+  if (kind === 'currency') {
+    if (!/^\d+(?:\.\d+)?$/.test(value)) return value
+    const [wholeRaw, fraction] = value.split('.')
+    const formattedWhole = BigInt(wholeRaw).toLocaleString('en-US')
+    return `$${fraction !== undefined ? `${formattedWhole}.${fraction}` : formattedWhole} USD`
+  }
   return `${value}${kind === 'duration' ? ' ms' : kind === 'percent' ? ' %' : ` ${getMessages(locale).table.pointsUnit}`}`
 }

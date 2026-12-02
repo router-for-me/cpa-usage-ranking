@@ -220,7 +220,7 @@ test('ordinary admin excludes and restores globally while ban remains independen
       }
       await staff.screenshot({ path: info.outputPath(`managed-board-${width}.png`), fullPage: true })
     }
-    for (const board of ['Token Usage', 'Cache Reuse', 'Reliability', 'First-Token Latency']) {
+    for (const board of ['Token Usage', 'Total Cost', 'Cache Reuse', 'Reliability', 'First-Token Latency']) {
       await staff.getByRole('button', { name: board, exact: true }).click()
       await expect(staff.getByRole('row').filter({ hasText: name }).getByRole('button', { name: 'Exclude' })).toBeVisible()
       expect(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
