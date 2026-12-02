@@ -304,6 +304,10 @@ func NewManager(ctx context.Context, writer *sql.DB, opts ManagerOptions) (*Mana
 	if err != nil {
 		return nil, err
 	}
+	if !supportsCostPricing(activeCatalog) {
+		logger.Warn("model catalog currency or price_unit unsupported for cost leaderboard; cost board disabled",
+			"currency", activeCatalog.Currency(), "price_unit", activeCatalog.PriceUnit())
+	}
 	snap := buildSnapshot(registry, activeJSON, len(activeCatalog.models), now().UTC())
 	stopCtx, stopCancel := context.WithCancel(context.Background())
 	m := &Manager{
@@ -540,6 +544,10 @@ func (m *Manager) doRefresh() (RefreshResult, error) {
 
 	next := buildSnapshot(reg, body, len(catalog.models), m.now().UTC())
 	m.current.Store(next)
+	if !supportsCostPricing(catalog) {
+		m.logger.Warn("model catalog currency or price_unit unsupported for cost leaderboard; cost board disabled",
+			"currency", catalog.Currency(), "price_unit", catalog.PriceUnit())
+	}
 	m.remoteETag = responseETag
 	m.initialSynced.Store(true)
 	if m.onUpdated != nil {

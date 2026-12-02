@@ -53,8 +53,10 @@ type Model struct {
 // Catalog is immutable after loading; lookup is ASCII case-insensitive while
 // preserving original canonical names for storage and display.
 type Catalog struct {
-	models []Model
-	byName map[string]int
+	currency  string
+	priceUnit string
+	models    []Model
+	byName    map[string]int
 }
 
 func asciiLower(s string) string {
@@ -109,17 +111,25 @@ func LoadBytes(data []byte) (*Catalog, error) {
 	if err := decodeJSON(data, &input); err != nil {
 		return nil, fmt.Errorf("decode model catalog: %w", err)
 	}
-	// currency 与 price_unit 仅为非运行时参考元数据，缺省时补齐默认值，不阻止服务启动。
-	if strings.TrimSpace(input.Currency) == "" {
-		input.Currency = "USD"
+	// currency 与 price_unit 为可选元数据，缺省时按约定补齐为 USD / per_million_tokens；
+	// 允许自定义目录使用其他币种或计价单位加载（不阻止启动），总价榜仅对 USD + per_million_tokens 启用计价。
+	currency := strings.TrimSpace(input.Currency)
+	if currency == "" {
+		currency = costCurrency
 	}
-	if strings.TrimSpace(input.PriceUnit) == "" {
-		input.PriceUnit = "per_million_tokens"
+	priceUnit := strings.TrimSpace(input.PriceUnit)
+	if priceUnit == "" {
+		priceUnit = costPriceUnit
 	}
 	if input.Models == nil {
 		return nil, fmt.Errorf("model catalog: models must be an array")
 	}
-	catalog := &Catalog{models: make([]Model, len(*input.Models)), byName: make(map[string]int)}
+	catalog := &Catalog{
+		currency:  currency,
+		priceUnit: priceUnit,
+		models:    make([]Model, len(*input.Models)),
+		byName:    make(map[string]int),
+	}
 	// 先占用所有标准名，再处理别名，避免配置顺序影响跨模型大小写冲突检查。
 	for i, item := range *input.Models {
 		name := item.Name
@@ -208,6 +218,22 @@ func decimal(value string) bool {
 		}
 	}
 	return true
+}
+
+// Currency returns the catalog's normalized currency metadata (defaults to "USD").
+func (c *Catalog) Currency() string {
+	if c == nil {
+		return ""
+	}
+	return c.currency
+}
+
+// PriceUnit returns the catalog's normalized price unit metadata (defaults to "per_million_tokens").
+func (c *Catalog) PriceUnit() string {
+	if c == nil {
+		return ""
+	}
+	return c.priceUnit
 }
 
 // List returns a deep copy so callers cannot change the validated catalog.

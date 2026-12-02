@@ -111,6 +111,9 @@ func TestRelaxedCatalogMetadataAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("relaxed catalog rejected: %v", err)
 	}
+	if catalog.Currency() != "EUR" || catalog.PriceUnit() != "per_1k_tokens" {
+		t.Fatalf("expected preserved metadata EUR/per_1k_tokens, got %q / %q", catalog.Currency(), catalog.PriceUnit())
+	}
 	entries := catalog.List()
 	if len(entries) != 4 {
 		t.Fatalf("expected 4 models, got %d", len(entries))
@@ -127,9 +130,13 @@ func TestRelaxedCatalogMetadataAndDefaults(t *testing.T) {
 	if entries[3].Name != "a-\ufffd" || len(entries[3].Aliases) != 1 || entries[3].Aliases[0] != "b-\ufffd" {
 		t.Fatalf("expected replacement rune for lone surrogates, got %+v", entries[3])
 	}
-	// 顶层省略 currency 与 price_unit 也应正常加载。
-	if _, err := loadCatalog(t, `{"models":[{"model_name":"omitted-meta"}]}`); err != nil {
+	// 顶层省略 currency 与 price_unit 也应正常加载，并补齐默认 USD / per_million_tokens。
+	omitted, err := loadCatalog(t, `{"models":[{"model_name":"omitted-meta"}]}`)
+	if err != nil {
 		t.Fatalf("omitted metadata rejected: %v", err)
+	}
+	if omitted.Currency() != "USD" || omitted.PriceUnit() != "per_million_tokens" {
+		t.Fatalf("expected default metadata USD/per_million_tokens, got %q / %q", omitted.Currency(), omitted.PriceUnit())
 	}
 }
 

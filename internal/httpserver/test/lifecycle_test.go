@@ -942,4 +942,23 @@ func TestCostLeaderboardReflectsModelCatalogHotRefresh(t *testing.T) {
 	if len(second.Entries) != 1 || second.Entries[0].ClientID != strconv.FormatInt(seat.ID, 10) || second.Entries[0].Metric != "4.20" {
 		t.Fatalf("v2 cost board after hot refresh = %+v, want 4.20", second.Entries)
 	}
+
+	// 热更新为非 per_million_tokens 单位目录时，目录仍成功切换且 usage 榜保持可用，总价榜清空而不发布错误 USD 估算。
+	v3 := `{"currency":"USD","price_unit":"per_1k_tokens","models":[{"model_name":"alpha","alias":[],"prices":{"default":{"input":"0.004","output":"0.02","cache_read":"0.0004","cache_write":null}}}]}`
+	currentCatalog.Store(v3)
+	when = when.Add(time.Second)
+	clock.Store(when.UnixNano())
+	res, err = mgr.Refresh(ctx)
+	if err != nil || !res.Updated {
+		t.Fatalf("incompatible-unit model refresh failed: res=%+v err=%v", res, err)
+	}
+	f.waitRound(t, when)
+
+	third := f.readBoard(t, "cost", "today")
+	if len(third.Entries) != 0 {
+		t.Fatalf("v3 incompatible price_unit should disable cost board, got %+v", third.Entries)
+	}
+	if usage := f.readBoard(t, "usage", "today"); len(usage.Entries) != 1 || usage.Entries[0].Metric != "1100000" {
+		t.Fatalf("usage board should remain intact after incompatible cost-unit refresh: %+v", usage.Entries)
+	}
 }

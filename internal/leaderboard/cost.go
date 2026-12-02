@@ -80,7 +80,7 @@ func cmpCost(a, b costAmount) int {
 // scoreCost 按当前轮次固定的模型目录 default 参考单价计算每位候选席位的预估总价（USD）。
 // 仅对守恒校验通过的 model_id>0 明细行计价；缺价模型、免费模型与 model_id=0 兜底行不伪造费用。
 func scoreCost(ctx context.Context, all []*candidate, s statistics.Snapshot, registry *models.Registry) error {
-	if len(all) == 0 || registry == nil {
+	if len(all) == 0 || !registry.HasPricing() {
 		return nil
 	}
 	for i, c := range all {

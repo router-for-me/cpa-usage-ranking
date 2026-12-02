@@ -91,6 +91,7 @@
 
 每轮榜单缓存构建时，`cost` 使用本轮固定的只读 `models.json` 目录（`prices.default`，单位为每百万 Token 美元单价）与精确十进制整数算术汇总每位席位的预估美元总价：
 
+- 仅当生效目录声明（或缺省默认）`currency: "USD"` 且 `price_unit: "per_million_tokens"`（忽略首尾空白与 ASCII 大小写）时启用总价榜计价；声明其他币种或计价单位的自定义目录仍可正常加载用于模型匹配与相对档位评分，但 `cost` 榜保持为空，避免将非美元或非百万 Token 单价错误换算为美元展示。
 - 对每条通过守恒校验的 `model_id > 0` 明细行，Token 不重复计费：`cache_read_tokens` 与 `cache_write_tokens` 钳制在 `input_tokens` 范围内，普通未命中输入为 `uncached_input = input_tokens - cache_read_tokens - cache_write_tokens`；`output_tokens` 已包含 `reasoning_tokens`，统一按 `default.output` 计价一次；未分类余量（`total_tokens - input_tokens - output_tokens`）不猜测计价。
 - 当 `default.cache_read` 或 `default.cache_write` 为 `null`（例如按普通输入价计费缓存写入或不支持提示词缓存的模型）时，对应 Token 类别自动回退至同模型 `default.input` 单价；未定价模型、显式免费（`"0"`）模型、非 `default` 档位（`priority`/`flex`）以及未归属的 `model_id = 0` 兜底行（含明细读取超预算降级）计为 `$0` 且不导致构建失败。
 - 各模型精确费用累加后按**四舍五入保留两位小数（`0.01 USD`）**输出不含货币符号的十进制字符串（如 `"123.45"`）。仅舍入前存在严格大于零已定价消耗的席位进入 `cost` 榜（排除纯免费与纯未定价席位）。结果基于官方标准价目录估算，不构成真实账单。

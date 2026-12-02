@@ -353,3 +353,67 @@ func TestRegistryPricingMetaFromProductionCatalog(t *testing.T) {
 		t.Fatal("glm-5.4 with all-null prices should not return PricingMeta")
 	}
 }
+
+func TestRegistryPricingMetaRequiresUSDPerMillionTokens(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name      string
+		raw       string
+		wantPrice bool
+	}{
+		{
+			name:      "non-USD currency excluded",
+			raw:       `{"currency":"EUR","price_unit":"per_million_tokens","models":[{"model_name":"alpha","prices":{"default":{"input":"5","output":"25"}}}]}`,
+			wantPrice: false,
+		},
+		{
+			name:      "non-million token unit excluded",
+			raw:       `{"currency":"USD","price_unit":"per_1k_tokens","models":[{"model_name":"alpha","prices":{"default":{"input":"0.005","output":"0.025"}}}]}`,
+			wantPrice: false,
+		},
+		{
+			name:      "both currency and unit incompatible excluded",
+			raw:       `{"currency":"EUR","price_unit":"per_1k_tokens","models":[{"model_name":"alpha","prices":{"default":{"input":"0.005","output":"0.025"}}}]}`,
+			wantPrice: false,
+		},
+		{
+			name:      "trimmed case-insensitive USD per_million_tokens accepted",
+			raw:       `{"currency":" usd ","price_unit":" PER_MILLION_TOKENS ","models":[{"model_name":"alpha","prices":{"default":{"input":"5","output":"25"}}}]}`,
+			wantPrice: true,
+		},
+		{
+			name:      "omitted metadata defaults to USD per_million_tokens",
+			raw:       `{"models":[{"model_name":"alpha","prices":{"default":{"input":"5","output":"25"}}}]}`,
+			wantPrice: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openModelDB(t, filepath.Join(t.TempDir(), "meta.db"))
+			cat, err := models.LoadBytes([]byte(tc.raw))
+			if err != nil {
+				t.Fatalf("LoadBytes failed: %v", err)
+			}
+			reg, err := models.Register(ctx, db.Writer, cat)
+			if err != nil {
+				t.Fatalf("Register failed: %v", err)
+			}
+			id := modelID(t, reg, "alpha")
+			if reg.HasPricing() != tc.wantPrice {
+				t.Fatalf("HasPricing() = %v, want %v", reg.HasPricing(), tc.wantPrice)
+			}
+			meta, ok := reg.PricingMeta(id)
+			if ok != tc.wantPrice {
+				t.Fatalf("PricingMeta() ok = %v (%+v), want %v", ok, meta, tc.wantPrice)
+			}
+			if tc.wantPrice && (meta.Input.String() != "5" || meta.Output.String() != "25" || meta.CacheRead.String() != "5" || meta.CacheWrite.String() != "5") {
+				t.Fatalf("unexpected pricing meta: %+v", meta)
+			}
+			// 非 USD 或非 per_million_tokens 目录仍保留相对档位评分能力，不影响综合总榜与入库。
+			if _, ok := reg.ScoringMeta(id); !ok {
+				t.Fatal("expected ScoringMeta to remain populated for relaxed catalog")
+			}
+		})
+	}
+}

@@ -7,7 +7,11 @@ import (
 	"strings"
 )
 
-const maxPriceFracDigits = 24
+const (
+	costCurrency       = "USD"
+	costPriceUnit      = "per_million_tokens"
+	maxPriceFracDigits = 24
+)
 
 var pow10Uint64 = [...]uint64{
 	1,
@@ -140,7 +144,17 @@ func (m PricingMeta) HasAny() bool {
 	return m.Input.valid || m.Output.valid || m.CacheRead.valid || m.CacheWrite.valid
 }
 
+func supportsCostPricing(catalog *Catalog) bool {
+	if catalog == nil {
+		return false
+	}
+	return asciiLower(catalog.currency) == "usd" && asciiLower(catalog.priceUnit) == "per_million_tokens"
+}
+
 func buildPricingMeta(catalog *Catalog, ids map[string]int64) map[int64]PricingMeta {
+	if !supportsCostPricing(catalog) {
+		return nil
+	}
 	result := make(map[int64]PricingMeta, len(catalog.models))
 	for _, model := range catalog.models {
 		id, ok := ids[model.Name]

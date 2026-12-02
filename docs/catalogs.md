@@ -40,7 +40,7 @@ After opening SQLite, the server checks the persisted catalog path `<dir(RANKING
 
 ### Schema and Reference Prices
 
-- Top-level fields: optional reference metadata `currency` (defaults to `"USD"`) and `price_unit` (defaults to `"per_million_tokens"`), plus required `models` (array of `{model_name, alias?, prices?}`; `alias` and `prices` may be omitted).
+- Top-level fields: optional reference metadata `currency` (defaults to `"USD"`) and `price_unit` (defaults to `"per_million_tokens"`), plus required `models` (array of `{model_name, alias?, prices?}`; `alias` and `prices` may be omitted). Custom catalogs with other `currency` or `price_unit` values still load for model matching, but `cost` leaderboard pricing is enabled only for `USD` + `per_million_tokens`.
 - Names must be unique across models (ASCII case-insensitively); an alias cannot occupy another model's canonical name or alias.
 - `prices` optionally maps `default`, `priority`, and `flex` tiers to `{input, output, cache_read, cache_write}` non-negative decimal strings (`null`/omitted means unknown, `"0"` means explicitly free; missing tiers do not inherit `default`; unknown or `null` tier entries are ignored).
 - Price tiers are reference metadata only—they are **not** a reporting or statistics dimension (any `service_tier` field in daily reports is ignored), and no real billing or invoicing is performed. Only the `default` price entry is used during leaderboard builds to derive a compressed model tier factor and cache-capability flag for the `overall` leaderboard and estimated USD total spend for the `cost` leaderboard (see [Leaderboards and Scoring](leaderboards.md#total-cost-calculation-cost)).

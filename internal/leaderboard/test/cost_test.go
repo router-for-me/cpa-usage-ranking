@@ -321,3 +321,39 @@ func TestCostClampingAndExtremeBoundaries(t *testing.T) {
 		t.Fatal("canceled build with models succeeded")
 	}
 }
+
+func TestCostExcludedForIncompatibleCatalogCurrencyOrUnit(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{
+			name: "EUR currency",
+			raw:  `{"currency":"EUR","price_unit":"per_million_tokens","models":[{"model_name":"alpha","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":null}}}]}`,
+		},
+		{
+			name: "per_1k_tokens unit",
+			raw:  `{"currency":"USD","price_unit":"per_1k_tokens","models":[{"model_name":"alpha","alias":[],"prices":{"default":{"input":"0.005","output":"0.025","cache_read":"0.0005","cache_write":null}}}]}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reg := registerTestModels(t, tc.raw)
+			alphaID := mustModelID(t, reg, "alpha")
+			s := snapshot()
+			addModelRows(&s, 1, map[int64]reports.Metrics{
+				alphaID: {
+					TotalTokens: 1_500_000, InputTokens: 1_000_000, OutputTokens: 500_000,
+					CacheReadTokens: 200_000, RequestCount: 100, SuccessCount: 100,
+				},
+			})
+			boards := buildWithModels(t, s, reg)
+			if len(boards[leaderboard.Cost]) != 0 {
+				t.Fatalf("expected empty cost board for incompatible catalog (%s), got %+v", tc.name, boards[leaderboard.Cost])
+			}
+			if len(boards[leaderboard.Usage]) != 1 || len(boards[leaderboard.Overall]) != 1 {
+				t.Fatalf("usage/overall should remain available for %s: usage=%d overall=%d", tc.name, len(boards[leaderboard.Usage]), len(boards[leaderboard.Overall]))
+			}
+		})
+	}
+}

@@ -113,7 +113,12 @@ func (r *Registry) ScoringMeta(id int64) (ScoringMeta, bool) {
 	return meta, true
 }
 
-// PricingMeta 返回指定模型 ID 的只读默认参考单价；未命中、未定价或注册表为空时返回 false。
+// HasPricing 报告当前注册表是否包含可用于总价榜（USD / per_million_tokens）的参考单价。
+func (r *Registry) HasPricing() bool {
+	return r != nil && len(r.pricing) > 0
+}
+
+// PricingMeta 返回指定模型 ID 的只读默认参考单价；未命中、未定价或目录币种/单位不兼容时返回 false。
 func (r *Registry) PricingMeta(id int64) (PricingMeta, bool) {
 	if r == nil || id <= 0 {
 		return PricingMeta{}, false
