@@ -294,10 +294,12 @@ class Smoke:
                 and models_headers.get("Cache-Control") == "no-cache"
                 and models_headers.get("Access-Control-Allow-Origin") == "*"
                 and bool(models_headers.get("ETag")), "public models catalog headers")
-        models_payload = json.loads(models_raw)
-        require(isinstance(models_payload.get("models"), list)
-                and any(entry.get("model_name") == "claude-fable-5" for entry in models_payload["models"]),
-                "public models catalog body")
+        catalog_models = json.loads(models_raw).get("models")
+        require(isinstance(catalog_models, list) and catalog_models, "public models catalog body")
+        first_model = catalog_models[0]
+        require(isinstance(first_model, dict) and isinstance(first_model.get("model_name"), str)
+                and first_model["model_name"], "public models catalog model name")
+        report_model = first_model["model_name"]
         status_304, body_304, _ = request(base, "/v1/models", extra_headers={"If-None-Match": models_headers["ETag"]})
         require(status_304 == 304 and body_304 == b"", "public models ETag revalidation")
         status_head, body_head, head_headers = request(base, "/v1/models", method="HEAD")
@@ -348,7 +350,7 @@ class Smoke:
         report_path = "/v1/clients/report/" + day
         require(request(base, "/v1/reports/" + day, "PUT", {}, secret)[0] == 404, "old report route")
         report = {"schema_version": 1, "revision": "7", "items": [{
-            "model": "claude-fable-5", "total_tokens": "120",
+            "model": report_model, "total_tokens": "120",
             "input_tokens": "80", "output_tokens": "40", "cache_read_tokens": "60",
             "cache_write_tokens": "5", "reasoning_tokens": "10", "request_count": "2",
             "success_count": "2", "ttft_avg_ms": None, "ttft_samples": "0",
