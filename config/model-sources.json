@@ -18,27 +18,28 @@
   "review_changes": [
     "2026-11-27: refresh catalog for active mainstream general/coding LLMs across OpenAI (GPT-5.2..6.2), Anthropic (Claude 4.5..5.5), Google Gemini (2.5..4), Alibaba Qwen (3.5..4, Coder, evergreen), DeepSeek (V3.2..V4.1), xAI Grok (4.20..4.7), Z.ai GLM (4.7..5.4), Moonshot Kimi (K2.6..K3.1), MiniMax (M2.7..M3.1), ByteDance Doubao Seed (2.0..2.1), Tencent Hunyuan (Hy4), Meta Muse, and Mistral.",
     "2026-11-27: exclude obscure vendors (command-a-plus, mimo-*, step-*), restricted industry/whitelist SKUs (healthcare/law/cyber/rosalind/mythos), non-LLM image/audio endpoints, and retired 2024-2025 legacy models.",
-    "2026-11-27: enforce official non-promotional list USD prices, shorter cache_write TTLs (Anthropic/Kimi 5m, OpenAI 30m), and explicit Gemini thinking-intensity aliases."
+    "2026-11-27: enforce official non-promotional list USD prices, shorter cache_write TTLs (Anthropic/Kimi 5m, OpenAI 30m), and explicit Gemini thinking-intensity aliases.",
+    "2026-12-02: add the separate Codex and Antigravity safety-review IDs. Record zero for Codex Auto-review with ChatGPT sign-in and leave Sonar pricing unknown."
   ],
   "counts": {
-    "models": 133,
+    "models": 135,
     "aliases": 411,
-    "models_with_official_prices": 128,
+    "models_with_official_prices": 129,
     "models_with_reference_fallback_prices": 4,
-    "models_with_all_prices_unknown": 1,
-    "non_null_price_fields": 655,
+    "models_with_all_prices_unknown": 2,
+    "non_null_price_fields": 659,
     "groups": {
       "anthropic": 15,
       "deepseek": 3,
       "doubao": 8,
       "glm": 11,
-      "google": 16,
+      "google": 17,
       "hunyuan": 2,
       "kimi": 7,
       "meta": 5,
       "minimax": 4,
       "mistral": 8,
-      "openai": 20,
+      "openai": 21,
       "qwen": 26,
       "xai": 8
     }
@@ -603,6 +604,36 @@
           "output": "0.9",
           "cache_read": "0.03",
           "cache_write": null
+        }
+      }
+    },
+    "codex-auto-review": {
+      "price_source_key": "official:https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan",
+      "source_keys": [
+        "codex-auto-review"
+      ],
+      "official_url": "https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://github.com/openai/codex/blob/main/codex-rs/model-provider/src/provider.rs",
+        "https://x.com/OpenAI/status/2082878180478910571"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0",
+          "output": "0",
+          "cache_read": "0",
+          "cache_write": "0"
+        }
+      },
+      "detail": "OpenAI announced GPT-5.6 Luna as the reviewer on July 30, 2026. Auto-review safety checks are free and do not count toward usage limits with ChatGPT sign-in. The Codex OpenAI provider requests gpt-5.6-luna by default for API-key authentication.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "0",
+          "output": "0",
+          "cache_read": "0",
+          "cache_write": "0"
         }
       }
     },
@@ -1890,6 +1921,19 @@
           "cache_write": null
         }
       }
+    },
+    "gemini-4-hydrogen-sonar": {
+      "price_source_key": null,
+      "source_keys": [
+        "gemini-4-hydrogen-sonar"
+      ],
+      "official_url": "https://antigravity.google/pricing",
+      "reference_url": "https://github.com/router-for-me/CLIProxyAPI/issues/7652",
+      "official_id_urls": [],
+      "source_prices": {},
+      "detail": "Antigravity catalog and client observations indicate a Gemini 4 Hydrogen variant for background tool safety review. Google has not documented the exact backing model or published a rate for this ID. Public Gemini 4 Hydrogen rates apply to the general-purpose model.",
+      "source_group": "google",
+      "accepted_prices": {}
     },
     "gemini-4-neon": {
       "price_source_key": "official:https://ai.google.dev/gemini-api/docs/pricing",

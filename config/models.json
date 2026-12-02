@@ -277,6 +277,17 @@
       }
     },
     {
+      "model_name": "codex-auto-review",
+      "prices": {
+        "default": {
+          "input": "0",
+          "output": "0",
+          "cache_read": "0",
+          "cache_write": "0"
+        }
+      }
+    },
+    {
       "model_name": "deepseek-v3.2",
       "alias": [
         "DeepSeek-V3.2",
@@ -940,6 +951,9 @@
           "cache_write": null
         }
       }
+    },
+    {
+      "model_name": "gemini-4-hydrogen-sonar"
     },
     {
       "model_name": "gemini-4-neon",
