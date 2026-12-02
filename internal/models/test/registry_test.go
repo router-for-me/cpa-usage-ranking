@@ -162,3 +162,90 @@ func TestConcurrentRegistrationAndDictionaryConstraints(t *testing.T) {
 		t.Fatalf("unexpected dictionary rows: %d, %v", count, err)
 	}
 }
+
+func TestRegistryScoringMeta(t *testing.T) {
+	db := openModelDB(t, filepath.Join(t.TempDir(), "scoring.db"))
+	hugeDigits := strings.Repeat("9", 400)
+	reg := register(t, db,
+		item("free-flash", nil, `{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}`),
+		item("free-nocache", nil, `{"default":{"input":"0","output":"0","cache_read":null,"cache_write":null}}`),
+		item("cheap-mini", nil, `{"default":{"input":"0.05","output":"0.2","cache_read":"0.005","cache_write":null}}`),
+		item("mid-coder", nil, `{"default":{"input":"1","output":"5","cache_read":"0.1","cache_write":null}}`),
+		item("pro-nocache", nil, `{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null}}`),
+		item("huge-nocache", nil, `{"default":{"input":"`+hugeDigits+`","output":"`+hugeDigits+`","cache_read":null,"cache_write":null}}`),
+		item("partial-input-only", nil, `{"default":{"input":"2","output":null,"cache_read":null,"cache_write":null}}`),
+		item("unpriced", nil, `{"default":{"input":null,"output":null,"cache_read":null,"cache_write":null}}`),
+	)
+
+	var nilReg *models.Registry
+	if meta, ok := nilReg.ScoringMeta(1); ok || meta != models.DefaultScoringMeta() {
+		t.Fatalf("nil registry meta = %+v, %v", meta, ok)
+	}
+	if meta, ok := reg.ScoringMeta(0); ok || meta != models.DefaultScoringMeta() {
+		t.Fatalf("model_id=0 meta = %+v, %v", meta, ok)
+	}
+	if meta, ok := reg.ScoringMeta(99999); ok || meta != models.DefaultScoringMeta() {
+		t.Fatalf("unknown model_id meta = %+v, %v", meta, ok)
+	}
+
+	freeMeta, ok := reg.ScoringMeta(modelID(t, reg, "free-flash"))
+	if !ok || freeMeta.TierFactor != 0.35 || !freeMeta.CacheCapable {
+		t.Fatalf("free-flash meta = %+v, %v", freeMeta, ok)
+	}
+	freeNoCacheMeta, ok := reg.ScoringMeta(modelID(t, reg, "free-nocache"))
+	if !ok || freeNoCacheMeta.TierFactor != 0.35 || freeNoCacheMeta.CacheCapable {
+		t.Fatalf("free-nocache meta = %+v, %v", freeNoCacheMeta, ok)
+	}
+	cheapMeta, ok := reg.ScoringMeta(modelID(t, reg, "cheap-mini"))
+	if !ok || cheapMeta.TierFactor != 0.50 || !cheapMeta.CacheCapable {
+		t.Fatalf("cheap-mini meta = %+v, %v", cheapMeta, ok)
+	}
+	midMeta, ok := reg.ScoringMeta(modelID(t, reg, "mid-coder"))
+	if !ok || midMeta.TierFactor != 1.0 || !midMeta.CacheCapable {
+		t.Fatalf("mid-coder meta = %+v, %v", midMeta, ok)
+	}
+	proMeta, ok := reg.ScoringMeta(modelID(t, reg, "pro-nocache"))
+	if !ok || proMeta.TierFactor != 1.80 || proMeta.CacheCapable {
+		t.Fatalf("pro-nocache meta = %+v, %v", proMeta, ok)
+	}
+	hugeMeta, ok := reg.ScoringMeta(modelID(t, reg, "huge-nocache"))
+	if !ok || hugeMeta.TierFactor != 1.80 || hugeMeta.CacheCapable {
+		t.Fatalf("huge-nocache overflow fell back instead of clamping high: %+v, %v", hugeMeta, ok)
+	}
+	partialMeta, ok := reg.ScoringMeta(modelID(t, reg, "partial-input-only"))
+	if !ok || partialMeta.TierFactor != 1.0 || !partialMeta.CacheCapable {
+		t.Fatalf("partial-input-only should stay neutral/cache-capable: %+v, %v", partialMeta, ok)
+	}
+	unpricedMeta, ok := reg.ScoringMeta(modelID(t, reg, "unpriced"))
+	if !ok || unpricedMeta.TierFactor != 1.0 || !unpricedMeta.CacheCapable {
+		t.Fatalf("unpriced meta = %+v, %v", unpricedMeta, ok)
+	}
+}
+
+func TestRegistryScoringMetaFromProductionCatalog(t *testing.T) {
+	db := openModelDB(t, filepath.Join(t.TempDir(), "prod-catalog.db"))
+	cat, err := models.Load(filepath.Join("..", "..", "..", "config", "models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(context.Background(), db.Writer, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opus, ok := reg.ScoringMeta(modelID(t, reg, "claude-opus-4-6"))
+	if !ok || opus.TierFactor <= 1.3 || opus.TierFactor > 1.8 || !opus.CacheCapable {
+		t.Fatalf("claude-opus-4-6 meta = %+v, %v", opus, ok)
+	}
+	pro, ok := reg.ScoringMeta(modelID(t, reg, "gpt-5.4-pro"))
+	if !ok || pro.TierFactor != 1.80 || pro.CacheCapable {
+		t.Fatalf("gpt-5.4-pro meta = %+v, %v", pro, ok)
+	}
+	free, ok := reg.ScoringMeta(modelID(t, reg, "glm-4.7-flash"))
+	if !ok || free.TierFactor != 0.35 || !free.CacheCapable {
+		t.Fatalf("glm-4.7-flash meta = %+v, %v", free, ok)
+	}
+	coder, ok := reg.ScoringMeta(modelID(t, reg, "qwen3-coder-plus"))
+	if !ok || coder.TierFactor < 0.99 || coder.TierFactor > 1.01 || !coder.CacheCapable {
+		t.Fatalf("qwen3-coder-plus meta = %+v, %v", coder, ok)
+	}
+}

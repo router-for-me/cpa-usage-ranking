@@ -550,3 +550,118 @@ func TestPublicReadOverflowedSeatCountsTowardCapacity(t *testing.T) {
 		}
 	}
 }
+
+func TestReadIncludeModelsAcrossSettledPendingAndVisibility(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alpha, _ := f.registry.CanonicalID("alpha")
+	beta, _ := f.registry.CanonicalID("beta")
+
+	f.put(t, f.a, "2026-12-30", 1, item("alpha", 10), item("beta", 5))
+	f.put(t, f.a, "2026-12-31", 1, item("alpha", 20))
+	f.put(t, f.b, "2026-12-31", 1, item("beta", 7))
+	if err := reports.AdvanceWindow(ctx, f.db.Writer, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	// 仅日结 2026-12-30，保留 2026-12-31 为未结日快照。
+	f.closeDay(t, "2026-12-30", f.a)
+
+	r := f.reader(t, 10)
+	if _, err := r.Read(ctx, statistics.Selection{Kind: periods.All, Day: "2026-12-31", ModelID: alpha, IncludeModels: true}); !errors.Is(err, statistics.ErrInvalidSelection) {
+		t.Fatalf("IncludeModels with positive ModelID err = %v, want ErrInvalidSelection", err)
+	}
+
+	// 未结单日：同时包含 model_id=0 总计和 model_id>0 明细且不重复相加。
+	daySnap, err := r.Read(ctx, statistics.Selection{Kind: periods.Day, Day: "2026-12-31", Public: true, IncludeModels: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, daySnap, f.a, 20)
+	if got := daySnap.ModelRows[f.a][alpha].TotalTokens; got != 20 || len(daySnap.ModelRows[f.a]) != 1 {
+		t.Fatalf("unsettled day model rows = %+v", daySnap.ModelRows[f.a])
+	}
+	if got := daySnap.ModelRows[f.b][beta].TotalTokens; got != 7 {
+		t.Fatalf("unsettled day seat b model rows = %+v", daySnap.ModelRows[f.b])
+	}
+
+	// 已结单日：period_stats kind='day' 仅保留 model_id=0 总计，ModelRows 保持为空而不报错。
+	settledDay, err := r.Read(ctx, statistics.Selection{Kind: periods.Day, Day: "2026-12-30", Public: true, IncludeModels: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, settledDay, f.a, 15)
+	if len(settledDay.ModelRows[f.a]) != 0 {
+		t.Fatalf("settled day unexpectedly returned model rows: %+v", settledDay.ModelRows[f.a])
+	}
+
+	// 跨周期合并（week / month / year / all）：合并已结 period_stats 与未结 daily_stats 的按模型明细。
+	for _, kind := range []string{periods.Week, periods.Month, periods.Year, periods.All} {
+		snap, err := r.Read(ctx, statistics.Selection{Kind: kind, Day: "2026-12-31", Public: true, IncludeModels: true})
+		if err != nil {
+			t.Fatalf("%s failed: %v", kind, err)
+		}
+		check(t, snap, f.a, 35)
+		if gotA, gotB := snap.ModelRows[f.a][alpha].TotalTokens, snap.ModelRows[f.a][beta].TotalTokens; gotA != 30 || gotB != 5 {
+			t.Fatalf("%s seat a model rows = alpha:%d beta:%d, want 30/5", kind, gotA, gotB)
+		}
+		if got := snap.ModelRows[f.b][beta].TotalTokens; got != 7 {
+			t.Fatalf("%s seat b model rows = %+v", kind, snap.ModelRows[f.b])
+		}
+	}
+
+	// 隐藏席位同时从 Rows 和 ModelRows 排除。
+	if _, err := f.db.Writer.ExecContext(ctx, `UPDATE clients SET ranking_hidden=1 WHERE id=?`, f.b); err != nil {
+		t.Fatal(err)
+	}
+	hiddenSnap, err := r.Read(ctx, statistics.Selection{Kind: periods.All, Day: "2026-12-31", Public: true, IncludeModels: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := hiddenSnap.Rows[f.b]; ok {
+		t.Fatal("hidden seat remained in Rows")
+	}
+	if _, ok := hiddenSnap.ModelRows[f.b]; ok {
+		t.Fatal("hidden seat remained in ModelRows")
+	}
+
+	// 明细行预算超限时：公开读安全降级为仅 model_id=0（不失败、不保留半截 ModelRows），内部读返回 ErrCapacity。
+	limitedPublic, err := r.Read(ctx, statistics.Selection{Kind: periods.All, Day: "2026-12-31", Public: true, IncludeModels: true, MaxModelRows: 1})
+	if err != nil {
+		t.Fatalf("public limited read failed: %v", err)
+	}
+	check(t, limitedPublic, f.a, 35)
+	if !limitedPublic.ModelRowsLimited || limitedPublic.ModelRows != nil {
+		t.Fatalf("expected ModelRowsLimited=true and nil ModelRows, got limited=%v rows=%+v", limitedPublic.ModelRowsLimited, limitedPublic.ModelRows)
+	}
+	if _, err := r.Read(ctx, statistics.Selection{Kind: periods.All, Day: "2026-12-31", Public: false, IncludeModels: true, MaxModelRows: 1}); !errors.Is(err, statistics.ErrCapacity) {
+		t.Fatalf("non-public limited read err = %v, want ErrCapacity", err)
+	}
+
+	// 只读连接池被占满且父 ctx 无截止时间时，Public + IncludeModels 获取连接仍须严格遵守 r.timeout 而不无限阻塞。
+	poolURI := url.URL{Scheme: "file", Path: f.path, RawQuery: "mode=ro"}
+	limitedDB, err := sql.Open("sqlite3", poolURI.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = limitedDB.Close() })
+	limitedDB.SetMaxOpenConns(1)
+	heldConn, err := limitedDB.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer heldConn.Close()
+	timedReader, err := statistics.NewReader(limitedDB, 100, 40*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 只读连接池被占满且父 ctx 无截止时间时，Public + IncludeModels 获取连接仍须严格遵守 r.timeout 而不无限阻塞；
+	// 挂载独立看门狗在超时回归时取消父 ctx（返回 Canceled 而非 DeadlineExceeded），避免回归导致测试永久挂死。
+	parentCtx, cancelWatchdog := context.WithCancel(context.Background())
+	defer cancelWatchdog()
+	watchdog := time.AfterFunc(2*time.Second, cancelWatchdog)
+	defer watchdog.Stop()
+	_, err = timedReader.Read(parentCtx, statistics.Selection{Kind: periods.All, Day: "2026-12-31", Public: true, IncludeModels: true})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("saturated pool Public+IncludeModels err = %v, want DeadlineExceeded", err)
+	}
+}

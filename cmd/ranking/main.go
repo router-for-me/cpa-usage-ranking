@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -88,6 +89,8 @@ func run(logger *slog.Logger) (err error) {
 		return fmt.Errorf("advance report window: %w", err)
 	}
 	var reportWriter *reports.Writer
+	var cacheService atomic.Pointer[cache.Cache]
+	var roundRegistry atomic.Pointer[models.Registry]
 	modelManager, err := models.NewManager(ctx, db.Writer, models.ManagerOptions{
 		Seed:            &modelSeed,
 		PersistPath:     models.PersistPath(cfg.SQLitePath),
@@ -97,10 +100,16 @@ func run(logger *slog.Logger) (err error) {
 		Register: func(regCtx context.Context, cat *models.Catalog) (*models.Registry, error) {
 			return registerModelsViaWriter(regCtx, db.Writer, reportWriter, cat)
 		},
+		OnUpdated: func() {
+			if cs := cacheService.Load(); cs != nil {
+				cs.RequestRefresh()
+			}
+		},
 	})
 	if err != nil {
 		return err
 	}
+	roundRegistry.Store(modelManager.Registry())
 	logger.Info("sqlite initialized")
 	repository := clients.NewRepository(db)
 	reportAdmission, err := reports.NewAdmission(cfg.ReportIngestion, nil)
@@ -142,22 +151,26 @@ func run(logger *slog.Logger) (err error) {
 	cacheOptions := cache.DefaultOptions()
 	cacheOptions.Interval = cfg.CacheRefreshInterval
 	cacheOptions.ItemTimeout = max(cacheOptions.ItemTimeout, cfg.StatisticsReadTimeout)
-	cacheService, err := cache.New(reader, leaderboard.Items(), cacheOptions, logger)
+	cacheOptions.OnRoundStart = func() {
+		roundRegistry.Store(modelManager.Registry())
+	}
+	cs, err := cache.New(reader, leaderboard.ItemsWithModels(roundRegistry.Load), cacheOptions, logger)
 	if err != nil {
 		return err
 	}
+	cacheService.Store(cs)
 	cacheCtx, stopCache := context.WithCancel(context.Background())
 	cacheDone := make(chan struct{})
 	go func() {
 		defer close(cacheDone)
-		if err := cacheService.Run(cacheCtx); err != nil && !errors.Is(err, context.Canceled) {
+		if err := cs.Run(cacheCtx); err != nil && !errors.Is(err, context.Canceled) {
 			logger.Error("cache worker stopped", "error", err.Error())
 		}
 	}()
 	defer func() { stopCache(); <-cacheDone }()
-	ready := readiness.NewWithRegistry(db, modelManager.Registry, catalog, cacheService)
+	ready := readiness.NewWithRegistry(db, modelManager.Registry, catalog, cs)
 	router := httpserver.NewRouterWithClientLimit(logger, ready.Ready, cfg.ClientAuthRequestsPerSecond)
-	httpserver.MountLeaderboards(router, cacheService)
+	httpserver.MountLeaderboards(router, cs)
 	httpserver.MountModels(router, modelManager)
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return fmt.Errorf("configure trusted proxies: %w", err)
@@ -177,7 +190,7 @@ func run(logger *slog.Logger) (err error) {
 	}
 	if err := httpserver.MountAdmin(router, adminService, frontend, logger, httpserver.AdminHTTPOptions{
 		AllowLocalHTTP: cfg.AdminAllowLocalHTTP, TrustedProxies: cfg.TrustedProxies, GroupIPv6By64: cfg.RegistrationIPv6By64,
-		RequestRefresh: cacheService.RequestRefresh,
+		RequestRefresh: cs.RequestRefresh,
 		Models:         modelManager,
 	}); err != nil {
 		return err
@@ -185,7 +198,7 @@ func run(logger *slog.Logger) (err error) {
 	if err := httpserver.MountReports(router, auth.NewAuthenticator(repository), reportAdmission, reportWriter, int64(cfg.ReportIngestion.MaxBodyBytes)); err != nil {
 		return err
 	}
-	httpserver.MountWithdraw(router, repository, cacheService.RequestRefresh)
+	httpserver.MountWithdraw(router, repository, cs.RequestRefresh)
 	var github *registration.GitHub
 	if cfg.GitHub != nil {
 		github, err = registration.NewGitHub(*cfg.GitHub, nil)
@@ -195,7 +208,7 @@ func run(logger *slog.Logger) (err error) {
 	}
 	registrationOptions := registration.DefaultOptions()
 	registrationOptions.Enabled = cfg.RegistrationEnabled && github != nil
-	registrationOptions.RequestRefresh = cacheService.RequestRefresh
+	registrationOptions.RequestRefresh = cs.RequestRefresh
 	registrationOptions.MaxSeatsPerGitHubAccount = cfg.MaxSeatsPerGitHubAccount
 	registrationOptions.AllowedReturnOrigins = cfg.RegistrationAllowedReturnOrigins
 	if cfg.GitHub != nil {

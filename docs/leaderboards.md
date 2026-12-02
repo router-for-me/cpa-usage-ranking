@@ -72,7 +72,7 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | `all` | API only | All-time cumulative totals |
 
 - Because the open reporting window includes UTC yesterday, `week` on Mondays and `month` on the 1st can still update until yesterday closes.
-- Eligibility requires an **enabled, non-hidden, non-withdrawn** seat with at least one accepted execution and either `success_count > 0` or `total_tokens > 0` in the selected UTC period (excluding all-failed zero-token seats; no minimum sample count or success rate threshold). Only all-model totals are used.
+- Eligibility requires an **enabled, non-hidden, non-withdrawn** seat with at least one accepted execution and either `success_count > 0` or `total_tokens > 0` in the selected UTC period (excluding all-failed zero-token seats; no minimum sample count or success rate threshold). The four single-metric boards (`usage`, `cache`, `success`, `ttft`) and `overall` `details` use all-model totals (`model_id = 0`), while the `overall` composite score additionally reads per-model rows (`model_id > 0`) in the same read-only snapshot (falling back to a neutral unattributed row only for any residual totals not covered by model rows, such as finalized single-day rows).
 - Seat profiles, flags, and statistics are read in one consistent SQLite snapshot; banned, hidden, and withdrawn seats are filtered **before** candidate limits and scoring references.
   - Hiding (`ranking_hidden`) still permits reports; banning (`disabled`) and [withdrawal](integration.md#withdraw-an-entire-seat) reject reports. See [Admin Console](admin.md) and [Storage & Caching](storage.md).
 
@@ -86,14 +86,46 @@ Percentages (`"0.00"`–`"100.00"`, clamped to `[0, 100%]`) and means are decima
 | `success` | Two-sided 95% Wilson lower bound (`0`–`100` points) | Requires `success_count > 0`; sorted descending |
 | `ttft` | Measured mean TTFT (`ms`) | Requires `ttft_samples > 0` and a strictly positive mean; sorted **ascending** (lower is better) |
 
-### Overall Composite Formula (Max 100 Points)
+### Overall Composite Formula (FCIS — Max 100 Points)
 
-- **Usage (40 pts)**: Mid-rank percentile among all eligible seats with positive `total_tokens` (equal totals share the same percentile); zero tokens earn `0`.
-- **Reliability (30 pts)**: Two-sided 95% Wilson score lower bound of `success_count / request_count` (not raw success percentage).
-- **Cache Reuse (20 pts)**: `cache_read_tokens / input_tokens` (exact integer arithmetic for half-up rounding, including near int64 bounds). Missing input earns `0`; measured zero cache read is valid (`0`).
-- **First-Token Latency (10 pts)**: `1 / (1 + mean / median_positive_mean)` multiplied by sample coverage (`ttft_samples / request_count`), using exact rational coverage with half-up rounding. Missing samples or a historical nonpositive mean earn zero response points and do not qualify for the TTFT board.
+The `overall` board uses a **Fair Case-Mix & Compute-Adjusted Composite Score (FCIS)** designed to compare diverse real-world workloads (long-context coding agents, stateless batch translation, deep reasoning, non-streaming clients, and open-weight vs. frontier models) while preserving incentive compatibility against unclassified-token omission, self-baseline inflation, selective telemetry dropping, and zero-success poisoning:
 
-Each weighted component is rounded **half-up to `0.01` points** before summation; missing components are not redistributed.
+1. **Compute-Equivalent Work Units ($W_i$)**:
+   - Each canonical model in `models.json` derives a read-only **model tier factor** $\tau_m$ from its `default` reference prices ($u_m = P^{\text{in}}_m + 0.25\, P^{\text{out}}_m$, evaluated in log space via $\ln(0.8\,P^{\text{in}}_m + 0.2\,P^{\text{out}}_m) + \ln(1.25)$ to avoid `float64` overflow): explicitly free models (`"0"`/`"0"`) use `0.35`, models without both `default.input` and `default.output` prices (or residual `model_id = 0` rows) use neutral `1.00`, extreme overflowed prices clamp to `1.80` (excluded from the catalog median), and finite positive priced models use $\operatorname{clamp}((u_m / u_{\text{med}})^{0.25},\; 0.50,\; 1.80)$ against the catalog median $u_{\text{med}}$.
+   - Cache capability (`CacheCapable`) is fixed strictly by the model catalog: models with both `default.input` and `default.output` present and `default.cache_read == null` are marked non-cacheable; all other models (including unpriced/partial-price and residual `model_id = 0` rows) default to cache-capable. Observed `cache_read_tokens` never flips a model's branch.
+   - For cache-capable models with `input_tokens > 0`, scenario-expected cacheability is estimated from average input depth $\bar{I}_{i,m} = I_{i,m} / \max(1, N_{i,m})$ and output-to-input ratio $O_{i,m} / I_{i,m}$:
+     $$\pi_{i,m}^{\text{exp}} = 0.94 \cdot \frac{\bar{I}_{i,m}}{\bar{I}_{i,m} + 8000} \cdot \frac{1}{1 + 4\,(O_{i,m} / I_{i,m})}$$
+   - Per-model compute-equivalent work combines effective input (discounted by scenario-expected cacheability at `0.10×`, never actual cache hits so improving cache reuse is strictly monotone), unclassified remainder $U_{i,m} = \max(0, T_{i,m} - I_{i,m} - O_{i,m})$ conservatively weighted at `0.10×` (so omitting `input_tokens` never outperforms honest classified reporting), and output tokens (`5.0×`):
+     $$W_i = \sum_m \tau_m \Big( I_{i,m}(1 - 0.90\,\pi_{i,m}^{\text{exp}}) + 0.10\, U_{i,m} + 5.0\, O_{i,m} \Big)$$
+     (for catalog non-cacheable models, $\pi_{i,m}^{\text{exp}} = 0$). If a seat's per-model rows fail integer conservation against `model_id = 0` totals (or overflow on summation), scoring falls back cleanly to the authoritative `model_id = 0` row.
+
+2. **Calibration Cohort & Usage Scale (`40` pts, $U_i \in [0, 1]$)**:
+   - Only **calibration-eligible seats** (two-sided 95% Wilson lower bound $w_i^- \ge 0.65$ and effective `success_count >= 30`) contribute to the usage frontier $W_{\text{ref}}$ and per-model/global speed baselines, preventing zero-success or unstable high-token seats from poisoning scores for healthy participants.
+   - Usage scale uses dimensionless frontier log normalization with whale winsorization ($4\,W_{(2)}$) and period floors (`day`: `80M`, `week`: `250M`, `month`: `600M`, `year`/`all`: `800M` work units), invariant to long-tail casual signups:
+     $$W_{\text{ref}} = \max\!\big(W_{\text{floor}},\; \min(W_{(1)},\; 4\, W_{(2)})\big), \qquad U_i = \min\!\left(1,\; \frac{\ln(1 + 500 \cdot W_i / W_{\text{ref}})}{\ln(501)}\right)$$
+
+3. **Reliability (`28` pts, $Q_i^{\text{rel}} \in [0, 1]$)**: Failure-sensitive curve built on the two-sided 95% Wilson lower bound $w_i^-$ of `success_count / request_count` (sharply distinguishing `95%–100%` success rates):
+   $$Q_i^{\text{rel}} = 0.40\, w_i^- + 0.60 \cdot \frac{1}{1 + (1 - w_i^-) / 0.05}$$
+
+4. **Leave-One-Out Case-Mix Standardized Responsiveness (`18` pts, $Q_i^{\text{spd}} \in [0, 1]$)**: Indirect standardization ($O/E$) with **leave-one-out (LOO)** baselines and hierarchical empirical Bayes shrinkage:
+   - Each calibration-eligible seat contributes per-model TTFT/E2E latency and workload to its model's baseline pool with a per-seat vote cap of `500` samples so no single giant seat monopolizes a model's benchmark. When scoring seat $i$, seat $i$'s own contribution is excluded via numerically stable prefix/suffix means from both the model pool and the tier-normalized global median prior (each seat's timing is normalized against the catalog neutral tier anchor `1.0` via $\max(0.25, \tau_m)$ and shrunk with `3` prior seats toward defaults `3000 ms` TTFT / `10000 ms` E2E latency, keeping the anchor completely independent of seat $i$'s model mix), and the model pool shrinks with $\kappa_{\text{model}} = 50$ toward $\text{prior} \cdot \max(0.25, \tau_m)$.
+   - Per-row workload factors clamp within `[0.50, 2.50]` using smoothing constants `10000` (TTFT load $q_{\text{TTFT}} = (I_{\text{effTTFT}} + 2\,R) / \max(1, N)$ with $I_{\text{effTTFT}} = I(1 - 0.85\,\pi^{\text{exp}})$ for cache-capable models) and `20000` (E2E latency load $q_{\text{lat}} = q_{\text{TTFT}} + 4\,O / \max(1, N)$), with default loads `20000` / `40000` when no peers exist.
+   - **Per-model independent scoring with isolated channels & monotone partial-coverage gating**: each model row is scored independently and weighted by its fixed request share ($N_{i,m} / N_i$) across separate TTFT (`70%`) and E2E latency (`30%`) channels—aggregate E2E latency is never substituted into the TTFT slot. For each channel, effective coverage is $\text{cov} = \min(1, \text{samples}_m / N_{i,m}) \cdot (S_i / N_i)$:
+     - When a channel covers all reported requests on that model row ($\text{samples}_m \ge N_{i,m} > 0$, since reports may also include timings for failed requests up to $N_{i,m}$), its $O/E$ shrinks toward `1.0` using sample confidence $\frac{n}{n + 30}$ and peer-comparison confidence $0.25 + 0.75 \cdot \frac{w_{\text{peer}}}{w_{\text{peer}} + 100}$, maps to $q_{\text{OE}} = 1 / (1 + \widehat{\text{OE}})$, and awards $\text{cov} \cdot (0.20 + 0.80\, q_{\text{OE}}) \in [\text{cov}\cdot 0.20,\; \text{cov}\cdot 1.00]$.
+     - When a channel only partially covers reported requests ($\text{samples}_m < N_{i,m}$), it awards a conservative mean-independent floor $\text{cov} \cdot 0.20$. Because any full-coverage row scores at least $\text{cov}_{\text{full}} \cdot 0.20$ and any partial-coverage row drops strictly with $\text{cov}$, omitting any slow timing sample—even when failed-request timings were recorded or an outlier is arbitrarily large—never raises a model's responsiveness contribution, while genuine non-streaming (`stream: false`) and mixed-streaming clients still earn positive latency credit strictly above telemetry strippers (`0`).
+
+5. **Scenario-Calibrated Cache Efficiency (`14` pts, $Q_i^{\text{cch}} \in [0, 1]$)**:
+   - Seats reporting zero classified `input_tokens` across all rows earn `0`.
+   - Otherwise, cache efficiency weights cache-capable input, catalog non-cacheable input, and any unclassified remainder tokens together so omitting `input_tokens` on a low-cache row never increases cache points:
+     - Cache-capable input (`cacheableInput > 0`): observed cache hit rate is computed over `cacheableInput + cacheableUnclassified` (treating omitted classification on cache-capable rows as zero-hit potential input) and shrinks toward the combined expected cache rate with a `500,000`-token prior to produce $\hat{r}_i$, then scores observed vs. expected miss rate via $1 / (1 + (1 - \hat{r}_i) / \max(0.02, 1 - \pi_i^{\text{exp}}))$.
+     - Catalog non-cacheable input (`nonCacheableInput > 0`): starts at neutral `0.50` and rises monotonically to `1.00` as `0.50 + 0.50 * min(1, observedCacheRead / nonCacheableInput)` if cache hits are observed, eliminating any `0 -> 1` drop.
+     - Unclassified remainder tokens remain in the final denominator with `0` numerator credit.
+
+6. **Maturity Gate & Non-Compensatory Reliability Guardrail**:
+   - Quality terms (`reliability`, `responsiveness`, `cache`) are gated by period-independent statistical sample maturity $M_i = \frac{S_i^{\text{succ}}}{S_i^{\text{succ}} + 60} \cdot \frac{W_i}{W_i + 3{,}000{,}000}$ so small-sample probes cannot harvest full quality points.
+   - Seats with $w_i^- < 0.65$ incur a global guardrail multiplier $R_{\text{guard}} = (w_i^- / 0.65)^{0.85}$ (zero successes yield `0.00`).
+
+Each weighted component (`40`, `28`, `18`, `14` after gating and guardrail) is rounded **half-up to `0.01` points** before summation; missing components are not redistributed.
 
 ### Rounding, Ties, and Truncation
 

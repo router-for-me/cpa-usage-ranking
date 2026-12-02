@@ -5,13 +5,35 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
+	"sort"
+	"strconv"
 )
+
+const (
+	freeModelTierFactor = 0.35
+	minModelTierFactor  = 0.50
+	maxModelTierFactor  = 1.80
+)
+
+// ScoringMeta 保存单个标准模型在综合总榜中使用的只读参考属性。
+// 参考价格仅用于派生温和压缩的模型档位系数与缓存能力标记，不用于计费或成本估算。
+type ScoringMeta struct {
+	TierFactor   float64
+	CacheCapable bool
+}
+
+// DefaultScoringMeta 返回未知模型、无价模型或未归属聚合行使用的中性评分属性。
+func DefaultScoringMeta() ScoringMeta {
+	return ScoringMeta{TierFactor: 1.0, CacheCapable: true}
+}
 
 // Registry binds only the current validated catalog to its persistent IDs.
 // Historical dictionary rows do not make removed names current again.
 type Registry struct {
 	catalog *Catalog
 	ids     map[string]int64
+	scoring map[int64]ScoringMeta
 }
 
 type txBeginner interface {
@@ -62,11 +84,132 @@ func register(ctx context.Context, writer txBeginner, catalog *Catalog) (*Regist
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit model registration: %w", err)
 	}
-	return &Registry{catalog: catalog, ids: ids}, nil
+	return &Registry{
+		catalog: catalog,
+		ids:     ids,
+		scoring: buildScoringMeta(catalog, ids),
+	}, nil
 }
 
 // CanonicalID looks up a canonical name in the current catalog only.
 func (r *Registry) CanonicalID(name string) (int64, bool) {
+	if r == nil {
+		return 0, false
+	}
 	id, ok := r.ids[name]
 	return id, ok
+}
+
+// ScoringMeta 返回指定模型 ID 的只读评分参考属性；未命中或注册表为空时返回中性默认值。
+func (r *Registry) ScoringMeta(id int64) (ScoringMeta, bool) {
+	if r == nil || id <= 0 {
+		return DefaultScoringMeta(), false
+	}
+	meta, ok := r.scoring[id]
+	if !ok {
+		return DefaultScoringMeta(), false
+	}
+	return meta, true
+}
+
+func buildScoringMeta(catalog *Catalog, ids map[string]int64) map[int64]ScoringMeta {
+	result := make(map[int64]ScoringMeta, len(catalog.models))
+	type parsedModel struct {
+		id           int64
+		logUnit      float64
+		hasLogUnit   bool
+		hugePrice    bool
+		tinyPrice    bool
+		explicitFree bool
+		cacheCapable bool
+	}
+	parsed := make([]parsedModel, 0, len(catalog.models))
+	logUnits := make([]float64, 0, len(catalog.models))
+	for _, model := range catalog.models {
+		id, ok := ids[model.Name]
+		if !ok || id <= 0 {
+			continue
+		}
+		entry := parsedModel{id: id, cacheCapable: true}
+		if price, hasDefault := model.Prices[Default]; hasDefault && price.Input != nil && price.Output != nil {
+			entry.cacheCapable = price.CacheRead != nil
+			inp, hugeI, okI := parsePrice(*price.Input)
+			out, hugeO, okO := parsePrice(*price.Output)
+			if okI && okO {
+				switch {
+				case !hugeI && !hugeO && inp == 0 && out == 0:
+					entry.explicitFree = true
+				case hugeI || hugeO:
+					// huge/overflow 哨兵不参与正常目录中位数排序，避免极端异常价拉偏正常模型中位数。
+					entry.hugePrice = true
+				default:
+					// 先按 0.8*inp + 0.2*out 计算缩放值再加 log(1.25)，避免接近 MaxFloat64 时 inp + 0.25*out 溢出。
+					scaled := 0.8*inp + 0.2*out
+					if math.IsInf(scaled, 1) {
+						entry.hugePrice = true
+					} else if scaled == 0 {
+						entry.tinyPrice = true
+					} else {
+						lu := math.Log(scaled) + math.Log(1.25)
+						entry.logUnit = lu
+						entry.hasLogUnit = true
+						logUnits = append(logUnits, lu)
+					}
+				}
+			}
+		}
+		parsed = append(parsed, entry)
+	}
+	sort.Float64s(logUnits)
+	var medianLog float64
+	hasMedian := len(logUnits) > 0
+	if n := len(logUnits); n > 0 {
+		medianLog = logUnits[n/2]
+		if n%2 == 0 {
+			lower := logUnits[n/2-1]
+			medianLog = lower + (medianLog-lower)/2
+		}
+	}
+	for _, entry := range parsed {
+		tier := 1.0
+		switch {
+		case entry.explicitFree:
+			tier = freeModelTierFactor
+		case entry.hugePrice:
+			tier = maxModelTierFactor
+		case entry.tinyPrice:
+			tier = minModelTierFactor
+		case entry.hasLogUnit && hasMedian:
+			tier = math.Exp(0.25 * (entry.logUnit - medianLog))
+			if math.IsNaN(tier) {
+				tier = 1.0
+			} else if tier < minModelTierFactor {
+				tier = minModelTierFactor
+			} else if tier > maxModelTierFactor {
+				tier = maxModelTierFactor
+			}
+		}
+		result[entry.id] = ScoringMeta{TierFactor: tier, CacheCapable: entry.cacheCapable}
+	}
+	return result
+}
+
+func parsePrice(raw string) (value float64, huge bool, ok bool) {
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) && math.IsInf(v, 1) {
+			return 0, true, true
+		}
+		if errors.Is(err, strconv.ErrRange) && v == 0 {
+			return 0, false, true
+		}
+		return 0, false, false
+	}
+	if math.IsNaN(v) || v < 0 {
+		return 0, false, false
+	}
+	if math.IsInf(v, 1) {
+		return 0, true, true
+	}
+	return v, false, true
 }

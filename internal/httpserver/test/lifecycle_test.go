@@ -99,7 +99,7 @@ func startLifecycle(t *testing.T, dbPath, catalogPath string, clock *atomic.Int6
 	options := cache.DefaultOptions()
 	options.Interval, options.Now = 25*time.Millisecond, now
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	f.cache, err = cache.New(reader, leaderboard.Items(), options, logger)
+	f.cache, err = cache.New(reader, leaderboard.ItemsWithModels(func() *models.Registry { return registry }), options, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,8 +308,8 @@ func (f *lifecycleRuntime) assertCombined(t *testing.T, when time.Time, alice, b
 	// Alice 的缓存命中为 25/70，TTFT 为 (2*100+2*50)/4；Bob 无 TTFT 样本。
 	f.assertBoard(t, "cache", "all", "0001-01-01", "", when, []leaderboard.Entry{lifecycleEntry(1, alice, "35.71"), lifecycleEntry(2, bob, "0.00")})
 	f.assertBoard(t, "ttft", "all", "0001-01-01", "", when, []leaderboard.Entry{lifecycleEntry(1, alice, "75.00")})
-	// 中间百分位 30/10 分，Wilson 贡献 9.02/10.27，缓存 7.14/0，TTFT 5/0。
-	a, b := lifecycleEntry(1, alice, "51.16"), lifecycleEntry(2, bob, "20.27")
+	// 极小样本（100/35 tokens，4/2 次请求）在 FCIS 成熟度门控与周期锚点下得分为 0.00，分榜与明细保持精确原始口径。
+	a, b := lifecycleEntry(1, alice, "0.00"), lifecycleEntry(1, bob, "0.00")
 	cacheAlice, cacheBob, ttftAlice := "35.71", "0.00", "75.00"
 	a.Details = &leaderboard.OverallDetails{TotalTokens: "100", RequestCount: "4", SuccessRate: "75.00", CacheReadRate: &cacheAlice, TTFTMeanMS: &ttftAlice}
 	b.Details = &leaderboard.OverallDetails{TotalTokens: "35", RequestCount: "2", SuccessRate: "100.00", CacheReadRate: &cacheBob}
@@ -632,7 +632,7 @@ func TestModelCatalogHotSwapEndToEndPersistenceAndRestart(t *testing.T) {
 		opts := cache.DefaultOptions()
 		opts.Interval, opts.Now = 25*time.Millisecond, now
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-		f.cache, err = cache.New(reader, leaderboard.Items(), opts, logger)
+		f.cache, err = cache.New(reader, leaderboard.ItemsWithModels(mgr.Registry), opts, logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -744,5 +744,48 @@ func TestModelCatalogHotSwapEndToEndPersistenceAndRestart(t *testing.T) {
 	resp2.Body.Close()
 	if resp2.StatusCode != http.StatusOK || string(rawV2) != v2 {
 		t.Fatalf("persisted /v1/models after restart: %d %q", resp2.StatusCode, string(rawV2))
+	}
+}
+
+func TestOverallLeaderboardAppliesModelTiersEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	catalogPath := filepath.Join(dir, "models.json")
+	if err := os.WriteFile(catalogPath, []byte(`{
+		"currency":"USD",
+		"price_unit":"per_million_tokens",
+		"models":[
+			{"model_name":"free-flash","alias":[],"prices":{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}},
+			{"model_name":"mid-coder","alias":[],"prices":{"default":{"input":"1","output":"5","cache_read":"0.1","cache_write":null}}},
+			{"model_name":"frontier-opus","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var clock atomic.Int64
+	when := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	clock.Store(when.UnixNano())
+	f := startLifecycle(t, filepath.Join(dir, "tiers.db"), catalogPath, &clock, true)
+	const day = "2026-11-02"
+	opusSecret, freeSecret := testSecret(31), testSecret(32)
+	opusSeat := f.register(t, opusSecret, 31, "OpusAgent")
+	freeSeat := f.register(t, freeSecret, 32, "FreeFarmer")
+
+	opusReport := `{"schema_version":1,"revision":"1","items":[{"model":"frontier-opus","total_tokens":"2000000000","input_tokens":"1970000000","output_tokens":"30000000","cache_read_tokens":"1910000000","cache_write_tokens":"0","reasoning_tokens":"6000000","request_count":"15000","success_count":"14970","ttft_avg_ms":5000,"ttft_samples":"14970","latency_avg_ms":10000,"latency_samples":"14970"}]}`
+	freeReport := `{"schema_version":1,"revision":"1","items":[{"model":"free-flash","total_tokens":"2500000000","input_tokens":"2497000000","output_tokens":"3000000","cache_read_tokens":"2472000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"25000","success_count":"24975","ttft_avg_ms":250,"ttft_samples":"24975","latency_avg_ms":600,"latency_samples":"24975"}]}`
+
+	expectRevision(t, f.report(t, day, opusSecret, opusReport, nil), 200, "1")
+	expectRevision(t, f.report(t, day, freeSecret, freeReport, nil), 200, "1")
+	when = when.Add(time.Second)
+	clock.Store(when.UnixNano())
+	f.waitRound(t, when)
+
+	usage := f.readBoard(t, "usage", "today")
+	if len(usage.Entries) != 2 || usage.Entries[0].ClientID != strconv.FormatInt(freeSeat.ID, 10) {
+		t.Fatalf("usage board should still rank raw tokens first: %+v", usage.Entries)
+	}
+	overall := f.readBoard(t, "overall", "today")
+	if len(overall.Entries) != 2 || overall.Entries[0].ClientID != strconv.FormatInt(opusSeat.ID, 10) ||
+		overall.Entries[0].Rank != 1 || overall.Entries[1].Rank != 2 {
+		t.Fatalf("overall board should rank frontier opus strictly ahead of free flash: %+v", overall.Entries)
 	}
 }

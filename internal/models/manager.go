@@ -162,6 +162,7 @@ type ManagerOptions struct {
 	InitialBackoffs []time.Duration
 	Transport       http.RoundTripper
 	Register        RegisterFunc
+	OnUpdated       func()
 	Logger          *slog.Logger
 	Now             func() time.Time
 }
@@ -185,6 +186,7 @@ type Manager struct {
 	initialBackoffs []time.Duration
 	client          *http.Client
 	register        RegisterFunc
+	onUpdated       func()
 	logger          *slog.Logger
 	now             func() time.Time
 
@@ -314,6 +316,7 @@ func NewManager(ctx context.Context, writer *sql.DB, opts ManagerOptions) (*Mana
 		initialBackoffs: backoffs,
 		client:          newRemoteHTTPClient(opts.Transport),
 		register:        registerFn,
+		onUpdated:       opts.OnUpdated,
 		logger:          logger,
 		now:             now,
 		stopCtx:         stopCtx,
@@ -539,6 +542,9 @@ func (m *Manager) doRefresh() (RefreshResult, error) {
 	m.current.Store(next)
 	m.remoteETag = responseETag
 	m.initialSynced.Store(true)
+	if m.onUpdated != nil {
+		m.onUpdated()
+	}
 	return RefreshResult{Updated: true, ModelCount: next.ModelCount, UpdatedAt: next.UpdatedAt}, nil
 }
 
