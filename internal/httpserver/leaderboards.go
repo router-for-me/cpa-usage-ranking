@@ -20,7 +20,7 @@ func MountLeaderboards(router *gin.Engine, source leaderboardCache) {
 		setPublicReadCORS(c)
 		board, period := c.Param("board"), c.Param("period")
 		switch board {
-		case leaderboard.Overall, leaderboard.Usage, leaderboard.Cache, leaderboard.Success, leaderboard.TTFT:
+		case leaderboard.Overall, leaderboard.Usage, leaderboard.Cost, leaderboard.Cache, leaderboard.Success, leaderboard.TTFT:
 		default:
 			writeError(c, http.StatusBadRequest, "invalid_parameter", "Invalid leaderboard or period")
 			return

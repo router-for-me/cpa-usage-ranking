@@ -49,7 +49,7 @@
 
 ## 排行榜
 
-- **五大榜单**：`overall`（满分 100 综合分 + 6 项明细）、`usage`（精确 int64 总 Token）、`cache`（`cache_read / input`）、`success`（95% Wilson 置信下界）、`ttft`（平均首字延迟，越低越靠前）。
+- **六大榜单**：`overall`（满分 100 综合分 + 6 项明细）、`usage`（精确 int64 总 Token）、`cost`（按模型目录 `default` 参考单价估算的美元总价）、`cache`（`cache_read / input`）、`success`（95% Wilson 置信下界）、`ttft`（平均首字延迟，越低越靠前）。
 - **六个 UTC 周期**：Web 页面展示 `today`、`yesterday`、`week`（上一完整 UTC 自然周，周一起）与 `month`（上一完整 UTC 自然月）；API 额外提供 `year` 与 `all`。
 - **精度与缓存**：所有 ID 与指标均采用精确十进制字符串传输以保留 64 位整数精度；公开 Top 100 每 `5m` 定时刷新；单个周期失败时不阻断其他周期发布。
 
@@ -60,7 +60,7 @@
 | 文档 | 内容范围 |
 | --- | --- |
 | [客户端接入指南](docs/integration.zh.md) | 接口总览、OAuth 与多端上报时序、日快照规范、cURL 示例、错误码与重试 |
-| [排行榜与评分规则](docs/leaderboards.zh.md) | 五大榜单、六个 UTC 周期、评分公式、并列规则与前端格式化 |
+| [排行榜与评分规则](docs/leaderboards.zh.md) | 六大榜单、六个 UTC 周期、评分公式、并列规则与前端格式化 |
 | [模型、头像与品牌资源目录](docs/catalogs.zh.md) | 标准模型与别名匹配、内置 WebP 头像目录与品牌资源 |
 | [部署、配置与运维指南](docs/deployment.zh.md) | Docker Compose、GHCR 策略、GitHub OAuth、反向代理、全量环境变量与备份 |
 | [管理员控制台](docs/admin.zh.md) | 可选治理后台：主/普通管理员、用户检索、封禁与下榜规则 |

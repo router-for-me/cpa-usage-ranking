@@ -67,7 +67,7 @@ describe('application shell', () => {
     expect(screen.getByRole('heading', { name: 'Today · Overall' })).toBeVisible()
   })
 
-  it('offers only five boards and four periods, defaulting to today', async () => {
+  it('offers only six boards and four periods, defaulting to today', async () => {
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('avatars')) return Promise.resolve(json(catalog))
@@ -78,9 +78,11 @@ describe('application shell', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Today · Overall' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true')
-    for (const name of ['Overall', 'Token Usage', 'Cache Reuse', 'Reliability', 'First-Token Latency']) expect(screen.getByRole('button', { name })).toBeEnabled()
+    for (const name of ['Overall', 'Token Usage', 'Total Cost', 'Cache Reuse', 'Reliability', 'First-Token Latency']) expect(screen.getByRole('button', { name })).toBeEnabled()
     for (const name of ['Today', 'Yesterday', 'Weekly', 'Monthly']) expect(screen.getByRole('button', { name })).toBeEnabled()
     expect(screen.queryByRole('button', { name: /Annual|All-time|年度|累计/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Total Cost' }))
+    expect(await screen.findByRole('heading', { name: 'Today · Total Cost' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Reliability' }))
     await user.click(screen.getByRole('button', { name: 'Yesterday' }))
     expect(await screen.findByRole('heading', { name: 'Yesterday · Reliability' })).toBeVisible()

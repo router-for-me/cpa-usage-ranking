@@ -2,7 +2,7 @@
 
 [English](leaderboards.md) · [返回 README](../README.zh.md)
 
-`GET /v1/leaderboards/{board}/{period}` 仅从内存原子缓存读取最新一轮完整构建结果。支持的榜单为 `overall`、`usage`、`cache`、`success`、`ttft`，支持的周期为 `today`、`yesterday`、`week`、`month`、`year`、`all`。不支持自定义日期、分页或模型筛选（附加 URL 查询参数会被静默忽略）。
+`GET /v1/leaderboards/{board}/{period}` 仅从内存原子缓存读取最新一轮完整构建结果。支持的榜单为 `overall`、`usage`、`cost`、`cache`、`success`、`ttft`，支持的周期为 `today`、`yesterday`、`week`、`month`、`year`、`all`。不支持自定义日期、分页或模型筛选（附加 URL 查询参数会被静默忽略）。
 
 ## 响应格式
 
@@ -72,19 +72,29 @@
 | `all` | 仅 API | 历史累计全量统计 |
 
 - 由于上报窗口开放 UTC 昨日，周一的 `week` 与月初 1 日的 `month` 在昨日封窗前仍可能随修订更新。
-- 参榜资格要求席位处于**未封禁、未下榜、未退出**状态，且在所选 UTC 周期内至少有 1 次已接纳执行，并满足 `success_count > 0` 或 `total_tokens > 0`（排除零成功且零 Token 的纯失败席位；不设最低样本数或成功率下限）。四个单项分榜（`usage`、`cache`、`success`、`ttft`）与 `overall` `details` 仍使用全模型总计行（`model_id = 0`）；`overall` 综合分在同一只读快照中附带读取按模型明细行（`model_id > 0`），仅当存在未被明细覆盖的余量（如已日结单日行）时将差额归入中性兜底行。
+- 参榜资格要求席位处于**未封禁、未下榜、未退出**状态，且在所选 UTC 周期内至少有 1 次已接纳执行，并满足 `success_count > 0` 或 `total_tokens > 0`（排除零成功且零 Token 的纯失败席位；不设最低样本数或成功率下限）。四个基于全模型总计的单项分榜（`usage`、`cache`、`success`、`ttft`）与 `overall` `details` 仍使用全模型总计行（`model_id = 0`）；`overall` 综合分与 `cost` 总价榜在同一只读快照中附带读取按模型明细行（`model_id > 0`），其中 `overall` 对未被明细覆盖的余量归入中性兜底行，而 `cost` 仅对通过守恒校验的 `model_id > 0` 明细行计价，绝不为未归属总计伪造费用。
 - 资料、状态标志与统计数据在同一只读 SQLite 快照中读取；封禁、下榜与退出席位在候选上限和评分参考计算**之前**即被过滤。
   - 下榜（`ranking_hidden`）仍允许上报；封禁（`disabled`）与[主动退出](integration.zh.md#退出席位withdraw)会拒绝上报。详见[管理员控制台](admin.zh.md)与[存储与缓存架构](storage.zh.md)。
 
-## 五维评分与排序规则
+## 六维评分与排序规则
 
 | 榜单 | 指标 | 资格与排序方向 |
 | --- | --- | --- |
 | `overall` | 0–100 综合分 | 所有有资格席位；按百分之一分整数降序 |
 | `usage` | 已匹配模型的 `total_tokens` | 需 `total_tokens > 0`；按精确 int64 降序 |
+| `cost` | 预估参考总价（`USD`） | 需通过守恒校验的 `model_id > 0` 明细按 `models.json` `default` 单价计算的费用严格大于零；按发布美分值（`0.01 USD`）降序 |
 | `cache` | `cache_read_tokens / input_tokens × 100` | 需 `input_tokens > 0`；降序 |
 | `success` | 双侧 95% Wilson 置信下界（`0`–`100` 分） | 需 `success_count > 0`；降序 |
 | `ttft` | 实测平均首字延迟（`ms`） | 需 `ttft_samples > 0` 且均值严格大于零；**升序**（越低越靠前） |
+
+### 总价榜计算规则（`cost`）
+
+每轮榜单缓存构建时，`cost` 使用本轮固定的只读 `models.json` 目录（`prices.default`，单位为每百万 Token 美元单价）与精确十进制整数算术汇总每位席位的预估美元总价：
+
+- 仅当生效目录声明（或缺省默认）`currency: "USD"` 且 `price_unit: "per_million_tokens"`（忽略首尾空白与 ASCII 大小写）时启用总价榜计价；声明其他币种或计价单位的自定义目录仍可正常加载用于模型匹配与相对档位评分，但 `cost` 榜保持为空，避免将非美元或非百万 Token 单价错误换算为美元展示。
+- 对每条通过守恒校验的 `model_id > 0` 明细行，Token 不重复计费：`cache_read_tokens` 与 `cache_write_tokens` 钳制在 `input_tokens` 范围内，普通未命中输入为 `uncached_input = input_tokens - cache_read_tokens - cache_write_tokens`；`output_tokens` 已包含 `reasoning_tokens`，统一按 `default.output` 计价一次；未分类余量（`total_tokens - input_tokens - output_tokens`）不猜测计价。
+- 当 `default.cache_read` 或 `default.cache_write` 为 `null`（例如按普通输入价计费缓存写入或不支持提示词缓存的模型）时，对应 Token 类别自动回退至同模型 `default.input` 单价；未定价模型、显式免费（`"0"`）模型、非 `default` 档位（`priority`/`flex`）以及未归属的 `model_id = 0` 兜底行（含明细读取超预算降级）计为 `$0` 且不导致构建失败。
+- 各模型精确费用累加后按**四舍五入保留两位小数（`0.01 USD`）**输出不含货币符号的十进制字符串（如 `"123.45"`）。仅舍入前存在严格大于零已定价消耗的席位进入 `cost` 榜（排除纯免费与纯未定价席位）。结果基于官方标准价目录估算，不构成真实账单。
 
 ### 综合总榜公式（FCIS — 满分 100 分）
 
@@ -129,15 +139,15 @@
 
 ### 舍入、并列与截断
 
-- `cache`、`success` 与 `ttft` 指标在排序与发布前先四舍五入至两位小数，发布值相等即判定并列。
+- `cost`、`cache`、`success` 与 `ttft` 指标在排序与发布前先四舍五入至两位小数，发布值相等即判定并列。
 - 并列采用标准竞争排名（`1, 1, 3`），同分项按稳定的 `client_id` 确定顺序且不改变名次。
 - 每个榜单在完成全部候选与参考样本计算后再截断为 **前 100 名**，不因并列超额展开。
 - 榜单数据来自客户端自主上报，不构成真实性认证或 SLA 性能承诺。
 
 ## Web 前端展示规则
 
-- 前端页面提供全部五个榜单的 `today`、`yesterday`、`week`、`month` 视图（默认 `overall/today`），清晰区分加载、空榜与错误状态；切换或重试失败时，已保留的结果始终保持自身对应的榜单、周期与 `generated_at` 标签。
+- 前端页面提供全部六个榜单的 `today`、`yesterday`、`week`、`month` 视图（默认 `overall/today`），清晰区分加载、空榜与错误状态；切换或重试失败时，已保留的结果始终保持自身对应的榜单、周期与 `generated_at` 标签。
 - 参与者头像默认优先加载经白名单校验的 GitHub `avatar_url`（附带 `referrerpolicy="no-referrer"`）；当 GitHub 头像缺失或加载失败时，依次平滑回退至席位内置头像库 `avatar_id`、目录默认头像与品牌中性图标。
-- 数值列使用等宽数字对齐。Token 与请求数采用紧凑 `K`（`1,000`）、`M`（`1,000,000`）、`B`（`1,000,000,000`）单位，通过精确 `BigInt` 整数缩放后保留两位小数，不经过 JavaScript `Number` 转换 int64 计数。
+- 数值列使用等宽数字对齐。Token 与请求数采用紧凑 `K`（`1,000`）、`M`（`1,000,000`）、`B`（`1,000,000,000`）单位，通过精确 `BigInt` 整数缩放后保留两位小数，不经过 JavaScript `Number` 转换 int64 计数。总价在 `$1,000,000` 以下显示带千分位的精确美元（`$1,234.56`），达到或超过 `$1,000,000` 时采用 `BigInt` 精确缩放的紧凑格式（`$1.23 M` / `$1.23 B`），悬停提示保留完整 `$… USD` 原值。
 - 耗时在 `ms`、`s`、`m`、`h`、`d` 间自适应切换；正的亚毫秒值显示 `<1 ms`（四舍五入为 `0.00` 时显示 `0 ms`），缺失或非正值显示 `—`。数字与单位以空格分隔（如 `1.20 B`、`99.00 %`、`1.75 s`）。
 - 紧凑格式仅用于页面展示，不影响 API 原始精度、评分或并列判定。

@@ -16,8 +16,7 @@ const (
 	maxModelTierFactor  = 1.80
 )
 
-// ScoringMeta 保存单个标准模型在综合总榜中使用的只读参考属性。
-// 参考价格仅用于派生温和压缩的模型档位系数与缓存能力标记，不用于计费或成本估算。
+// ScoringMeta 保存单个标准模型在综合总榜中使用的只读参考属性（温和压缩的模型档位系数与缓存能力标记）。
 type ScoringMeta struct {
 	TierFactor   float64
 	CacheCapable bool
@@ -34,6 +33,7 @@ type Registry struct {
 	catalog *Catalog
 	ids     map[string]int64
 	scoring map[int64]ScoringMeta
+	pricing map[int64]PricingMeta
 }
 
 type txBeginner interface {
@@ -88,6 +88,7 @@ func register(ctx context.Context, writer txBeginner, catalog *Catalog) (*Regist
 		catalog: catalog,
 		ids:     ids,
 		scoring: buildScoringMeta(catalog, ids),
+		pricing: buildPricingMeta(catalog, ids),
 	}, nil
 }
 
@@ -110,6 +111,20 @@ func (r *Registry) ScoringMeta(id int64) (ScoringMeta, bool) {
 		return DefaultScoringMeta(), false
 	}
 	return meta, true
+}
+
+// HasPricing 报告当前注册表是否包含可用于总价榜（USD / per_million_tokens）的参考单价。
+func (r *Registry) HasPricing() bool {
+	return r != nil && len(r.pricing) > 0
+}
+
+// PricingMeta 返回指定模型 ID 的只读默认参考单价；未命中、未定价或目录币种/单位不兼容时返回 false。
+func (r *Registry) PricingMeta(id int64) (PricingMeta, bool) {
+	if r == nil || id <= 0 {
+		return PricingMeta{}, false
+	}
+	meta, ok := r.pricing[id]
+	return meta, ok
 }
 
 func buildScoringMeta(catalog *Catalog, ids map[string]int64) map[int64]ScoringMeta {

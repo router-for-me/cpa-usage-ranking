@@ -40,10 +40,10 @@
 
 ### 文件格式与参考价格
 
-- 顶层字段：可选参考元数据 `currency`（默认 `"USD"`）、`price_unit`（默认 `"per_million_tokens"`）以及必填 `models`（每项包含必填 `model_name` 与可选 `alias`、`prices`）。
+- 顶层字段：可选参考元数据 `currency`（默认 `"USD"`）、`price_unit`（默认 `"per_million_tokens"`）以及必填 `models`（每项包含必填 `model_name` 与可选 `alias`、`prices`）。使用其他 `currency` 或 `price_unit` 的自定义目录仍可加载用于模型匹配，但总价榜仅对 `USD` + `per_million_tokens` 启用计价。
 - 模型名与别名全局无大小写冲突，别名不能占用其他模型的标准名或别名。
 - `prices` 可选地将 `default`、`priority`、`flex` 映射为 `{input, output, cache_read, cache_write}` 非负十进制字符串（缺失或 `null` 表示未知，`"0"` 表示显式免费；缺失的档位不继承 `default`；未知档位或 `null` 档位会被忽略）。
-- 价格档位仅作目录元数据参考，**不是**上报或统计维度（日快照中若携带 `service_tier` 会被静默忽略），服务端不执行计费或成本估算；仅 `default` 档位用于为综合总榜派生温和压缩的模型档位系数与缓存支持标记（详见[排行榜与评分规则](leaderboards.zh.md#综合总榜公式fcis--满分-100-分)）。
+- 价格档位仅作目录元数据参考，**不是**上报或统计维度（日快照中若携带 `service_tier` 会被静默忽略），服务端不执行真实计费或结算；仅 `default` 档位会在构建榜单时用于综合总榜的模型档位系数/缓存支持标记，以及总价榜（`cost`）的参考美元总价估算（详见[排行榜与评分规则](leaderboards.zh.md#总价榜计算规则cost)）。
 - `config/model-sources.json` 记录随库发布参考价格的来源链接、定价口径（凡厂商发布过官方标准美元单价——含官方已下架但历史公布过的官方标准价——一律采用厂商官方价而不使用第三方转售平台价；排除各厂商限时促销优惠价；分时长 `cache_write` 取短周期 TTL；仅在厂商从未公布美元按量标准价时参考 `models.dev` / `litellm`）与采集日期；运行时仅加载 `config/models.json`。
 
 ## 头像目录

@@ -135,4 +135,26 @@ describe('live leaderboard', () => {
     expect(await screen.findByTitle('42.50 分')).toBeVisible()
     expect(document.querySelector('.metric-unit')).toHaveTextContent('分')
   })
+
+  it('renders total cost board with formatted USD amounts, exact tooltip, and bilingual labels', async () => {
+    const costData = {
+      ...data,
+      board: 'cost',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'BigSpender', avatar_id: '1', metric: '1234567.89' },
+        { rank: 2, client_id: '2', display_name: 'NormalSpender', avatar_id: '2', metric: '1234.56' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : costData))))
+    const { container } = render(<LeaderboardPanel board="cost" period="today" />)
+    expect(await screen.findByRole('heading', { name: 'Today · Total Cost' })).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: 'Total Cost' })).toBeVisible()
+    expect(screen.getByTitle('$1,234,567.89 USD')).toHaveTextContent('$1.23 M')
+    expect(screen.getByTitle('$1,234.56 USD')).toHaveTextContent('$1,234.56')
+    expect(Array.from(container.querySelectorAll('.metric-unit')).map((el) => el.textContent)).toEqual(['$', 'M', '$'])
+    act(() => setLocale('zh'))
+    expect(screen.getByRole('heading', { name: '今日 · 总价榜' })).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: '总价' })).toBeVisible()
+    act(() => setLocale('en'))
+  })
 })

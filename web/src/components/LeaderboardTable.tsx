@@ -12,9 +12,9 @@ const columns: { key: keyof OverallDetails; kind: MetricKind }[] = [
   { key: 'ttft_mean_ms', kind: 'duration' },
   { key: 'latency_mean_ms', kind: 'duration' },
 ]
-const kinds: Record<Board, MetricKind> = { overall: 'points', usage: 'count', cache: 'percent', success: 'points', ttft: 'duration' }
-const unitSplitPattern = /(pts|ms|[KMB%分dhms])/
-const unitTokenPattern = /^(pts|ms|[KMB%分dhms])$/
+const kinds: Record<Board, MetricKind> = { overall: 'points', usage: 'count', cost: 'currency', cache: 'percent', success: 'points', ttft: 'duration' }
+const unitSplitPattern = /(pts|ms|[$KMB%分dhms])/
+const unitTokenPattern = /^(pts|ms|[$KMB%分dhms])$/
 
 export function Avatar({ id, url, catalog }: { id: string; url?: string | null; catalog: AvatarCatalog | null }) {
   const primarySrc = normalizeGitHubAvatarURL(url)

@@ -15,6 +15,7 @@ import (
 	"cpa-usage-ranking/internal/cache"
 	"cpa-usage-ranking/internal/httpserver"
 	"cpa-usage-ranking/internal/leaderboard"
+	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/statistics"
 	"cpa-usage-ranking/internal/storage"
 )
@@ -114,7 +115,7 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,9007199254740993,10,0,0,0,0,1,1,
 		t.Fatal(err)
 	}
 	for _, period := range []string{"today", "yesterday", "week", "month", "year", "all"} {
-		for _, board := range []string{"overall", "usage", "cache", "success", "ttft"} {
+		for _, board := range []string{"overall", "usage", "cost", "cache", "success", "ttft"} {
 			w = request(http.MethodGet, "/v1/leaderboards/"+board+"/"+period)
 			if w.Code != 200 {
 				t.Fatal(period, board, w.Code, w.Body)
@@ -224,5 +225,96 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,100,10,0,0,0,0,1,1,0,0,0,0)`)
 	}
 	if !strings.Contains(w.Body.String(), `"avatar_id":"5"`) || !strings.Contains(w.Body.String(), `"avatar_url":null`) {
 		t.Fatalf("expected explicit null avatar_url with catalog fallback id: %s", w.Body.String())
+	}
+}
+
+func TestLeaderboardAPICostBoardWithModels(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := storage.Open(ctx, filepath.Join(dir, "cost-boards.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := models.LoadBytes([]byte(`{
+		"currency":"USD",
+		"price_unit":"per_million_tokens",
+		"models":[
+			{"model_name":"claude-opus","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},
+			{"model_name":"free-flash","alias":[],"prices":{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}}
+		]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(ctx, db.Writer, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opusID, _ := reg.CanonicalID("claude-opus")
+	freeID, _ := reg.CanonicalID("free-flash")
+	// Seat 1 (claude-opus): uncached=400k*5 + cr=500k*0.5 + cw=100k*6.25 + out=200k*25 = 2.00 + 0.25 + 0.625 + 5.00 = $7.875 -> "7.88"
+	// Seat 2 (free-flash): $0 -> excluded from cost board
+	_, err = db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms) VALUES
+		(1,1,'550e8400-e29b-41d4-a716-446655440000','PaidUser',1,0),
+		(2,2,'550e8400-e29b-41d4-a716-446655440001','FreeUser',2,0);
+	INSERT INTO daily_reports(day,client_id,received_at_ms) VALUES('2026-12-31',1,0),('2026-12-31',2,0);
+	INSERT INTO daily_stats VALUES
+		('2026-12-31',1,0,1200000,1000000,200000,500000,100000,50000,10,10,0,0,0,0),
+		('2026-12-31',1,?,1200000,1000000,200000,500000,100000,50000,10,10,0,0,0,0),
+		('2026-12-31',2,0,5000000,4000000,1000000,0,0,0,10,10,0,0,0,0),
+		('2026-12-31',2,?,5000000,4000000,1000000,0,0,0,10,10,0,0,0,0)`, opusID, freeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := statistics.NewReader(db.Reader, 10, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := cache.DefaultOptions()
+	opts.Interval = time.Hour
+	opts.Now = func() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC) }
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	service, err := cache.New(reader, leaderboard.ItemsWithModels(func() *models.Registry { return reg }), opts, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- service.Run(worker) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := service.Current(); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cache did not initialize")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	router := httpserver.NewRouter(logger)
+	httpserver.MountLeaderboards(router, service)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/leaderboards/cost/today", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var payload struct {
+		Board   string              `json:"board"`
+		Period  string              `json:"period"`
+		Entries []leaderboard.Entry `json:"entries"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Board != "cost" || payload.Period != "today" || len(payload.Entries) != 1 {
+		t.Fatalf("unexpected cost payload: %+v", payload)
+	}
+	if payload.Entries[0].ClientID != "1" || payload.Entries[0].Rank != 1 || payload.Entries[0].Metric != "7.88" || payload.Entries[0].Details != nil {
+		t.Fatalf("unexpected cost entry: %+v", payload.Entries[0])
 	}
 }

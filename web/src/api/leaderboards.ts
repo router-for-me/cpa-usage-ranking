@@ -1,6 +1,6 @@
 import { LocalizedError } from '../i18n'
 
-export type Board = 'overall' | 'usage' | 'cache' | 'success' | 'ttft'
+export type Board = 'overall' | 'usage' | 'cost' | 'cache' | 'success' | 'ttft'
 export type Period = 'today' | 'yesterday' | 'week' | 'month'
 export type OverallDetails = { total_tokens: string; request_count: string; success_rate: string; cache_read_rate: string | null; ttft_mean_ms: string | null; latency_mean_ms: string | null }
 export type Entry = { rank: number; client_id: string; display_name: string; avatar_id: string; avatar_url?: string | null; metric: string; details?: OverallDetails }

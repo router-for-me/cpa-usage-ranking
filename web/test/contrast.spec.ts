@@ -21,7 +21,7 @@ for (const width of [375, 1440]) {
     const nav = page.getByRole('navigation', { name: 'Page navigation' }).getByRole('link', { name: 'Leaderboards', exact: true })
     await expect(nav).toBeVisible()
     expect(await contrast(nav)).toBeGreaterThanOrEqual(4.5)
-    for (const name of ['Overall', 'Token Usage', 'Cache Reuse', 'Reliability', 'First-Token Latency']) {
+    for (const name of ['Overall', 'Token Usage', 'Total Cost', 'Cache Reuse', 'Reliability', 'First-Token Latency']) {
       const button = page.getByRole('button', { name, exact: true })
       await button.click()
       await expect(button).toHaveAttribute('aria-pressed', 'true')
