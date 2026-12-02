@@ -288,6 +288,17 @@
       }
     },
     {
+      "model_name": "command-a-plus",
+      "prices": {
+        "default": {
+          "input": "0",
+          "output": "0",
+          "cache_read": null,
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "deepseek-v3.2",
       "alias": [
         "DeepSeek-V3.2",
@@ -693,7 +704,8 @@
         "gemini-3.1-pro-preview-high",
         "gemini-3.1-pro-low",
         "gemini-3.1-pro-medium",
-        "gemini-3.1-pro-high"
+        "gemini-3.1-pro-high",
+        "gemini-3.1-pro-preview-customtools"
       ],
       "prices": {
         "default": {
@@ -929,7 +941,8 @@
         "gemini-4-hydrogen-low",
         "gemini-4-hydrogen-medium",
         "gemini-4-hydrogen-high",
-        "gemini-4-hydrogen-xhigh"
+        "gemini-4-hydrogen-xhigh",
+        "gemini-4-hydrogen-sonar"
       ],
       "prices": {
         "default": {
@@ -951,9 +964,6 @@
           "cache_write": null
         }
       }
-    },
-    {
-      "model_name": "gemini-4-hydrogen-sonar"
     },
     {
       "model_name": "gemini-4-neon",
@@ -1996,6 +2006,28 @@
       }
     },
     {
+      "model_name": "mimo-v2.6-flash",
+      "prices": {
+        "default": {
+          "input": "0.14",
+          "output": "0.28",
+          "cache_read": "0.0028",
+          "cache_write": "0"
+        }
+      }
+    },
+    {
+      "model_name": "mimo-v2.6-pro",
+      "prices": {
+        "default": {
+          "input": "0.435",
+          "output": "0.87",
+          "cache_read": "0.0036",
+          "cache_write": "0"
+        }
+      }
+    },
+    {
       "model_name": "ministral-3-14b",
       "alias": [
         "ministral-3-14b-2512",
@@ -2259,6 +2291,17 @@
           "output": "6",
           "cache_read": "0.24",
           "cache_write": "1.5"
+        }
+      }
+    },
+    {
+      "model_name": "qwen3-vl-plus",
+      "prices": {
+        "default": {
+          "input": "0.2",
+          "output": "1.6",
+          "cache_read": "0.04",
+          "cache_write": "0.25"
         }
       }
     },
@@ -2558,6 +2601,28 @@
           "output": "4.5",
           "cache_read": "0.075",
           "cache_write": "1.875"
+        }
+      }
+    },
+    {
+      "model_name": "step-3.7-flash",
+      "prices": {
+        "default": {
+          "input": "0.2",
+          "output": "1.15",
+          "cache_read": "0.04",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "step-5-preview",
+      "prices": {
+        "default": {
+          "input": "1",
+          "output": "2.7",
+          "cache_read": "0.1",
+          "cache_write": "1"
         }
       }
     }

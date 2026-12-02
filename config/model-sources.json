@@ -19,29 +19,33 @@
     "2026-11-27: refresh catalog for active mainstream general/coding LLMs across OpenAI (GPT-5.2..6.2), Anthropic (Claude 4.5..5.5), Google Gemini (2.5..4), Alibaba Qwen (3.5..4, Coder, evergreen), DeepSeek (V3.2..V4.1), xAI Grok (4.20..4.7), Z.ai GLM (4.7..5.4), Moonshot Kimi (K2.6..K3.1), MiniMax (M2.7..M3.1), ByteDance Doubao Seed (2.0..2.1), Tencent Hunyuan (Hy4), Meta Muse, and Mistral.",
     "2026-11-27: exclude obscure vendors (command-a-plus, mimo-*, step-*), restricted industry/whitelist SKUs (healthcare/law/cyber/rosalind/mythos), non-LLM image/audio endpoints, and retired 2024-2025 legacy models.",
     "2026-11-27: enforce official non-promotional list USD prices, shorter cache_write TTLs (Anthropic/Kimi 5m, OpenAI 30m), and explicit Gemini thinking-intensity aliases.",
-    "2026-12-02: add the separate Codex and Antigravity safety-review IDs. Record zero for Codex Auto-review with ChatGPT sign-in and leave Sonar pricing unknown."
+    "2026-12-02: add the separate Codex and Antigravity safety-review IDs. Record zero for Codex Auto-review with ChatGPT sign-in and leave Sonar pricing unknown.",
+    "2026-12-02: add selected Cohere, MiMo, StepFun and Qwen models plus the Gemini Custom Tools and Sonar aliases. Record the published limited-time MiMo cache-write rate as zero."
   ],
   "counts": {
-    "models": 135,
-    "aliases": 411,
-    "models_with_official_prices": 129,
+    "models": 140,
+    "aliases": 413,
+    "models_with_official_prices": 135,
     "models_with_reference_fallback_prices": 4,
-    "models_with_all_prices_unknown": 2,
-    "non_null_price_fields": 659,
+    "models_with_all_prices_unknown": 1,
+    "non_null_price_fields": 680,
     "groups": {
       "anthropic": 15,
+      "cohere": 1,
       "deepseek": 3,
       "doubao": 8,
       "glm": 11,
-      "google": 17,
+      "google": 16,
       "hunyuan": 2,
       "kimi": 7,
       "meta": 5,
       "minimax": 4,
       "mistral": 8,
       "openai": 21,
-      "qwen": 26,
-      "xai": 8
+      "qwen": 27,
+      "stepfun": 2,
+      "xai": 8,
+      "xiaomi": 2
     }
   },
   "validation": {
@@ -634,6 +638,35 @@
           "output": "0",
           "cache_read": "0",
           "cache_write": "0"
+        }
+      }
+    },
+    "command-a-plus": {
+      "price_source_key": "official:https://docs.cohere.com/docs/command-a-plus",
+      "source_keys": [
+        "command-a-plus"
+      ],
+      "official_url": "https://docs.cohere.com/docs/command-a-plus",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://docs.cohere.com/docs/command-a-plus"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0",
+          "output": "0",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Cohere's public API is free within applicable rate limits.",
+      "source_group": "cohere",
+      "accepted_prices": {
+        "default": {
+          "input": "0",
+          "output": "0",
+          "cache_read": null,
+          "cache_write": null
         }
       }
     },
@@ -1405,13 +1438,15 @@
         "gemini-3.1-pro-preview-high",
         "gemini-3.1-pro-low",
         "gemini-3.1-pro-medium",
-        "gemini-3.1-pro-high"
+        "gemini-3.1-pro-high",
+        "gemini-3.1-pro-preview-customtools"
       ],
       "official_url": "https://ai.google.dev/gemini-api/docs/pricing",
       "reference_url": null,
       "official_id_urls": [
         "https://ai.google.dev/gemini-api/docs/models",
-        "https://ai.google.dev/gemini-api/docs/thinking"
+        "https://ai.google.dev/gemini-api/docs/thinking",
+        "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview#gemini-31-pro-preview-customtools"
       ],
       "source_prices": {
         "default": {
@@ -1433,7 +1468,7 @@
           "cache_write": null
         }
       },
-      "detail": "Base tier (<=200K input tokens); thinking levels: low, medium, high.",
+      "detail": "Base tier (<=200K input tokens); thinking levels: low, medium, high. Google lists the Custom Tools endpoint at the same rates.",
       "source_group": "google",
       "accepted_prices": {
         "default": {
@@ -1871,13 +1906,15 @@
         "gemini-4-hydrogen-low",
         "gemini-4-hydrogen-medium",
         "gemini-4-hydrogen-high",
-        "gemini-4-hydrogen-xhigh"
+        "gemini-4-hydrogen-xhigh",
+        "gemini-4-hydrogen-sonar"
       ],
       "official_url": "https://ai.google.dev/gemini-api/docs/pricing",
-      "reference_url": null,
+      "reference_url": "https://github.com/router-for-me/CLIProxyAPI/issues/7652",
       "official_id_urls": [
         "https://ai.google.dev/gemini-api/docs/models",
-        "https://ai.google.dev/gemini-api/docs/thinking"
+        "https://ai.google.dev/gemini-api/docs/thinking",
+        "https://antigravity.google/pricing"
       ],
       "source_prices": {
         "default": {
@@ -1899,7 +1936,7 @@
           "cache_write": null
         }
       },
-      "detail": "Standard rates; thinking levels: low, medium, high, xhigh.",
+      "detail": "Standard rates; thinking levels: low, medium, high, xhigh. The catalog includes the Antigravity safety review ID as a Hydrogen alias. Google has not published a separate Sonar rate.",
       "source_group": "google",
       "accepted_prices": {
         "default": {
@@ -1921,19 +1958,6 @@
           "cache_write": null
         }
       }
-    },
-    "gemini-4-hydrogen-sonar": {
-      "price_source_key": null,
-      "source_keys": [
-        "gemini-4-hydrogen-sonar"
-      ],
-      "official_url": "https://antigravity.google/pricing",
-      "reference_url": "https://github.com/router-for-me/CLIProxyAPI/issues/7652",
-      "official_id_urls": [],
-      "source_prices": {},
-      "detail": "Antigravity catalog and client observations indicate a Gemini 4 Hydrogen variant for background tool safety review. Google has not documented the exact backing model or published a rate for this ID. Public Gemini 4 Hydrogen rates apply to the general-purpose model.",
-      "source_group": "google",
-      "accepted_prices": {}
     },
     "gemini-4-neon": {
       "price_source_key": "official:https://ai.google.dev/gemini-api/docs/pricing",
@@ -4063,6 +4087,64 @@
         }
       }
     },
+    "mimo-v2.6-flash": {
+      "price_source_key": "official:https://mimo.mi.com/docs/zh-CN/price/pay-as-you-go",
+      "source_keys": [
+        "mimo-v2.6-flash"
+      ],
+      "official_url": "https://mimo.mi.com/docs/zh-CN/price/pay-as-you-go",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://mimo.mi.com/docs/zh-CN/news/latest/v2-6"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.14",
+          "output": "0.28",
+          "cache_read": "0.0028",
+          "cache_write": "0"
+        }
+      },
+      "detail": "Overseas real-time rates. Cache writes are currently free for a limited time and recorded as zero.",
+      "source_group": "xiaomi",
+      "accepted_prices": {
+        "default": {
+          "input": "0.14",
+          "output": "0.28",
+          "cache_read": "0.0028",
+          "cache_write": "0"
+        }
+      }
+    },
+    "mimo-v2.6-pro": {
+      "price_source_key": "official:https://mimo.mi.com/docs/zh-CN/price/pay-as-you-go",
+      "source_keys": [
+        "mimo-v2.6-pro"
+      ],
+      "official_url": "https://mimo.mi.com/docs/zh-CN/price/pay-as-you-go",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://mimo.mi.com/docs/zh-CN/news/latest/v2-6"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.435",
+          "output": "0.87",
+          "cache_read": "0.0036",
+          "cache_write": "0"
+        }
+      },
+      "detail": "Overseas real-time rates. Cache writes are currently free for a limited time and recorded as zero.",
+      "source_group": "xiaomi",
+      "accepted_prices": {
+        "default": {
+          "input": "0.435",
+          "output": "0.87",
+          "cache_read": "0.0036",
+          "cache_write": "0"
+        }
+      }
+    },
     "ministral-3-14b": {
       "price_source_key": "official:https://docs.mistral.ai/getting-started/models",
       "source_keys": [
@@ -4604,6 +4686,35 @@
           "output": "6",
           "cache_read": "0.24",
           "cache_write": "1.5"
+        }
+      }
+    },
+    "qwen3-vl-plus": {
+      "price_source_key": "official:https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen3-vl-plus",
+      "source_keys": [
+        "qwen3-vl-plus"
+      ],
+      "official_url": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen3-vl-plus",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen3-vl-plus"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.2",
+          "output": "1.6",
+          "cache_read": "0.04",
+          "cache_write": "0.25"
+        }
+      },
+      "detail": "International pay-as-you-go tier up to 32K input tokens. Cache read uses the implicit cache hit rate and cache write uses the explicit cache creation rate.",
+      "source_group": "qwen",
+      "accepted_prices": {
+        "default": {
+          "input": "0.2",
+          "output": "1.6",
+          "cache_read": "0.04",
+          "cache_write": "0.25"
         }
       }
     },
@@ -5223,6 +5334,64 @@
           "output": "4.5",
           "cache_read": "0.075",
           "cache_write": "1.875"
+        }
+      }
+    },
+    "step-3.7-flash": {
+      "price_source_key": "official:https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "source_keys": [
+        "step-3.7-flash"
+      ],
+      "official_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://platform.stepfun.ai/docs/en/guides/models/step-3.7-flash"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.2",
+          "output": "1.15",
+          "cache_read": "0.04",
+          "cache_write": null
+        }
+      },
+      "detail": "International real-time rates.",
+      "source_group": "stepfun",
+      "accepted_prices": {
+        "default": {
+          "input": "0.2",
+          "output": "1.15",
+          "cache_read": "0.04",
+          "cache_write": null
+        }
+      }
+    },
+    "step-5-preview": {
+      "price_source_key": "official:https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "source_keys": [
+        "step-5-preview"
+      ],
+      "official_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://platform.stepfun.ai/docs/en/guides/models/step-5-preview"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "1",
+          "output": "2.7",
+          "cache_read": "0.1",
+          "cache_write": "1"
+        }
+      },
+      "detail": "International real-time rates. The uncached input rate includes cache writes.",
+      "source_group": "stepfun",
+      "accepted_prices": {
+        "default": {
+          "input": "1",
+          "output": "2.7",
+          "cache_read": "0.1",
+          "cache_write": "1"
         }
       }
     }
