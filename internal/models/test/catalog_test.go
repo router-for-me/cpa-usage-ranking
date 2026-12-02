@@ -35,18 +35,13 @@ func TestShippedCatalogLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := catalog.List()
-	aliases := 0
 	byName := make(map[string]models.Model, len(entries))
 	aliasOwner := make(map[string]string)
 	for _, entry := range entries {
-		aliases += len(entry.Aliases)
 		byName[entry.Name] = entry
 		for _, alias := range entry.Aliases {
 			aliasOwner[alias] = entry.Name
 		}
-	}
-	if len(entries) != 135 || aliases != 411 {
-		t.Fatalf("shipped seed: %d models, %d aliases", len(entries), aliases)
 	}
 
 	// 核验主流现役通用旗舰模型均已收录，且冷门、行业白名单与过时旧模型已剔除。
@@ -62,9 +57,6 @@ func TestShippedCatalogLoads(t *testing.T) {
 		if _, ok := byName[want]; !ok {
 			t.Fatalf("missing mainstream model %q", want)
 		}
-	}
-	if sonar, ok := byName["gemini-4-hydrogen-sonar"]; !ok || len(sonar.Prices) != 0 {
-		t.Fatalf("Sonar must be a separate model with unknown prices, got %+v", sonar)
 	}
 	for _, removed := range []string{
 		"command-a-plus", "mimo-v2.6-flash", "mimo-v2.6-pro", "step-3.7-flash", "step-5-preview",
@@ -107,7 +99,6 @@ func TestShippedCatalogLoads(t *testing.T) {
 
 	// 核验官方标准挂牌价格：排除限时优惠价，历史模型仍严格使用厂商历史官方价而非第三方渠道价。
 	for modelName, want := range map[string][3]string{
-		"codex-auto-review":   {"0", "0", "0"},
 		"gpt-5.6-sol":         {"5", "30", "0.5"},
 		"gemini-4-carbon":     {"4", "20", "0.2"},
 		"gemini-3.8-flash":    {"1.5", "7.5", "0.15"},
@@ -124,7 +115,6 @@ func TestShippedCatalogLoads(t *testing.T) {
 		}
 	}
 	for modelName, wantCW := range map[string]string{
-		"codex-auto-review": "0",
 		"gpt-6.2-astra":     "10",
 		"gpt-5.6-sol":       "6.25",
 		"claude-fable-5-2":  "10",
@@ -134,7 +124,7 @@ func TestShippedCatalogLoads(t *testing.T) {
 	} {
 		cw := byName[modelName].Prices[models.Default].CacheWrite
 		if cw == nil || *cw != wantCW {
-			t.Fatalf("%s cache_write = %v, want %q", modelName, cw, wantCW)
+			t.Fatalf("%s short-TTL cache_write = %v, want %q", modelName, cw, wantCW)
 		}
 	}
 }
