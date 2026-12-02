@@ -70,7 +70,7 @@
 - **Web 与图标源文件**：`assets/ranking-logo.svg`、`web/public/assets/brand/logo.svg`、`web/public/assets/brand/project-icon.svg`、`web/public/favicon.svg`
 - **导出的位图资源**：`web/public/assets/brand/project-icon-{180,192,512}.png`、`web/public/assets/brand/favicon-{16,32,48}.png`、`web/public/assets/brand/favicon.ico`
 
-位图产物已随 SVG 源文件一同提交，常规构建无需浏览器环境。修改 SVG 源文件后，在具备 Playwright Chromium 的环境中执行以下命令重生成：
+位图产物已随 SVG 源文件一同提交，常规构建直接使用这些文件。修改 SVG 源文件后，确保 `PATH` 中有 Chromium，再执行下面的生成命令。可以用 `CHROMIUM_BIN` 指定可执行文件。
 
 ```sh
 npm --prefix web run icons:generate

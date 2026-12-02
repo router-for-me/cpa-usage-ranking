@@ -20,8 +20,6 @@
 !web/public/**
 !web/src/
 !web/src/**
-!web/test/
-!web/test/*.ts
 !config/
 !config/models.json
 !THIRD_PARTY_NOTICES.md
@@ -29,8 +27,8 @@
 !third_party/react-bits/
 !third_party/react-bits/LICENSE.md
 
-# Go test fixtures aren't needed by the image build. TypeScript's build
-# configuration does include web/test/*.ts and web/src/**/test/*.ts(x).
+# Go test fixtures aren't needed by the image build. TypeScript checks the
+# frontend unit tests under web/src/ as part of the build.
 internal/**/test/
 internal/**/*_test.go
 **/node_modules/

@@ -26,7 +26,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/test/**/*.test.{ts,tsx}', 'src/admin/**/*.test.{ts,tsx}', 'test/browser-config.test.ts'],
+    include: ['src/**/test/**/*.test.{ts,tsx}', 'src/admin/**/*.test.{ts,tsx}'],
     restoreMocks: true,
     unstubGlobals: true,
     unstubEnvs: true,

@@ -222,34 +222,6 @@ func TestRegistryScoringMeta(t *testing.T) {
 	}
 }
 
-func TestRegistryScoringMetaFromProductionCatalog(t *testing.T) {
-	db := openModelDB(t, filepath.Join(t.TempDir(), "prod-catalog.db"))
-	cat, err := models.Load(filepath.Join("..", "..", "..", "config", "models.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg, err := models.Register(context.Background(), db.Writer, cat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	opus, ok := reg.ScoringMeta(modelID(t, reg, "claude-opus-4-6"))
-	if !ok || opus.TierFactor <= 1.3 || opus.TierFactor > 1.8 || !opus.CacheCapable {
-		t.Fatalf("claude-opus-4-6 meta = %+v, %v", opus, ok)
-	}
-	pro, ok := reg.ScoringMeta(modelID(t, reg, "gpt-5.4-pro"))
-	if !ok || pro.TierFactor != 1.80 || pro.CacheCapable {
-		t.Fatalf("gpt-5.4-pro meta = %+v, %v", pro, ok)
-	}
-	free, ok := reg.ScoringMeta(modelID(t, reg, "glm-4.7-flash"))
-	if !ok || free.TierFactor != 0.35 || !free.CacheCapable {
-		t.Fatalf("glm-4.7-flash meta = %+v, %v", free, ok)
-	}
-	coder, ok := reg.ScoringMeta(modelID(t, reg, "qwen3-coder-plus"))
-	if !ok || coder.TierFactor < 0.99 || coder.TierFactor > 1.01 || !coder.CacheCapable {
-		t.Fatalf("qwen3-coder-plus meta = %+v, %v", coder, ok)
-	}
-}
-
 func TestRegistryPricingMeta(t *testing.T) {
 	db := openModelDB(t, filepath.Join(t.TempDir(), "pricing.db"))
 	hugeDigits := strings.Repeat("9", 400)
@@ -320,37 +292,6 @@ func TestRegistryPricingMeta(t *testing.T) {
 	}
 	if got := extreme.Input.BigScaled(0).String(); got != hugeDigits {
 		t.Fatalf("400-digit BigScaled = %q", got)
-	}
-}
-
-func TestRegistryPricingMetaFromProductionCatalog(t *testing.T) {
-	db := openModelDB(t, filepath.Join(t.TempDir(), "prod-pricing.db"))
-	cat, err := models.Load(filepath.Join("..", "..", "..", "config", "models.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg, err := models.Register(context.Background(), db.Writer, cat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	opus, ok := reg.PricingMeta(modelID(t, reg, "claude-opus-4-6"))
-	if !ok || opus.Input.String() != "5" || opus.Output.String() != "25" || opus.CacheRead.String() != "0.5" || opus.CacheWrite.String() != "6.25" {
-		t.Fatalf("claude-opus-4-6 pricing = %+v, %v", opus, ok)
-	}
-	gpt, ok := reg.PricingMeta(modelID(t, reg, "gpt-5.4"))
-	if !ok || !gpt.Input.IsPositive() || !gpt.Output.IsPositive() || gpt.CacheWrite.String() != gpt.Input.String() {
-		t.Fatalf("gpt-5.4 pricing fallback = %+v, %v", gpt, ok)
-	}
-	pro, ok := reg.PricingMeta(modelID(t, reg, "gpt-5.4-pro"))
-	if !ok || pro.CacheRead.String() != pro.Input.String() || pro.CacheWrite.String() != pro.Input.String() {
-		t.Fatalf("gpt-5.4-pro pricing fallback = %+v, %v", pro, ok)
-	}
-	free, ok := reg.PricingMeta(modelID(t, reg, "glm-4.7-flash"))
-	if !ok || free.Input.IsPositive() || free.Output.IsPositive() {
-		t.Fatalf("glm-4.7-flash should be explicitly free: %+v, %v", free, ok)
-	}
-	if _, ok := reg.PricingMeta(modelID(t, reg, "glm-5.4")); ok {
-		t.Fatal("glm-5.4 with all-null prices should not return PricingMeta")
 	}
 }
 

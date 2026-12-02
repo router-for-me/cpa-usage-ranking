@@ -70,7 +70,7 @@ The brand mark uses a warm-to-violet rounded tile, three coral steps, and a viol
 - **Web & app icon masters**: `assets/ranking-logo.svg`, `web/public/assets/brand/logo.svg`, `web/public/assets/brand/project-icon.svg`, `web/public/favicon.svg`
 - **Generated rasters**: `web/public/assets/brand/project-icon-{180,192,512}.png`, `web/public/assets/brand/favicon-{16,32,48}.png`, `web/public/assets/brand/favicon.ico`
 
-Generated rasters are committed alongside the SVG masters so standard builds do not need a browser. After editing SVG masters, regenerate rasters with Playwright Chromium available:
+Generated rasters are committed alongside the SVG masters, and standard builds use those files directly. To regenerate rasters after editing the SVG masters, run the command below with Chromium on your `PATH`. Set `CHROMIUM_BIN` to select a specific executable.
 
 ```sh
 npm --prefix web run icons:generate
