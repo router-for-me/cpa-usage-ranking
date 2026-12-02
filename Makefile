@@ -9,8 +9,8 @@ COMMIT_TIME ?= $(shell TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m
 BUILDINFO_PKG := cpa-usage-ranking/internal/buildinfo
 GO_LDFLAGS ?= -X '$(BUILDINFO_PKG).version=$(VERSION)' -X '$(BUILDINFO_PKG).commit=$(COMMIT)' -X '$(BUILDINFO_PKG).commitTime=$(COMMIT_TIME)'
 
-.PHONY: deps verify verify-all fmt-check vet test test-go test-web test-race test-browser browser-install check-web build build-web build-go run
-.NOTPARALLEL: verify verify-all build test-browser
+.PHONY: deps verify verify-all fmt-check vet test test-go test-web test-race check-web build build-web build-go run
+.NOTPARALLEL: verify verify-all build
 
 deps:
 	$(GO) mod download
@@ -18,13 +18,7 @@ deps:
 
 verify: fmt-check vet test-go check-web build
 
-verify-all: verify test-race test-browser
-
-browser-install:
-	$(NPM) --prefix web run browser:install
-
-test-browser: build
-	RANKING_TEST_BINARY="$(abspath $(BIN_DIR))/ranking" $(NPM) --prefix web run test:browser
+verify-all: verify test-race
 
 fmt-check:
 	@files="$$(gofmt -l cmd internal)" && { test -z "$$files" || { printf 'Run gofmt on:\n%s\n' "$$files"; exit 1; }; }

@@ -19,9 +19,6 @@ node_modules/
 /web/dist/
 /coverage/
 /web/coverage/
-/web/test/results/
-/web/test/databases/
-/web/test/report/
 __pycache__/
 *.py[cod]
 *.log

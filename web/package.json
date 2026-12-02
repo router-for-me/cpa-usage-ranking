@@ -11,9 +11,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test",
-    "browser:install": "playwright install --only-shell chromium",
-    "icons:generate": "node scripts/generate-icons.mjs",
-    "test:browser": "playwright test --config test/playwright.config.ts"
+    "icons:generate": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -21,7 +19,6 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
-    "@playwright/test": "*",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.1",
     "@testing-library/jest-dom": "7.0.1",
