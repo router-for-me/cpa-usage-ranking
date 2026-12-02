@@ -168,6 +168,7 @@ func TestRegistryScoringMeta(t *testing.T) {
 	hugeDigits := strings.Repeat("9", 400)
 	reg := register(t, db,
 		item("free-flash", nil, `{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}`),
+		item("free-nocache", nil, `{"default":{"input":"0","output":"0","cache_read":null,"cache_write":null}}`),
 		item("cheap-mini", nil, `{"default":{"input":"0.05","output":"0.2","cache_read":"0.005","cache_write":null}}`),
 		item("mid-coder", nil, `{"default":{"input":"1","output":"5","cache_read":"0.1","cache_write":null}}`),
 		item("pro-nocache", nil, `{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null}}`),
@@ -190,6 +191,10 @@ func TestRegistryScoringMeta(t *testing.T) {
 	freeMeta, ok := reg.ScoringMeta(modelID(t, reg, "free-flash"))
 	if !ok || freeMeta.TierFactor != 0.35 || !freeMeta.CacheCapable {
 		t.Fatalf("free-flash meta = %+v, %v", freeMeta, ok)
+	}
+	freeNoCacheMeta, ok := reg.ScoringMeta(modelID(t, reg, "free-nocache"))
+	if !ok || freeNoCacheMeta.TierFactor != 0.35 || freeNoCacheMeta.CacheCapable {
+		t.Fatalf("free-nocache meta = %+v, %v", freeNoCacheMeta, ok)
 	}
 	cheapMeta, ok := reg.ScoringMeta(modelID(t, reg, "cheap-mini"))
 	if !ok || cheapMeta.TierFactor != 0.50 || !cheapMeta.CacheCapable {

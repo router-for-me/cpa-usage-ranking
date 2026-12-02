@@ -72,7 +72,6 @@ type modelRow struct {
 	modelID   int64
 	tier      float64
 	reqCount  int64
-	succCount int64
 	ttftMean  float64
 	ttftValid bool
 	ttftCount int64
@@ -536,12 +535,11 @@ func prepareSeat(c *candidate, byModel map[int64]reports.Metrics, registry *mode
 		qLat := qTTFT + 4.0*(outF/reqDiv)
 
 		row := modelRow{
-			modelID:   entry.modelID,
-			tier:      meta.TierFactor,
-			reqCount:  req,
-			succCount: clampInt64(m.SuccessCount, 0, req),
-			qTTFT:     qTTFT,
-			qLat:      qLat,
+			modelID:  entry.modelID,
+			tier:     meta.TierFactor,
+			reqCount: req,
+			qTTFT:    qTTFT,
+			qLat:     qLat,
 		}
 		if tSamples := clampInt64(m.TTFTSamples, 0, req); tSamples > 0 && m.TTFTSumMS > 0 && !math.IsNaN(m.TTFTSumMS) && !math.IsInf(m.TTFTSumMS, 0) {
 			if mean := m.TTFTSumMS / float64(tSamples); mean > 0 && !math.IsNaN(mean) && !math.IsInf(mean, 0) {
@@ -698,9 +696,9 @@ func computeStandardizedSpeed(sp *seatPrepared, baselines map[int64]*baselinePoo
 	// 逐模型独立固定槽位 + 保守部分覆盖单调门控：
 	// 1. 每个模型行按其固定请求份额（row.reqCount / reqTotal）独立评分，TTFT(70%) 与 E2E(30%) 严格隔离。
 	// 2. 通过 channelSpeedContribution 保证：对任意模型、任意通道，删除任意数量慢样本（哪怕耗时趋于无穷）绝不提高得分：
-	//    - 全量覆盖该模型成功请求（samples >= row.succCount > 0）时，映射为 cov * (0.20 + 0.80*qOE) ∈ [cov*0.20, cov*1.00]；
-	//    - 仅部分覆盖（samples < row.succCount）时，映射为 cov * 0.20（与剩余观测均值无关），既保留混合流式合理基础分，
-	//      又确保无论从全量覆盖还是部分覆盖删样本均严格降分。
+	//    - 全量覆盖该模型全部上报请求（samples >= row.reqCount > 0，因上报允许失败请求同时附带耗时）时，映射为 cov * (0.20 + 0.80*qOE) ∈ [cov*0.20, cov*1.00]；
+	//    - 仅部分覆盖（samples < row.reqCount）时，映射为 cov * 0.20（与剩余观测均值无关），既保留混合流式合理基础分，
+	//      又确保无论是否包含失败请求耗时，从全量覆盖或部分覆盖删样本均严格降分。
 	var score float64
 	for _, row := range sp.rows {
 		if row.reqCount <= 0 {
@@ -724,7 +722,7 @@ func computeStandardizedSpeed(sp *seatPrepared, baselines map[int64]*baselinePoo
 			if peerM > 0 {
 				phi := clampFloat((ttftLoadSmoothing+row.qTTFT)/(ttftLoadSmoothing+peerL), minLoadFactor, maxLoadFactor)
 				if qTTFT, ok := singleRowSpeedScore(row.ttftMean, safeScale(peerM, phi), float64(row.ttftCount), peerConfidence(peerW)); ok {
-					rowScore += ttftSpeedShare * channelSpeedContribution(row.ttftCount, row.succCount, rowCovTTFT, qTTFT)
+					rowScore += ttftSpeedShare * channelSpeedContribution(row.ttftCount, row.reqCount, rowCovTTFT, qTTFT)
 				}
 			}
 		}
@@ -734,7 +732,7 @@ func computeStandardizedSpeed(sp *seatPrepared, baselines map[int64]*baselinePoo
 			if peerM > 0 {
 				phi := clampFloat((latencyLoadSmoothing+row.qLat)/(latencyLoadSmoothing+peerL), minLoadFactor, maxLoadFactor)
 				if qLat, ok := singleRowSpeedScore(row.latMean, safeScale(peerM, phi), float64(row.latCount), peerConfidence(peerW)); ok {
-					rowScore += latencySpeedShare * channelSpeedContribution(row.latCount, row.succCount, rowCovLat, qLat)
+					rowScore += latencySpeedShare * channelSpeedContribution(row.latCount, row.reqCount, rowCovLat, qLat)
 				}
 			}
 		}
@@ -746,20 +744,20 @@ func computeStandardizedSpeed(sp *seatPrepared, baselines map[int64]*baselinePoo
 const partialTimingFloor = 0.20 // 非全量覆盖时的保守无均值基线，也是全量覆盖 O/E 映射的严格下界
 
 // channelSpeedContribution 保证在同一模型同一通道内，删除任意慢样本（哪怕耗时趋于无穷）绝不提高得分：
-//   - 当完整覆盖该模型所有成功请求（samples >= succCount 且 succCount > 0）时，
+//   - 当完整覆盖该模型全部上报请求（samples >= reqCount 且 reqCount > 0）时，
 //     得分映射为 cov * (partialTimingFloor + (1 - partialTimingFloor) * qOE)，范围严格在 [cov*0.20, cov*1.00]；
-//   - 当仅部分覆盖（samples < succCount）时，由于聚合上报无法验证缺失样本是否被选择性剔除，
+//   - 当仅部分覆盖（samples < reqCount）时，由于聚合上报允许失败请求计入耗时且无法验证缺失样本是否被选择性剔除，
 //     得分严格按 cov * partialTimingFloor 计算（与剩余观测均值无关，仅随覆盖率单调递增）。
 //
 // 由此：
-//  1. 从全覆盖删掉任意慢样本（哪怕 10^9 ms）：得分从 >= fullCov*0.20 严格跌至 partialCov*0.20 < fullCov*0.20；
+//  1. 从全覆盖删掉任意慢样本（哪怕 10^9 ms，包括将包含失败耗时的样本删至 succCount）：得分从 >= fullCov*0.20 严格跌至 partialCov*0.20 < fullCov*0.20；
 //  2. 从部分覆盖再删掉任意慢样本：cov 减小，得分严格下降；
 //  3. 真实混合流式（部分 TTFT + 全量 E2E）与纯非流式（零 TTFT + 全量 E2E）均获得公平、严格高于剥离遥测的正收益。
-func channelSpeedContribution(samples, succCount int64, cov, qOE float64) float64 {
+func channelSpeedContribution(samples, reqCount int64, cov, qOE float64) float64 {
 	if samples <= 0 || cov <= 0 {
 		return 0
 	}
-	if succCount > 0 && samples >= succCount {
+	if reqCount > 0 && samples >= reqCount {
 		return cov * (partialTimingFloor + (1.0-partialTimingFloor)*qOE)
 	}
 	return cov * partialTimingFloor

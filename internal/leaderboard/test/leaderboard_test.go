@@ -352,12 +352,14 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 		"price_unit": "per_million_tokens",
 		"models": [
 			{"model_name": "glm-4.7-flash", "alias": [], "prices": {"default": {"input": "0", "output": "0", "cache_read": "0", "cache_write": null}}},
+			{"model_name": "free-nocache", "alias": [], "prices": {"default": {"input": "0", "output": "0", "cache_read": null, "cache_write": null}}},
 			{"model_name": "qwen3-coder-plus", "alias": [], "prices": {"default": {"input": "1", "output": "5", "cache_read": "0.1", "cache_write": "1.25"}}},
 			{"model_name": "claude-opus-4-6", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
 			{"model_name": "gpt-5.4-pro", "alias": [], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}}
 		]
 	}`)
 	freeID := mustModelID(t, reg, "glm-4.7-flash")
+	freeNoCacheID := mustModelID(t, reg, "free-nocache")
 	coderID := mustModelID(t, reg, "qwen3-coder-plus")
 	opusID := mustModelID(t, reg, "claude-opus-4-6")
 	proID := mustModelID(t, reg, "gpt-5.4-pro")
@@ -369,8 +371,8 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 			TotalTokens: 4_050_000_000, InputTokens: 4_000_000_000, OutputTokens: 50_000_000,
 			CacheReadTokens: 3_880_000_000, ReasoningTokens: 12_000_000,
 			RequestCount: 30_000, SuccessCount: 29_940,
-			TTFTSamples: 29_940, TTFTSumMS: 29_940 * 5000,
-			LatencySamples: 29_940, LatencySumMS: 29_940 * 10500,
+			TTFTSamples: 30_000, TTFTSumMS: 30_000 * 5000,
+			LatencySamples: 30_000, LatencySumMS: 30_000 * 10500,
 		},
 	})
 	// id=2: 免费 Flash 刷量（4.5B raw tokens 但 99% 缓存、几乎无输出、标价 $0、240ms TTFT）
@@ -379,8 +381,8 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 			TotalTokens: 4_504_500_000, InputTokens: 4_500_000_000, OutputTokens: 4_500_000,
 			CacheReadTokens: 4_455_000_000,
 			RequestCount:    50_000, SuccessCount: 49_950,
-			TTFTSamples: 49_950, TTFTSumMS: 49_950 * 240,
-			LatencySamples: 49_950, LatencySumMS: 49_950 * 580,
+			TTFTSamples: 50_000, TTFTSumMS: 50_000 * 240,
+			LatencySamples: 50_000, LatencySumMS: 50_000 * 580,
 		},
 	})
 	// id=3: 开源编码模型团队（1.5B, 99.1% 成功, 90% 缓存）
@@ -389,8 +391,8 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 			TotalTokens: 1_505_000_000, InputTokens: 1_460_000_000, OutputTokens: 45_000_000,
 			CacheReadTokens: 1_314_000_000, ReasoningTokens: 5_000_000,
 			RequestCount: 18_000, SuccessCount: 17_840,
-			TTFTSamples: 17_840, TTFTSumMS: 17_840 * 2150,
-			LatencySamples: 17_840, LatencySumMS: 17_840 * 6450,
+			TTFTSamples: 18_000, TTFTSumMS: 18_000 * 2150,
+			LatencySamples: 18_000, LatencySumMS: 18_000 * 6450,
 		},
 	})
 	// id=4: 深度推理架构师（纯 gpt-5.4-pro 无缓存支持, 180M tokens 中 60M 输出, 15s TTFT, 99.2% 成功）
@@ -399,8 +401,8 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 			TotalTokens: 180_000_000, InputTokens: 120_000_000, OutputTokens: 60_000_000,
 			ReasoningTokens: 45_000_000,
 			RequestCount:    4_000, SuccessCount: 3_968,
-			TTFTSamples: 3_968, TTFTSumMS: 3_968 * 15000,
-			LatencySamples: 3_968, LatencySumMS: 3_968 * 45000,
+			TTFTSamples: 4_000, TTFTSumMS: 4_000 * 15000,
+			LatencySamples: 4_000, LatencySumMS: 4_000 * 45000,
 		},
 	})
 
@@ -423,6 +425,24 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 	if sCoder < 74.0 {
 		t.Fatalf("open-weight coder team was unfairly penalized: coder=%.2f", sCoder)
 	}
+
+	// 显式免费且目录标记不支持缓存（default.cache_read=null）的模型必须进入非缓存分支，
+	// 在 0 缓存命中时既不被按缓存预期扣减输入算力，也不会因达不到期望缓存率而丢掉 0.50 中性缓存分。
+	sFreeCompare := snapshot()
+	freeWorkload := reports.Metrics{
+		TotalTokens: 120_000_000, InputTokens: 100_000_000, OutputTokens: 20_000_000,
+		CacheReadTokens: 0, RequestCount: 2_000, SuccessCount: 2_000,
+		TTFTSamples: 2_000, TTFTSumMS: 2_000 * 1500,
+		LatencySamples: 2_000, LatencySumMS: 2_000 * 4500,
+	}
+	addModelRows(&sFreeCompare, 1, map[int64]reports.Metrics{freeNoCacheID: freeWorkload})
+	addModelRows(&sFreeCompare, 2, map[int64]reports.Metrics{freeID: freeWorkload})
+	bFree := buildWithModels(t, sFreeCompare, reg)[leaderboard.Overall]
+	sFreeNoCache := parseScore(t, find(t, bFree, 1).Metric)
+	sFreeCacheZero := parseScore(t, find(t, bFree, 2).Metric)
+	if sFreeNoCache <= sFreeCacheZero+3.0 {
+		t.Fatalf("explicitly free non-cacheable model did not receive non-cacheable branch credit: nonCache=%.2f cacheZero=%.2f", sFreeNoCache, sFreeCacheZero)
+	}
 }
 
 func TestFCISNonStreamingMixedStreamingAndTelemetryStripper(t *testing.T) {
@@ -432,29 +452,29 @@ func TestFCISNonStreamingMixedStreamingAndTelemetryStripper(t *testing.T) {
 		CacheReadTokens: 20_000_000,
 		RequestCount:    20_000, SuccessCount: 19_900,
 	}
-	// id=1: 纯非流式（stream:false，无 TTFT，有完整 E2E Latency）
+	// id=1: 纯非流式（stream:false，无 TTFT，有全部请求 E2E Latency）
 	nonStream := base
-	nonStream.LatencySamples = 19_900
-	nonStream.LatencySumMS = 19_900 * 4000
+	nonStream.LatencySamples = 20_000
+	nonStream.LatencySumMS = 20_000 * 4000
 	add(&s, 1, nonStream)
 
-	// id=2: 混合流式（65% 成功请求有 TTFT，100% 有 Latency）
+	// id=2: 混合流式（部分请求有 TTFT，全部请求有 Latency）
 	mixed := base
 	mixed.TTFTSamples = 12_935
 	mixed.TTFTSumMS = 12_935 * 1800
-	mixed.LatencySamples = 19_900
-	mixed.LatencySumMS = 19_900 * 4000
+	mixed.LatencySamples = 20_000
+	mixed.LatencySumMS = 20_000 * 4000
 	add(&s, 2, mixed)
 
 	// id=3: 故意剥离耗时遥测（既无 TTFT 也无 Latency）
 	add(&s, 3, base)
 
-	// id=4: 诚实上报但偏慢的流式节点（TTFT/Latency 均为同档 2 倍）
+	// id=4: 诚实上报全请求但偏慢的流式节点（TTFT/Latency 均为同档 2 倍）
 	slowHonest := base
-	slowHonest.TTFTSamples = 19_900
-	slowHonest.TTFTSumMS = 19_900 * 3600
-	slowHonest.LatencySamples = 19_900
-	slowHonest.LatencySumMS = 19_900 * 8000
+	slowHonest.TTFTSamples = 20_000
+	slowHonest.TTFTSumMS = 20_000 * 3600
+	slowHonest.LatencySamples = 20_000
+	slowHonest.LatencySumMS = 20_000 * 8000
 	add(&s, 4, slowHonest)
 
 	b := build(t, s)[leaderboard.Overall]
@@ -562,9 +582,9 @@ func TestFCISLongTailIIAWhaleWinsorizationAndSoloWeek(t *testing.T) {
 
 	// 3. 验证单巨鲸截尾（4 * W_(2)）：加入 100 倍超级巨鲸不应将 #2/#3 压塌。
 	whale := snapshot()
-	add(&whale, 1, reports.Metrics{TotalTokens: 400_000_000_000, InputTokens: 395_000_000_000, OutputTokens: 5_000_000_000, CacheReadTokens: 380_000_000_000, RequestCount: 2_000_000, SuccessCount: 1_998_000, TTFTSamples: 1_998_000, TTFTSumMS: 1_998_000 * 4800})
-	add(&whale, 2, reports.Metrics{TotalTokens: 4_000_000_000, InputTokens: 3_950_000_000, OutputTokens: 50_000_000, CacheReadTokens: 3_830_000_000, RequestCount: 30_000, SuccessCount: 29_940, TTFTSamples: 29_940, TTFTSumMS: 29_940 * 4800})
-	add(&whale, 3, reports.Metrics{TotalTokens: 2_000_000_000, InputTokens: 1_975_000_000, OutputTokens: 25_000_000, CacheReadTokens: 1_900_000_000, RequestCount: 15_000, SuccessCount: 14_950, TTFTSamples: 14_950, TTFTSumMS: 14_950 * 4800})
+	add(&whale, 1, reports.Metrics{TotalTokens: 400_000_000_000, InputTokens: 395_000_000_000, OutputTokens: 5_000_000_000, CacheReadTokens: 380_000_000_000, RequestCount: 2_000_000, SuccessCount: 1_998_000, TTFTSamples: 2_000_000, TTFTSumMS: 2_000_000 * 4800})
+	add(&whale, 2, reports.Metrics{TotalTokens: 4_000_000_000, InputTokens: 3_950_000_000, OutputTokens: 50_000_000, CacheReadTokens: 3_830_000_000, RequestCount: 30_000, SuccessCount: 29_940, TTFTSamples: 30_000, TTFTSumMS: 30_000 * 4800})
+	add(&whale, 3, reports.Metrics{TotalTokens: 2_000_000_000, InputTokens: 1_975_000_000, OutputTokens: 25_000_000, CacheReadTokens: 1_900_000_000, RequestCount: 15_000, SuccessCount: 14_950, TTFTSamples: 15_000, TTFTSumMS: 15_000 * 4800})
 	whaleBoard := build(t, whale)[leaderboard.Overall]
 	if s2 := parseScore(t, find(t, whaleBoard, 2).Metric); s2 < 75.0 {
 		t.Fatalf("100x outlier whale crushed #2 score to %.2f", s2)
@@ -716,14 +736,14 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 			opusID: {
 				TotalTokens: 1_000_000_000, InputTokens: 980_000_000, OutputTokens: 20_000_000,
 				CacheReadTokens: 900_000_000, RequestCount: 10_000, SuccessCount: 9950,
-				TTFTSamples: 9950, TTFTSumMS: 9950 * opusTTFT,
-				LatencySamples: 9950, LatencySumMS: 9950 * (opusTTFT + 4000),
+				TTFTSamples: 10_000, TTFTSumMS: 10_000 * opusTTFT,
+				LatencySamples: 10_000, LatencySumMS: 10_000 * (opusTTFT + 4000),
 			},
 			coderID: {
 				TotalTokens: 500_000_000, InputTokens: 480_000_000, OutputTokens: 20_000_000,
 				CacheReadTokens: 420_000_000, RequestCount: 10_000, SuccessCount: 9950,
-				TTFTSamples: 9950, TTFTSumMS: 9950 * 2000,
-				LatencySamples: 9950, LatencySumMS: 9950 * 6000,
+				TTFTSamples: 10_000, TTFTSumMS: 10_000 * 2000,
+				LatencySamples: 10_000, LatencySumMS: 10_000 * 6000,
 			},
 		})
 		// 同行只在 coder 上出现，让 id=1 独占 opus。
@@ -731,24 +751,24 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 			coderID: {
 				TotalTokens: 1_000_000_000, InputTokens: 960_000_000, OutputTokens: 40_000_000,
 				CacheReadTokens: 860_000_000, RequestCount: 10_000, SuccessCount: 9950,
-				TTFTSamples: 9950, TTFTSumMS: 9950 * 2000,
-				LatencySamples: 9950, LatencySumMS: 9950 * 6000,
+				TTFTSamples: 10_000, TTFTSumMS: 10_000 * 2000,
+				LatencySamples: 10_000, LatencySumMS: 10_000 * 6000,
 			},
 		})
 		return parseScore(t, find(t, buildWithModels(t, s, reg)[leaderboard.Overall], 1).Metric)
 	}
 	fastOwn := makeSelfSlow(2000)
 	slowOwn := makeSelfSlow(20000)
-	if slowOwn > fastOwn {
-		t.Fatalf("slowing own exclusive model increased own score: fast=%.2f slow=%.2f", fastOwn, slowOwn)
+	if slowOwn >= fastOwn {
+		t.Fatalf("slowing own exclusive model did not decrease own score: fast=%.2f slow=%.2f", fastOwn, slowOwn)
 	}
 
 	// M3: 选择性隐藏 TTFT 或隐藏 E2E 延迟绝不能带来分数增益（物理关系 E2E >= TTFT）。
 	peer := reports.Metrics{
 		TotalTokens: 1_000_000_000, InputTokens: 980_000_000, OutputTokens: 20_000_000,
 		CacheReadTokens: 880_000_000, RequestCount: 10_000, SuccessCount: 9950,
-		TTFTSamples: 9950, TTFTSumMS: 9950 * 2000,
-		LatencySamples: 9950, LatencySumMS: 9950 * 6000,
+		TTFTSamples: 10_000, TTFTSumMS: 10_000 * 2000,
+		LatencySamples: 10_000, LatencySumMS: 10_000 * 6000,
 	}
 	evalTelemetry := func(ttftSamples int64, ttftAvg float64, latSamples int64, latAvg float64) float64 {
 		s := snapshot()
@@ -763,16 +783,16 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 		return parseScore(t, find(t, build(t, s)[leaderboard.Overall], 3).Metric)
 	}
 	// 场景 A: TTFT 较慢 (8000ms)，E2E 正常偏慢 (9000ms >= 8000ms) -> 删 TTFT 不得涨分。
-	fullSlowTTFT := evalTelemetry(9950, 8000, 9950, 9000)
-	dropSlowTTFT := evalTelemetry(0, 0, 9950, 9000)
-	if dropSlowTTFT > fullSlowTTFT {
-		t.Fatalf("dropping slow TTFT increased score: full=%.2f dropped=%.2f", fullSlowTTFT, dropSlowTTFT)
+	fullSlowTTFT := evalTelemetry(10_000, 8000, 10_000, 9000)
+	dropSlowTTFT := evalTelemetry(0, 0, 10_000, 9000)
+	if dropSlowTTFT >= fullSlowTTFT {
+		t.Fatalf("dropping slow TTFT did not decrease score: full=%.2f dropped=%.2f", fullSlowTTFT, dropSlowTTFT)
 	}
 	// 场景 B: TTFT 很快 (1000ms)，E2E 极慢 (60000ms) -> 删 E2E 不得涨分。
-	fullSlowLat := evalTelemetry(9950, 1000, 9950, 60000)
-	dropSlowLat := evalTelemetry(9950, 1000, 0, 0)
-	if dropSlowLat > fullSlowLat {
-		t.Fatalf("dropping slow latency increased score: full=%.2f dropped=%.2f", fullSlowLat, dropSlowLat)
+	fullSlowLat := evalTelemetry(10_000, 1000, 10_000, 60000)
+	dropSlowLat := evalTelemetry(10_000, 1000, 0, 0)
+	if dropSlowLat >= fullSlowLat {
+		t.Fatalf("dropping slow latency did not decrease score: full=%.2f dropped=%.2f", fullSlowLat, dropSlowLat)
 	}
 
 	// 场景 B2: 跨模型不相交覆盖（模型 A 仅报慢 TTFT，模型 B 仅报快 E2E 延迟）——
@@ -783,14 +803,14 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 			opusID: {
 				TotalTokens: 1_000_000_000, InputTokens: 980_000_000, OutputTokens: 20_000_000,
 				CacheReadTokens: 880_000_000, RequestCount: 10_000, SuccessCount: 9950,
-				TTFTSamples: 9950, TTFTSumMS: 9950 * 2000,
-				LatencySamples: 9950, LatencySumMS: 9950 * 6000,
+				TTFTSamples: 10_000, TTFTSumMS: 10_000 * 2000,
+				LatencySamples: 10_000, LatencySumMS: 10_000 * 6000,
 			},
 			coderID: {
 				TotalTokens: 1_000_000_000, InputTokens: 980_000_000, OutputTokens: 20_000_000,
 				CacheReadTokens: 880_000_000, RequestCount: 10_000, SuccessCount: 9950,
-				TTFTSamples: 9950, TTFTSumMS: 9950 * 2000,
-				LatencySamples: 9950, LatencySumMS: 9950 * 6000,
+				TTFTSamples: 10_000, TTFTSumMS: 10_000 * 2000,
+				LatencySamples: 10_000, LatencySumMS: 10_000 * 6000,
 			},
 		})
 		rowA := reports.Metrics{
@@ -798,21 +818,21 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 			CacheReadTokens: 880_000_000, RequestCount: 10_000, SuccessCount: 9950,
 		}
 		if includeSlowA {
-			rowA.TTFTSamples = 9950
-			rowA.TTFTSumMS = 9950 * 20000
+			rowA.TTFTSamples = 10_000
+			rowA.TTFTSumMS = 10_000 * 20000
 		}
 		rowB := reports.Metrics{
 			TotalTokens: 1_000_000_000, InputTokens: 980_000_000, OutputTokens: 20_000_000,
 			CacheReadTokens: 880_000_000, RequestCount: 10_000, SuccessCount: 9950,
-			LatencySamples: 9950, LatencySumMS: 9950 * 1500,
+			LatencySamples: 10_000, LatencySumMS: 10_000 * 1500,
 		}
 		addModelRows(&s, 2, map[int64]reports.Metrics{opusID: rowA, coderID: rowB})
 		return parseScore(t, find(t, buildWithModels(t, s, reg)[leaderboard.Overall], 2).Metric)
 	}
 	disjointWithA := evalDisjoint(true)
 	disjointDropA := evalDisjoint(false)
-	if disjointDropA > disjointWithA {
-		t.Fatalf("dropping slow TTFT on model A unlocked fallback on model B and increased score: withA=%.2f dropA=%.2f", disjointWithA, disjointDropA)
+	if disjointDropA >= disjointWithA {
+		t.Fatalf("dropping slow TTFT on model A unlocked fallback on model B or failed to drop score: withA=%.2f dropA=%.2f", disjointWithA, disjointDropA)
 	}
 
 	// 场景 B3: 单模型混合“10 次慢流式 (TTFT 5000ms, E2E 5100ms) + 90 次快非流式 (E2E 100ms)”
@@ -885,6 +905,45 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 	}
 	if full, dropped := evalPartialDrop(100, 99, 1000, 1_000_000, false), evalPartialDrop(100, 99, 1000, 1_000_000, true); dropped > full {
 		t.Fatalf("omitting 1 extreme slow TTFT sample out of 100 raised score: full=%.2f dropped=%.2f", full, dropped)
+	}
+
+	// 场景 B5b: 当上报包含失败请求耗时（samples > success_count 且 <= request_count）时，
+	// 删掉慢样本使 samples 退回到 succCount（或介于 succCount 与 reqCount 之间）也绝不能提高得分（覆盖 TTFT 与 E2E 双通道，含单独与同行场景）。
+	evalWithFailedTimings := func(withPeers, useLat bool, samples int64, sumMS float64) float64 {
+		s := snapshot()
+		m := reports.Metrics{
+			TotalTokens: 8_000_000, OutputTokens: 8_000_000,
+			RequestCount: 100, SuccessCount: 90,
+		}
+		if useLat {
+			m.LatencySamples = samples
+			m.LatencySumMS = sumMS
+		} else {
+			m.TTFTSamples = samples
+			m.TTFTSumMS = sumMS
+		}
+		if withPeers {
+			add(&s, 1, peer)
+			add(&s, 2, peer)
+			add(&s, 3, m)
+			return parseScore(t, find(t, build(t, s)[leaderboard.Overall], 3).Metric)
+		}
+		add(&s, 1, m)
+		return parseScore(t, build(t, s)[leaderboard.Overall][0].Metric)
+	}
+	for _, withPeers := range []bool{false, true} {
+		for _, useLat := range []bool{false, true} {
+			fullAll := evalWithFailedTimings(withPeers, useLat, 100, 90*100+10*1_000_000)
+			fullOneSlow := evalWithFailedTimings(withPeers, useLat, 100, 99*100+1*1_000_000)
+			drop99Fast := evalWithFailedTimings(withPeers, useLat, 99, 99*100)
+			dropTo99 := evalWithFailedTimings(withPeers, useLat, 99, 90*100+9*1_000_000)
+			dropToSucc := evalWithFailedTimings(withPeers, useLat, 90, 90*100)
+			dropToHalf := evalWithFailedTimings(withPeers, useLat, 50, 50*100)
+			if drop99Fast >= fullOneSlow || dropTo99 >= fullAll || dropToSucc >= fullAll || dropToHalf >= dropToSucc {
+				t.Fatalf("dropping slow failed-request timings raised score (peers=%v lat=%v): full100=%.2f full1Slow=%.2f drop99Fast=%.2f drop99=%.2f drop90=%.2f drop50=%.2f",
+					withPeers, useLat, fullAll, fullOneSlow, drop99Fast, dropTo99, dropToSucc, dropToHalf)
+			}
+		}
 	}
 
 	// 场景 B6: 档位锚点与被评估席位自身模型集合解耦 —— 独占 9999 次低档位(0.35) + 1 次中档位(1.0)，

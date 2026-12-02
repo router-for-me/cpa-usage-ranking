@@ -174,8 +174,8 @@ func TestWithdrawalRefreshExcludesSeatFromBoardsAndScoreReferences(t *testing.T)
 	// 已注册端继续写入，公开读榜继续读取已发布的完整缓存。
 	// 两席位在同一模型 alpha 上均具备足够规模与显著不同的 TTFT，确保第二个席位加入/退出会真实改变并还原评分参考基准。
 	const (
-		remainingReport = `{"schema_version":1,"revision":"1","items":[{"model":"alpha","total_tokens":"300000000","input_tokens":"290000000","output_tokens":"10000000","cache_read_tokens":"260000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"2000","success_count":"1990","ttft_avg_ms":4000,"ttft_samples":"1990","latency_avg_ms":10000,"latency_samples":"1990"}]}`
-		withdrawnReport = `{"schema_version":1,"revision":"1","items":[{"model":"alpha","total_tokens":"1200000000","input_tokens":"1160000000","output_tokens":"40000000","cache_read_tokens":"1040000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"4000","success_count":"3980","ttft_avg_ms":1000,"ttft_samples":"3980","latency_avg_ms":3000,"latency_samples":"3980"}]}`
+		remainingReport = `{"schema_version":1,"revision":"1","items":[{"model":"alpha","total_tokens":"300000000","input_tokens":"290000000","output_tokens":"10000000","cache_read_tokens":"260000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"2000","success_count":"1990","ttft_avg_ms":4000,"ttft_samples":"2000","latency_avg_ms":10000,"latency_samples":"2000"}]}`
+		withdrawnReport = `{"schema_version":1,"revision":"1","items":[{"model":"alpha","total_tokens":"1200000000","input_tokens":"1160000000","output_tokens":"40000000","cache_read_tokens":"1040000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"4000","success_count":"3980","ttft_avg_ms":1000,"ttft_samples":"4000","latency_avg_ms":3000,"latency_samples":"4000"}]}`
 	)
 	before := f.readBoard(t, "overall", "all")
 	expectRevision(t, f.report(t, "2026-11-02", other, remainingReport, nil), 200, "1")

@@ -132,6 +132,7 @@ func buildScoringMeta(catalog *Catalog, ids map[string]int64) map[int64]ScoringM
 		}
 		entry := parsedModel{id: id, cacheCapable: true}
 		if price, hasDefault := model.Prices[Default]; hasDefault && price.Input != nil && price.Output != nil {
+			entry.cacheCapable = price.CacheRead != nil
 			inp, hugeI, okI := parsePrice(*price.Input)
 			out, hugeO, okO := parsePrice(*price.Output)
 			if okI && okO {
@@ -141,13 +142,7 @@ func buildScoringMeta(catalog *Catalog, ids map[string]int64) map[int64]ScoringM
 				case hugeI || hugeO:
 					// huge/overflow 哨兵不参与正常目录中位数排序，避免极端异常价拉偏正常模型中位数。
 					entry.hugePrice = true
-					if price.CacheRead == nil {
-						entry.cacheCapable = false
-					}
 				default:
-					if price.CacheRead == nil {
-						entry.cacheCapable = false
-					}
 					// 先按 0.8*inp + 0.2*out 计算缩放值再加 log(1.25)，避免接近 MaxFloat64 时 inp + 0.25*out 溢出。
 					scaled := 0.8*inp + 0.2*out
 					if math.IsInf(scaled, 1) {
