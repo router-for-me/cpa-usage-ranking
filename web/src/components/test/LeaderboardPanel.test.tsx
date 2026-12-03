@@ -157,4 +157,80 @@ describe('live leaderboard', () => {
     expect(screen.getByRole('columnheader', { name: '总价' })).toBeVisible()
     act(() => setLocale('en'))
   })
+
+  it('renders Top-3 medals, BigInt-safe and TTFT-inverted telemetry ratios, and decorative column dots', async () => {
+    const usageBoard = {
+      ...data,
+      board: 'usage',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Gold', avatar_id: '1', metric: '9007199254740994' },
+        { rank: 2, client_id: '2', display_name: 'Silver', avatar_id: '1', metric: '4503599627370497' },
+        { rank: 3, client_id: '3', display_name: 'Bronze', avatar_id: '1', metric: '0' },
+        { rank: 4, client_id: '4', display_name: 'Fourth', avatar_id: '1', metric: '1' },
+      ],
+    }
+    const ttftBoard = {
+      ...data,
+      board: 'ttft',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Fastest', avatar_id: '1', metric: '10.00' },
+        { rank: 2, client_id: '2', display_name: 'Slowest', avatar_id: '1', metric: '100.00' },
+      ],
+    }
+    const overallBoard = {
+      ...data,
+      board: 'overall',
+      entries: [{
+        rank: 1,
+        client_id: '1',
+        display_name: 'Leader',
+        avatar_id: '1',
+        metric: '91.50',
+        details: {
+          total_tokens: '1000',
+          request_count: '10',
+          success_rate: '99.00',
+          cache_read_rate: '50.00',
+          ttft_mean_ms: '12.00',
+          latency_mean_ms: '45.00',
+        },
+      }],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('/ttft/')) return Promise.resolve(json(ttftBoard))
+      if (url.includes('/overall/')) return Promise.resolve(json(overallBoard))
+      return Promise.resolve(json(usageBoard))
+    }))
+
+    const view = render(<LeaderboardPanel board="usage" period="today" />)
+    await screen.findByText('Gold')
+    expect(view.container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'usage')
+    const badges = Array.from(view.container.querySelectorAll('.rank-number'))
+    expect(badges[0]).toHaveClass('rank-leading', 'rank-1')
+    expect(badges[1]).toHaveClass('rank-leading', 'rank-2')
+    expect(badges[2]).toHaveClass('rank-leading', 'rank-3')
+    expect(badges[3]).not.toHaveClass('rank-leading')
+
+    const usageCells = Array.from(view.container.querySelectorAll<HTMLElement>('td.metric-value'))
+    expect(usageCells.map((cell) => cell.style.getPropertyValue('--metric-ratio'))).toEqual(['1.000', '0.500', '0', '0.060'])
+    expect(view.container.querySelectorAll('.metric-bar[aria-hidden="true"]')).toHaveLength(4)
+
+    view.rerender(<LeaderboardPanel board="ttft" period="today" />)
+    await screen.findByText('Fastest')
+    expect(view.container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'ttft')
+    const ttftRatios = Array.from(view.container.querySelectorAll<HTMLElement>('td.metric-value')).map((cell) => Number(cell.style.getPropertyValue('--metric-ratio')))
+    expect(ttftRatios[0]).toBe(1)
+    expect(ttftRatios[1]).toBeCloseTo(0.18, 2)
+    expect(ttftRatios[0]).toBeGreaterThan(ttftRatios[1])
+
+    view.rerender(<LeaderboardPanel board="overall" period="today" />)
+    await screen.findByText('Leader')
+    expect(view.container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'overall')
+    expect(view.container.querySelectorAll('.col-dot[aria-hidden="true"]')).toHaveLength(6)
+    for (const header of ['Tokens', 'Requests', 'Success Rate', 'Cache Hit Rate', 'Avg TTFT', 'Avg Latency']) {
+      expect(screen.getByRole('columnheader', { name: header })).toBeVisible()
+    }
+  })
 })

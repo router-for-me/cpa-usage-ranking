@@ -228,4 +228,89 @@ describe('application shell', () => {
     await user.click(screen.getByRole('button', { name: 'Token Usage' }))
     await waitFor(() => expect(screen.getByRole('cell', { name: 'Participant A' }).querySelector('img')).toHaveAttribute('src', '/avatars/images/001.webp'))
   })
+
+  it('syncs 5-board prism data-board scope across shell, buttons, and sheet only after each board loads', async () => {
+    const pending = new Map<string, (response: Response) => void>()
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.endsWith('/overall/today')) return Promise.resolve(json(empty))
+      return new Promise<Response>((resolve) => pending.set(url, resolve))
+    }))
+    const user = userEvent.setup()
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: 'Today · Overall' })
+
+    const shell = container.querySelector('.app-shell')!
+    expect(shell).toHaveAttribute('data-board', 'overall')
+    expect(container.querySelector('.aurora-canvas')).toHaveAttribute('aria-hidden', 'true')
+    expect(container.querySelector('.rail-pulse-card')).toHaveAttribute('aria-hidden', 'true')
+    expect(container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'overall')
+    expect(container.querySelector('.prism-dots')).toHaveAttribute('aria-hidden', 'true')
+    expect(container.querySelector('.overview-prism-cluster')).toBeNull()
+
+    const boardButtons = Array.from(container.querySelectorAll('.board-control button'))
+    expect(boardButtons.map((btn) => btn.getAttribute('data-board-option'))).toEqual(['overall', 'usage', 'cache', 'success', 'ttft'])
+    expect(boardButtons.map((btn) => btn.textContent)).toEqual(['Overall', 'Token Usage', 'Cache Reuse', 'Reliability', 'First-Token Latency'])
+
+    for (const [boardKey, label] of [
+      ['usage', 'Token Usage'],
+      ['cache', 'Cache Reuse'],
+      ['success', 'Reliability'],
+      ['ttft', 'First-Token Latency'],
+    ] as const) {
+      const previousBoard = shell.getAttribute('data-board')
+      await user.click(screen.getByRole('button', { name: label }))
+      const url = `/v1/leaderboards/${boardKey}/today`
+      await waitFor(() => expect(pending.has(url)).toBe(true))
+      expect(shell).toHaveAttribute('data-board', previousBoard!)
+      await act(async () => pending.get(url)!(json({ ...empty, board: boardKey })))
+      expect(shell).toHaveAttribute('data-board', boardKey)
+      expect(container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', boardKey)
+    }
+  })
+
+  it('renders stepped podium, filters contenders in place, toggles Bento view, and opens 5-axis SVG radar inspector', async () => {
+    const rich = {
+      ...empty,
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alpha Node', avatar_id: '1', metric: '95.00', details: { total_tokens: '9007199254740993', request_count: '500', success_rate: '99.80', cache_read_rate: '80.00', ttft_mean_ms: '90.00', latency_mean_ms: '400.00' } },
+        { rank: 2, client_id: '2', display_name: 'Beta Relay', avatar_id: '1', metric: '82.00', details: { total_tokens: '2500000', request_count: '200', success_rate: '97.00', cache_read_rate: '60.00', ttft_mean_ms: '140.00', latency_mean_ms: '520.00' } },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(rich))
+    }))
+    const user = userEvent.setup()
+    const { container } = render(<App />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    expect(container.querySelectorAll('.podium-card')).toHaveLength(2)
+
+    await user.keyboard('/')
+    const searchbox = screen.getByRole('searchbox', { name: 'Filter participants by name' })
+    expect(searchbox).toHaveFocus()
+    await user.type(searchbox, 'Beta')
+    expect(screen.queryByRole('region', { name: 'Top 3 podium' })).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.leaderboard-group')).toHaveLength(1)
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('region', { name: 'Top 3 podium' })).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Bento' }))
+    expect(container.querySelectorAll('.bento-contender-card')).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Stream' }))
+    expect(container.querySelectorAll('.leaderboard-group')).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node telemetry' }))
+    const inspector = screen.getByRole('region', { name: 'Participant telemetry inspector' })
+    expect(within(inspector).getByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    expect(within(inspector).getByRole('heading', { name: 'Alpha Node' })).toBeVisible()
+    await user.keyboard('{ArrowRight}')
+    expect(within(inspector).getByRole('heading', { name: 'Beta Relay' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('region', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+  })
 })

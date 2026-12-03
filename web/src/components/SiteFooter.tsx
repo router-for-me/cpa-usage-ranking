@@ -13,9 +13,9 @@ export function SiteFooter() {
           <img className="project-icon" src="/assets/brand/logo.svg" width="16" height="16" alt="" />
           <span>© 2026 CPA Usage Ranking</span>
         </span>
-        <span aria-hidden="true">·</span>
+        <span className="footer-sep" aria-hidden="true">·</span>
         <a href={LICENSE_URL} target="_blank" rel="noreferrer">License</a>
-        <span aria-hidden="true">·</span>
+        <span className="footer-sep" aria-hidden="true">·</span>
         <a className="footer-github" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noreferrer" aria-label={m.footer.githubAria}>
           <GitHubIcon />
         </a>
