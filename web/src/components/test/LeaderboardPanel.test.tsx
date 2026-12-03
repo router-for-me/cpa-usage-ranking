@@ -302,4 +302,91 @@ describe('live leaderboard', () => {
     await user.click(bentoTrigger)
     expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
   })
+
+  it('falls back to single-board benchmark with true even-count median when sibling boards roll into a new UTC window', async () => {
+    const dayOneUsage = {
+      ...data,
+      board: 'usage',
+      start: '2026-12-03',
+      end: '2026-12-04',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '900' },
+        { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '700' },
+        { rank: 3, client_id: '3', display_name: 'Gamma', avatar_id: '1', metric: '300' },
+        { rank: 4, client_id: '4', display_name: 'Delta', avatar_id: '2', metric: '100' },
+      ],
+    }
+    const fetcher = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      if (board === 'usage') return Promise.resolve(json(dayOneUsage))
+      return Promise.resolve(json({ ...dayOneUsage, board, start: '2026-12-04', end: '2026-12-05' }))
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    const user = userEvent.setup()
+    const view = render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+
+    const usageDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(await within(usageDialog).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
+    await waitFor(() => {
+      const boardCalls = fetcher.mock.calls.filter(([input]) => String(input).includes('leaderboards/'))
+      expect(boardCalls).toHaveLength(5)
+    })
+    await Promise.resolve()
+    expect(within(usageDialog).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
+    const usageMedianRow = within(usageDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
+    expect(within(usageMedianRow).getByText('500')).toBeVisible()
+
+    // Even-count cost fallback uses exact BigInt cents (half-up).
+    view.unmount()
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('leaderboards/cost/')) {
+        return Promise.resolve(json({
+          ...data,
+          board: 'cost',
+          entries: [
+            { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '2400.50' },
+            { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '1200.25' },
+          ],
+        }))
+      }
+      return Promise.resolve(json({}, 503))
+    }))
+    const costView = render(<LeaderboardPanel board="cost" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const costDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const costMedianRow = within(costDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
+    expect(within(costMedianRow).getByText('$1,800.38')).toBeVisible()
+
+    // Even-count TTFT fallback averages the two middle durations.
+    costView.unmount()
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('leaderboards/ttft/')) {
+        return Promise.resolve(json({
+          ...data,
+          board: 'ttft',
+          entries: [
+            { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '100.00' },
+            { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '300.00' },
+          ],
+        }))
+      }
+      return Promise.resolve(json({}, 503))
+    }))
+    render(<LeaderboardPanel board="ttft" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const ttftDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const ttftMedianRow = within(ttftDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
+    expect(within(ttftMedianRow).getByText('200 ms')).toBeVisible()
+  })
 })

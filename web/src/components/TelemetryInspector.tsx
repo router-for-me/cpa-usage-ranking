@@ -165,7 +165,12 @@ function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[])
   medianValue: string
 } {
   const leader = entries[0] ?? selected
-  const midEntry = entries[Math.floor((entries.length - 1) / 2)] ?? selected
+  const midHighIndex = Math.floor(entries.length / 2)
+  const midLowEntry = entries.length > 0 && entries.length % 2 === 0
+    ? entries[midHighIndex - 1]
+    : (entries[midHighIndex] ?? selected)
+  const midHighEntry = entries[midHighIndex] ?? selected
+  const isEvenPair = entries.length >= 2 && entries.length % 2 === 0
 
   if (board === 'usage' || board === 'cost') {
     const parseBig = (value: string) => (
@@ -174,26 +179,35 @@ function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[])
         : (parseCurrencyCents(value) ?? 0n)
     )
     const max = parseBig(leader.metric)
-    const ratioOf = (value: string) => {
-      if (max <= 0n) return 0
-      const parsed = parseBig(value)
-      if (parsed <= 0n) return 0
+    const ratioOf = (parsed: bigint) => {
+      if (max <= 0n || parsed <= 0n) return 0
       const r = Number((parsed * 1000n) / max) / 1000
       return Math.max(0.06, Math.min(1, r))
     }
+    const lowBig = parseBig(midLowEntry.metric)
+    const medianBig = isEvenPair ? (lowBig + parseBig(midHighEntry.metric) + 1n) / 2n : lowBig
+    const medianValue = !isEvenPair
+      ? midLowEntry.metric
+      : board === 'usage'
+        ? medianBig.toString()
+        : `${medianBig / 100n}.${String(medianBig % 100n).padStart(2, '0')}`
     return {
-      selectedRatio: ratioOf(selected.metric),
+      selectedRatio: ratioOf(parseBig(selected.metric)),
       leaderRatio: max > 0n ? 1 : 0,
-      medianRatio: ratioOf(midEntry.metric),
+      medianRatio: ratioOf(medianBig),
       leaderValue: leader.metric,
-      medianValue: midEntry.metric,
+      medianValue,
     }
   }
 
   const nums = entries.map((e) => Number.parseFloat(e.metric)).filter((n) => Number.isFinite(n) && n >= 0)
   const selNum = Number.parseFloat(selected.metric)
   const leadNum = Number.parseFloat(leader.metric)
-  const medNum = Number.parseFloat(midEntry.metric)
+  const lowNum = Number.parseFloat(midLowEntry.metric)
+  const highNum = Number.parseFloat(midHighEntry.metric)
+  const canAverage = isEvenPair && Number.isFinite(lowNum) && Number.isFinite(highNum)
+  const medNum = canAverage ? (lowNum + highNum) / 2 : lowNum
+  const medianValue = canAverage ? medNum.toFixed(2) : midLowEntry.metric
 
   if (board === 'ttft') {
     const min = nums.length ? Math.min(...nums) : 0
@@ -208,7 +222,7 @@ function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[])
       leaderRatio: speed(leadNum),
       medianRatio: speed(medNum),
       leaderValue: leader.metric,
-      medianValue: midEntry.metric,
+      medianValue,
     }
   }
 
@@ -219,7 +233,7 @@ function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[])
     leaderRatio: norm(leadNum),
     medianRatio: norm(medNum),
     leaderValue: leader.metric,
-    medianValue: midEntry.metric,
+    medianValue,
   }
 }
 
@@ -258,10 +272,14 @@ export function TelemetryInspector({
     ).then((results) => {
       if (!active) return
       const loaded: Partial<Record<Board, Leaderboard>> = {}
+      const expectedEnd = data.end ?? null
       for (const item of results) {
         if (item.status === 'fulfilled') {
           const [boardKey, lb] = item.value
-          loaded[boardKey] = lb
+          // 仅合并与主榜处于同一 UTC 周期窗口的快照，避免跨日/跨周期数据混绘进同一张雷达图。
+          if (lb.start === data.start && (lb.end ?? null) === expectedEnd) {
+            loaded[boardKey] = lb
+          }
         }
       }
       setSiblings({ key: snapshotKey, boards: loaded })
@@ -270,7 +288,7 @@ export function TelemetryInspector({
       active = false
       controller.abort()
     }
-  }, [data.board, data.period, snapshotKey])
+  }, [data.board, data.end, data.period, data.start, snapshotKey])
 
   // 使用原生模态 <dialog> 进入浏览器 top-layer，避免被页脚等兄弟层叠上下文遮挡，并在开关时接管/还原焦点。
   useEffect(() => {
