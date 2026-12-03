@@ -237,7 +237,7 @@ describe('live leaderboard', () => {
 
     // Inspect Beta (client_id '2'): ranked on 4 boards, absent on cache.
     await user.click(screen.getByRole('button', { name: 'Inspect rank 2 Beta telemetry' }))
-    const inspector = screen.getByRole('region', { name: 'Participant telemetry inspector' })
+    const inspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
     expect(await within(inspector).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
     const standingTiles = Array.from(inspector.querySelectorAll<HTMLElement>('[data-standing-board]'))
     expect(standingTiles.map((el) => el.dataset.standingBoard)).toEqual(['usage', 'cost', 'cache', 'success', 'ttft'])
@@ -254,7 +254,7 @@ describe('live leaderboard', () => {
     render(<LeaderboardPanel board="cost" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
     await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
-    const fallbackInspector = screen.getByRole('region', { name: 'Participant telemetry inspector' })
+    const fallbackInspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
     expect(await within(fallbackInspector).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
     expect(within(fallbackInspector).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
   })

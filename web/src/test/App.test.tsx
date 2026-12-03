@@ -329,15 +329,26 @@ describe('application shell', () => {
     await user.click(screen.getByRole('button', { name: 'Stream' }))
     expect(container.querySelectorAll('.leaderboard-group')).toHaveLength(2)
 
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node telemetry' }))
-    const inspector = screen.getByRole('region', { name: 'Participant telemetry inspector' })
+    const podiumTrigger = screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node telemetry' })
+    await user.click(podiumTrigger)
+    const inspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(within(inspector).getByRole('button', { name: 'Close telemetry inspector' })).toHaveFocus()
+    await user.keyboard('/')
+    expect(searchbox).not.toHaveFocus()
     expect(await within(inspector).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
     expect(within(inspector).getByRole('heading', { name: 'Alpha Node' })).toBeVisible()
     expect(inspector.querySelectorAll('[data-standing-board]')).toHaveLength(5)
     await user.keyboard('{ArrowRight}')
     expect(within(inspector).getByRole('heading', { name: 'Beta Relay' })).toBeVisible()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('region', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(podiumTrigger).toHaveFocus()
+
+    await user.click(podiumTrigger)
+    const reopened = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    await user.click(reopened)
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(podiumTrigger).toHaveFocus()
   })
 
   it('detaches arena global keyboard listeners and inspector when inactive behind admin routes', async () => {
@@ -353,10 +364,10 @@ describe('application shell', () => {
     const { rerender } = render(<App active />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
     await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node telemetry' }))
-    expect(screen.getByRole('region', { name: 'Participant telemetry inspector' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
 
     rerender(<App active={false} />)
-    expect(screen.queryByRole('region', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
 
     const outsideButton = document.createElement('button')
     document.body.appendChild(outsideButton)

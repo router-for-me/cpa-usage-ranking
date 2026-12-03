@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { fetchLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents } from '../formatMetrics'
 import { useI18n } from '../i18n'
@@ -237,6 +237,8 @@ export function TelemetryInspector({
   onClose: () => void
 }) {
   const { locale, m } = useI18n()
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const currentIndex = data.entries.findIndex((item) => item.client_id === entry.client_id)
   const prevEntry = currentIndex > 0 ? data.entries[currentIndex - 1] : null
   const nextEntry = currentIndex >= 0 && currentIndex < data.entries.length - 1 ? data.entries[currentIndex + 1] : null
@@ -269,6 +271,19 @@ export function TelemetryInspector({
       controller.abort()
     }
   }, [data.board, data.period, snapshotKey])
+
+  // 使用原生模态 <dialog> 进入浏览器 top-layer，避免被页脚等兄弟层叠上下文遮挡，并在开关时接管/还原焦点。
+  useEffect(() => {
+    const element = dialogRef.current
+    if (!element) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!element.open) element.showModal()
+    closeBtnRef.current?.focus()
+    return () => {
+      if (element.open) element.close()
+      if (trigger && trigger !== document.body && trigger.isConnected) trigger.focus()
+    }
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -342,18 +357,20 @@ export function TelemetryInspector({
   )
 
   return (
-    <aside
-      className="telemetry-inspector-backdrop"
+    <dialog
+      ref={dialogRef}
+      className="telemetry-inspector-dialog"
       data-board={data.board}
+      aria-label={m.inspector.regionAria}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <SpotlightCard
-        className="telemetry-inspector"
-        role="region"
-        aria-label={m.inspector.regionAria}
-      >
+      <SpotlightCard className="telemetry-inspector">
         <div className="inspector-topbar">
           <div className="inspector-eyebrow">
             <RadarSparkIcon className="inspector-eyebrow-icon" />
@@ -380,6 +397,7 @@ export function TelemetryInspector({
               <ChevronStepIcon direction="next" />
             </button>
             <button
+              ref={closeBtnRef}
               type="button"
               className="inspector-icon-btn inspector-close-btn"
               aria-label={m.inspector.closeAria}
@@ -572,6 +590,6 @@ export function TelemetryInspector({
           </div>
         )}
       </SpotlightCard>
-    </aside>
+    </dialog>
   )
 }

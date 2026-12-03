@@ -45,8 +45,22 @@ export function LeaderboardView({
   const viewModeRef = useRef<HTMLDivElement | null>(null)
   const viewModeThumbStyle = useSlidingIndicator(viewModeRef, `${viewMode}:${locale}:${data?.entries.length ?? 0}`)
 
+  const trimmedQuery = isPublicArena ? filterQuery.trim().toLowerCase() : ''
+  const filteredEntries = useMemo(() => {
+    if (!data) return []
+    if (!trimmedQuery) return data.entries
+    return data.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
+  }, [data, trimmedQuery])
+
+  const inspectedEntry = useMemo(() => {
+    if (!isPublicArena || !data || !inspectedId) return null
+    return data.entries.find((entry) => entry.client_id === inspectedId) ?? null
+  }, [data, inspectedId, isPublicArena])
+
+  const inspectorOpen = Boolean(inspectedEntry)
+
   useEffect(() => {
-    if (!isPublicArena) return
+    if (!isPublicArena || inspectorOpen) return
     const onSlashShortcut = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
       const activeEl = document.activeElement
@@ -65,19 +79,7 @@ export function LeaderboardView({
     }
     window.addEventListener('keydown', onSlashShortcut)
     return () => window.removeEventListener('keydown', onSlashShortcut)
-  }, [isPublicArena])
-
-  const trimmedQuery = isPublicArena ? filterQuery.trim().toLowerCase() : ''
-  const filteredEntries = useMemo(() => {
-    if (!data) return []
-    if (!trimmedQuery) return data.entries
-    return data.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
-  }, [data, trimmedQuery])
-
-  const inspectedEntry = useMemo(() => {
-    if (!isPublicArena || !data || !inspectedId) return null
-    return data.entries.find((entry) => entry.client_id === inspectedId) ?? null
-  }, [data, inspectedId, isPublicArena])
+  }, [isPublicArena, inspectorOpen])
 
   const toggleInspect = useCallback((clientId: string) => {
     setInspectedId((current) => (current === clientId ? null : clientId))
