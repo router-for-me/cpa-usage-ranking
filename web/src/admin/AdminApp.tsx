@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { clearSpotlight, primeSpotlight, trackSpotlight, useSlidingIndicator } from '../hooks/useKineticMotion'
 import { formatLocalizedError, useI18n } from '../i18n'
 import { Leaderboards } from './Leaderboards'
 import { AdminError, adminRequest, csrfRequest, jsonRequest, type AdminSession } from './api'
@@ -11,69 +12,6 @@ import { SiteFooter } from '../components/SiteFooter'
 import { SiteHeader } from '../components/SiteHeader'
 import '../styles/app.css'
 import './admin.css'
-
-type GliderRect = { x: number; y: number; w: number; h: number; ready: boolean; animate: boolean }
-
-function useDockGlider(containerRef: RefObject<HTMLElement | null>, activeKey: string) {
-  const [rect, setRect] = useState<GliderRect>({ x: 0, y: 0, w: 0, h: 0, ready: false, animate: false })
-  const prevKeyRef = useRef<string | null>(null)
-  const lastWidthRef = useRef<number>(0)
-  useLayoutEffect(() => {
-    const container = containerRef.current
-    if (!container) return
-    const keyChanged = prevKeyRef.current !== null && prevKeyRef.current !== activeKey
-    prevKeyRef.current = activeKey
-    const measure = (reason: 'effect' | 'observer' | 'window-resize') => {
-      const target = container.querySelector<HTMLElement>('[aria-current="page"]')
-      if (!target || target.offsetWidth === 0 || target.offsetHeight === 0) {
-        setRect((prev) => (prev.ready ? { ...prev, ready: false, animate: false } : prev))
-        return
-      }
-      const containerWidth = container.clientWidth
-      const widthChanged = lastWidthRef.current !== 0 && Math.abs(containerWidth - lastWidthRef.current) > 1
-      lastWidthRef.current = containerWidth
-      const x = target.offsetLeft
-      const y = target.offsetTop
-      const w = target.offsetWidth
-      const h = target.offsetHeight
-      setRect((prev) => {
-        const shouldAnimate = !prev.ready || reason === 'window-resize' || widthChanged
-          ? false
-          : reason === 'effect'
-            ? keyChanged
-            : prev.animate
-        return prev.x === x && prev.y === y && prev.w === w && prev.h === h && prev.ready && prev.animate === shouldAnimate
-          ? prev
-          : { x, y, w, h, ready: true, animate: shouldAnimate }
-      })
-    }
-    measure('effect')
-    const onObserver = () => measure('observer')
-    const onResize = () => measure('window-resize')
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onObserver) : null
-    if (observer) {
-      observer.observe(container)
-      container.querySelectorAll<HTMLElement>('a').forEach((node) => observer.observe(node))
-    }
-    window.addEventListener('resize', onResize)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', onResize)
-    }
-  }, [containerRef, activeKey])
-  return rect
-}
-
-function handleSpotlightMove(event: PointerEvent<HTMLElement>) {
-  const bounds = event.currentTarget.getBoundingClientRect()
-  event.currentTarget.style.setProperty('--spot-x', `${(event.clientX - bounds.left).toFixed(1)}px`)
-  event.currentTarget.style.setProperty('--spot-y', `${(event.clientY - bounds.top).toFixed(1)}px`)
-  event.currentTarget.dataset.spotActive = 'true'
-}
-
-function handleSpotlightLeave(event: PointerEvent<HTMLElement>) {
-  delete event.currentTarget.dataset.spotActive
-}
 
 function Login() {
   const { locale, m } = useI18n()
@@ -98,8 +36,9 @@ function Login() {
   return <section
     className="admin-card admin-spotlight admin-login"
     aria-labelledby="login-title"
-    onPointerMove={handleSpotlightMove}
-    onPointerLeave={handleSpotlightLeave}
+    onPointerEnter={primeSpotlight}
+    onPointerMove={trackSpotlight}
+    onPointerLeave={clearSpotlight}
   >
     <div className="admin-login-header">
       <span className="admin-vault-emblem" aria-hidden="true">
@@ -147,7 +86,11 @@ export default function AdminApp() {
     : ''
   const main = useRef<HTMLElement>(null)
   const navRef = useRef<HTMLElement>(null)
-  const navGlider = useDockGlider(navRef, `${activeTab}:${locale}:${Boolean(session?.user?.owner)}:${Boolean(session?.authenticated)}`)
+  const navGliderStyle = useSlidingIndicator(
+    navRef,
+    `${activeTab}:${locale}`,
+    `${Boolean(session?.authenticated && !login)}:${Boolean(session?.user?.owner)}`,
+  )
   useEffect(() => { main.current?.focus({ preventScroll: true }) }, [path])
   useEffect(() => {
     if (session?.enabled && !session.authenticated && !login) navigate('/admin/login', true)
@@ -175,17 +118,11 @@ export default function AdminApp() {
       {session?.enabled && !session.authenticated && login && <Login />}
       {session?.authenticated && !login && <>
         <div className="admin-nav-wrap" data-active-tab={activeTab}>
-          <nav className="admin-nav" ref={navRef} data-glider-ready={navGlider.ready ? 'true' : undefined} aria-label={m.admin.navAria}>
+          <nav className="admin-nav" ref={navRef} aria-label={m.admin.navAria}>
             <span
               className="admin-nav-glider"
               aria-hidden="true"
-              style={{
-                transform: `translate3d(${navGlider.x}px, ${navGlider.y}px, 0)`,
-                width: `${navGlider.w}px`,
-                height: `${navGlider.h}px`,
-                opacity: navGlider.ready ? 1 : 0,
-                transition: navGlider.animate ? undefined : 'none',
-              }}
+              style={navGliderStyle}
             />
             <Link href="/admin/leaderboards" data-admin-tab="leaderboards" aria-current={!accounts && !users ? 'page' : undefined}>
               <span className="admin-nav-dot" aria-hidden="true" />

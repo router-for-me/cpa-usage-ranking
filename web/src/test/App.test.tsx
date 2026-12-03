@@ -1,8 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render as rawRender, screen, waitFor, within } from '@testing-library/react'
+import { Profiler } from 'react'
 import { renderWithSession as render } from './renderWithSession'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
+import { AnimatedMetric } from '../components/KineticPrimitives'
 import { LOCALE_STORAGE_KEY } from '../i18n'
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
@@ -136,7 +138,8 @@ describe('application shell', () => {
     expect(screen.getByRole('button', { name: 'Yesterday' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('columnheader', { name: 'Stability Score' })).toBeVisible()
     expect(screen.getByRole('row', { name: /New Stability/ })).toHaveTextContent('78.90')
-    expect(screen.getByRole('row', { name: /New Stability/ }).closest('.leaderboard-result')).not.toBe(oldResult)
+    expect(screen.getByRole('row', { name: /New Stability/ }).closest('.leaderboard-result')).toBe(oldResult)
+    expect(oldResult).toHaveAttribute('data-board', 'success')
     await act(async () => {
       pending.get('/v1/leaderboards/cost/today')!.resolve(json({ ...empty, board: 'cost', entries: [{ ...row, metric: '1234.56' }] }))
       pending.get('/v1/leaderboards/cost/yesterday')!.resolve(json({ ...empty, board: 'cost', period: 'yesterday', entries: [{ ...row, metric: '1234.56' }] }))
@@ -189,25 +192,34 @@ describe('application shell', () => {
     expect(fetcher).toHaveBeenCalledWith('/v1/leaderboards/usage/yesterday', expect.anything())
   })
 
-  it('renders the brand, copyright, license link, and GitHub link in the public footer', async () => {
+  it('renders the left/right split card footer with brand, tagline, license link, and GitHub link', async () => {
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : empty))))
     const user = userEvent.setup()
     render(<App />)
     const footer = screen.getByRole('contentinfo')
-    expect(footer.querySelector('.footer-brand')).toHaveTextContent(/^© 2026 CPA Usage Ranking$/)
-    expect(footer.querySelector('img')).toHaveAttribute('src', '/assets/brand/logo.svg')
-    const license = within(footer).getByRole('link', { name: 'License' })
+    const left = footer.querySelector('.footer-left')!
+    const links = footer.querySelector('.footer-links')!
+    expect(left).not.toBeNull()
+    expect(links).not.toBeNull()
+    expect(left.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(left.querySelector('.footer-brand')).toHaveTextContent(/^© 2026 CPA Usage Ranking$/)
+    expect(left.querySelector('img')).toHaveAttribute('src', '/assets/brand/logo.svg')
+    expect(left.querySelector('.footer-tagline')).toHaveTextContent(/^Router Telemetry Leaderboard$/)
+    const license = within(links as HTMLElement).getByRole('link', { name: 'License' })
+    expect(license).toHaveClass('footer-license')
     expect(license).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking/blob/main/LICENSE')
     expect(license).toHaveAttribute('target', '_blank')
     expect(license).toHaveAttribute('rel', 'noreferrer')
-    const github = within(footer).getByRole('link', { name: 'GitHub repository' })
+    const github = within(links as HTMLElement).getByRole('link', { name: 'GitHub repository' })
+    expect(github).toHaveClass('footer-github')
     expect(github).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
     expect(github).toHaveAttribute('target', '_blank')
     expect(github).toHaveAttribute('rel', 'noreferrer')
     expect(footer.querySelector('p')).not.toBeInTheDocument()
     await screen.findByRole('heading', { name: 'Today · Token Usage' })
     await user.click(screen.getByRole('button', { name: 'Switch language to Chinese' }))
-    expect(within(footer).getByRole('link', { name: 'GitHub 仓库' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
+    expect(left.querySelector('.footer-tagline')).toHaveTextContent(/^AI 用量遥测排行榜$/)
+    expect(within(links as HTMLElement).getByRole('link', { name: 'GitHub 仓库' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
   })
 
   it('shows only the leaderboard without an introduction or health check', async () => {
@@ -354,6 +366,85 @@ describe('application shell', () => {
       expect(outsideButton).toHaveFocus()
     } finally {
       outsideButton.remove()
+    }
+  })
+
+  it('interpolates AnimatedMetric directly in the DOM to the exact formatted value without React re-render storms', () => {
+    let now = 100
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextFrameId = 1
+    vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => {
+      const id = nextFrameId++
+      frames.set(id, cb)
+      return id
+    }))
+    vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => {
+      frames.delete(id)
+    }))
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
+    let emitVisible!: (target: Element) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      disconnect = vi.fn()
+      observe = vi.fn((el: Element) => {
+        emitVisible = () => this.callback([{
+          target: el,
+          isIntersecting: true,
+          time: 0,
+          rootBounds: null,
+          boundingClientRect: el.getBoundingClientRect(),
+          intersectionRect: el.getBoundingClientRect(),
+          intersectionRatio: 1,
+        }], this as unknown as IntersectionObserver)
+      })
+      private callback: IntersectionObserverCallback
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback
+      }
+    })
+
+    const onRender = vi.fn()
+    try {
+      const view = rawRender(
+        <Profiler id="metric" onRender={onRender}>
+          <AnimatedMetric value="1000000" kind="count" locale="en" className="podium-score-value" />
+        </Profiler>,
+      )
+      const span = view.container.querySelector('.podium-score-value')!
+      expect(span.textContent).toBe('1.00 M')
+      act(() => emitVisible(span))
+
+      view.rerender(
+        <Profiler id="metric" onRender={onRender}>
+          <AnimatedMetric value="3500000" kind="count" locale="en" className="podium-score-value" />
+        </Profiler>,
+      )
+      const rendersAfterPropUpdate = onRender.mock.calls.length
+      expect(span.textContent).toBe('1.00 M')
+      expect(frames.size).toBe(1)
+
+      const flushFrame = (timestamp: number) => {
+        now = timestamp
+        const entries = Array.from(frames.entries())
+        frames.clear()
+        for (const [, cb] of entries) cb(timestamp)
+      }
+
+      flushFrame(185)
+      expect(span.textContent).not.toBe('1.00 M')
+      expect(span.textContent).not.toBe('3.50 M')
+      flushFrame(270)
+      flushFrame(500)
+      expect(span.textContent).toBe('3.50 M')
+      expect(frames.size).toBe(0)
+      // 整个 rAF 插值过程零 React 重渲染。
+      expect(onRender).toHaveBeenCalledTimes(rendersAfterPropUpdate)
+    } finally {
+      nowSpy.mockRestore()
     }
   })
 })

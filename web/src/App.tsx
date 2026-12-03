@@ -8,7 +8,7 @@ import { Avatar } from './components/LeaderboardTable'
 import { SiteFooter } from './components/SiteFooter'
 import { SiteHeader } from './components/SiteHeader'
 import { formatMetric } from './formatMetrics'
-import { updateSpotlightCoords, useSlidingIndicator } from './hooks/useKineticMotion'
+import { clearSpotlight, primeSpotlight, updateSpotlightCoords, useSlidingIndicator } from './hooks/useKineticMotion'
 import { useLeaderboard } from './hooks/useLeaderboard'
 import { useI18n } from './i18n'
 import './styles/app.css'
@@ -91,7 +91,9 @@ export default function App({ active = true }: { active?: boolean }) {
                     type="button"
                     data-board-option={item}
                     aria-pressed={shown.board === item}
+                    onPointerEnter={primeSpotlight}
                     onPointerMove={updateSpotlightCoords}
+                    onPointerLeave={clearSpotlight}
                     onClick={() => select({ board: item })}
                   >
                     <span className="board-icon-badge" aria-hidden="true">

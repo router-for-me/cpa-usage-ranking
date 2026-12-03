@@ -60,10 +60,10 @@
 
   --prism-amber-dot: #f59e0b;
 
-  /* Default primary accent (Coral) */
-  --accent: #b83512;
-  --accent-soft: #fff1ec;
-  --accent-border: #fbd2c4;
+  /* Default primary accent (Prism Indigo-Violet, WCAG AA >= 7.0:1 on white & soft) */
+  --accent: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
   --accent-ink: #ffffff;
   --electric: #6338ca;
 

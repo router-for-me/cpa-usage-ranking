@@ -1,21 +1,11 @@
-import { useEffect, useState, type FormEvent, type PointerEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { clearSpotlight, primeSpotlight, trackSpotlight } from '../hooks/useKineticMotion'
 import { formatLocalizedError, useI18n } from '../i18n'
 import { AdminError, adminRequest, csrfRequest, jsonRequest, type AdminSession } from './api'
 import { ConfirmDialog } from './ConfirmDialog'
 
 type Account = { id: string; username: string; created_at: string }
 type AccountsData = { owner: { username: string }; accounts: Account[] }
-
-function trackSpotlight(event: PointerEvent<HTMLElement>) {
-  const bounds = event.currentTarget.getBoundingClientRect()
-  event.currentTarget.style.setProperty('--spot-x', `${(event.clientX - bounds.left).toFixed(1)}px`)
-  event.currentTarget.style.setProperty('--spot-y', `${(event.clientY - bounds.top).toFixed(1)}px`)
-  event.currentTarget.dataset.spotActive = 'true'
-}
-
-function clearSpotlight(event: PointerEvent<HTMLElement>) {
-  delete event.currentTarget.dataset.spotActive
-}
 
 export function Accounts({ session, onExpired, active = true }: { session: AdminSession; onExpired: () => void; active?: boolean }) {
   const { locale, m } = useI18n()
@@ -69,6 +59,7 @@ export function Accounts({ session, onExpired, active = true }: { session: Admin
       <section
         className="admin-card admin-spotlight admin-account-form"
         aria-labelledby="add-account-title"
+        onPointerEnter={primeSpotlight}
         onPointerMove={trackSpotlight}
         onPointerLeave={clearSpotlight}
       >
@@ -90,13 +81,19 @@ export function Accounts({ session, onExpired, active = true }: { session: Admin
             <input id="account-password" name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={72} />
           </div>
           {createErrorMessage && <p className="admin-error" role="alert">{createErrorMessage}</p>}
-          <button className="admin-button admin-button--primary" type="submit" disabled={!!busy}>{busy === 'create' ? m.admin.addingBusy : m.admin.addAccountButton}</button>
+          <button className="admin-button admin-button--primary" type="submit" disabled={!!busy}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true" focusable="false">
+              <path d="M8 3.25V12.75M3.25 8H12.75" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+            {busy === 'create' ? m.admin.addingBusy : m.admin.addAccountButton}
+          </button>
         </form>
       </section>
       <section
         className="admin-card admin-spotlight admin-account-list"
         aria-labelledby="accounts-list-title"
         aria-busy={loading}
+        onPointerEnter={primeSpotlight}
         onPointerMove={trackSpotlight}
         onPointerLeave={clearSpotlight}
       >
@@ -110,6 +107,6 @@ export function Accounts({ session, onExpired, active = true }: { session: Admin
         </tr>)}</tbody></table></div>)}
       </section>
     </div>
-    {removing && <ConfirmDialog title={m.admin.confirmDeleteAdminTitle(removing.username)} detail={m.admin.confirmDeleteAdminDetail} onCancel={() => setRemoving(null)} onConfirm={() => remove(removing)} />}
+    {removing && <ConfirmDialog title={m.admin.confirmDeleteAdminTitle(removing.username)} detail={m.admin.confirmDeleteAdminDetail} tone="danger" onCancel={() => setRemoving(null)} onConfirm={() => remove(removing)} />}
   </section>
 }

@@ -46,6 +46,9 @@ it('orders the add form before a separately named administrator list', async () 
   expect(within(add).getByRole('heading', { name: 'Add Administrator' })).toHaveClass('admin-account-title')
   expect(within(list).getByRole('heading', { name: 'Administrator List' })).toHaveClass('admin-account-title')
   expect(within(add).getByLabelText('Initial password')).toBeVisible()
+  const addButton = within(add).getByRole('button', { name: 'Add administrator' })
+  expect(addButton).toHaveClass('admin-button--primary')
+  expect(addButton.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
   expect(await within(list).findByText('demo-iris')).toBeVisible()
 })
 
@@ -152,6 +155,7 @@ it('sends DELETE requests with only X-CSRF-Token and without Content-Type or JSO
   const user = userEvent.setup()
   const view = render(<Accounts session={{ enabled: true, authenticated: true, csrf_token: 'csrf-del' }} onExpired={vi.fn()} />)
   await user.click(await screen.findByRole('button', { name: 'Delete' }))
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('admin-button--danger-solid')
   await user.click(screen.getByRole('button', { name: 'Confirm' }))
   view.unmount()
 

@@ -1,15 +1,15 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { RadarSparkIcon } from './BoardIcons'
 import { BrandMark } from './Brand'
 import { SpotlightCard } from './KineticPrimitives'
 import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents, type MetricKind } from '../formatMetrics'
-import { updateSpotlightCoords } from '../hooks/useKineticMotion'
 import { useI18n, type Locale } from '../i18n'
 import { BOARD_METRIC_KINDS } from '../leaderboardLabels'
 
 const unitSplitPattern = /(pts|ms|[$KMB%分dhms])/
 const unitTokenPattern = /^(pts|ms|[$KMB%分dhms])$/
+const BENTO_RING_CIRCUMFERENCE = 2 * Math.PI * 13
 
 // 计算当前全量榜单条目主指标的归一化比例映射 client_id -> ratio 字符串：
 // - usage / cost 均使用 BigInt 精确比例（tokens / 美分整数），避免大数值溢出 Number 精度；
@@ -71,7 +71,7 @@ function computeMetricRatioMap(board: Board, entries: Entry[]): Map<string, stri
   return map
 }
 
-export function Avatar({ id, url, catalog }: { id: string; url?: string | null; catalog: AvatarCatalog | null }) {
+export const Avatar = memo(function Avatar({ id, url, catalog }: { id: string; url?: string | null; catalog: AvatarCatalog | null }) {
   const primarySrc = normalizeGitHubAvatarURL(url)
   const sourceKey = `${primarySrc ?? ''}\0${id}`
   const [failure, setFailure] = useState<{ key: string; failed: string[] }>({ key: sourceKey, failed: [] })
@@ -89,6 +89,7 @@ export function Avatar({ id, url, catalog }: { id: string; url?: string | null; 
           alt=""
           width="44"
           height="44"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => {
             setFailure((current) => {
@@ -100,9 +101,9 @@ export function Avatar({ id, url, catalog }: { id: string; url?: string | null; 
       )}
     </span>
   )
-}
+})
 
-function Amount({ value, kind, locale }: { value: string | null | undefined; kind: MetricKind; locale: Locale }) {
+const Amount = memo(function Amount({ value, kind, locale }: { value: string | null | undefined; kind: MetricKind; locale: Locale }) {
   const text = formatMetric(value, kind, locale)
   return (
     <span className={`metric-number${value == null ? ' metric-missing' : ''}`} title={exactMetric(value, kind, locale)}>
@@ -111,7 +112,140 @@ function Amount({ value, kind, locale }: { value: string | null | undefined; kin
       ))}
     </span>
   )
-}
+})
+
+const LeaderboardTableRow = memo(function LeaderboardTableRow({
+  entry,
+  board,
+  metricLabel,
+  locale,
+  ratio,
+  avatars,
+  isInspected,
+  interactive,
+  onInspect,
+  renderAction,
+}: {
+  entry: Entry
+  board: Board
+  metricLabel: string
+  locale: Locale
+  ratio: string
+  avatars: AvatarCatalog | null
+  isInspected: boolean
+  interactive: boolean
+  onInspect?: (clientId: string) => void
+  renderAction?: (entry: Entry) => ReactNode
+}) {
+  const topClass = entry.rank <= 3 ? ` leaderboard-group--top leaderboard-group--rank-${entry.rank}` : ''
+  return (
+    <tbody
+      role="rowgroup"
+      className={`leaderboard-group${topClass}${isInspected ? ' leaderboard-group--inspected' : ''}`}
+      data-inspected={isInspected ? 'true' : undefined}
+    >
+      <tr
+        role="row"
+        className="leaderboard-row"
+        onClick={interactive && onInspect ? () => onInspect(entry.client_id) : undefined}
+      >
+        <td role="cell" className="rank-cell">
+          <span className={`rank-number${entry.rank <= 3 ? ` rank-leading rank-${entry.rank}` : ''}`}>{entry.rank}</span>
+        </td>
+        <td role="cell" className="participant-cell">
+          <div className="participant">
+            <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
+            {interactive && <RadarSparkIcon className="row-inspect-spark" />}
+            <span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span>
+          </div>
+        </td>
+        <td
+          role="cell"
+          className="metric-value"
+          data-label={metricLabel}
+          style={{ '--metric-ratio': ratio } as CSSProperties}
+        >
+          <div className="metric-value-stack">
+            <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[board]} locale={locale} />
+            <span className="metric-bar" aria-hidden="true">
+              <span className="metric-bar-fill" />
+            </span>
+          </div>
+        </td>
+        {renderAction && <td role="cell" className="admin-row-action">{renderAction(entry)}</td>}
+      </tr>
+    </tbody>
+  )
+})
+
+const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
+  entry,
+  board,
+  metricLabel,
+  locale,
+  ratioStr,
+  index,
+  avatars,
+  selected,
+  onInspect,
+}: {
+  entry: Entry
+  board: Board
+  metricLabel: string
+  locale: Locale
+  ratioStr: string
+  index: number
+  avatars: AvatarCatalog | null
+  selected: boolean
+  onInspect: (clientId: string) => void
+}) {
+  const ratio = Number.parseFloat(ratioStr)
+  const strokeOffset = BENTO_RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, ratio)))
+  return (
+    <SpotlightCard
+      role="listitem"
+      className={`bento-contender-card${entry.rank <= 3 ? ` bento-contender-card--rank-${entry.rank}` : ''}${selected ? ' bento-contender-card--selected' : ''}`}
+      style={{ '--row-index': Math.min(index, 14) } as CSSProperties}
+      onClick={() => onInspect(entry.client_id)}
+    >
+      <div className="bento-card-header">
+        <span className={`rank-number${entry.rank <= 3 ? ` rank-leading rank-${entry.rank}` : ''}`}>{entry.rank}</span>
+        <div className="bento-ring-wrap" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 32 32">
+            <circle cx="16" cy="16" r="13" fill="none" stroke="var(--line-subtle)" strokeWidth="3" />
+            <circle
+              cx="16"
+              cy="16"
+              r="13"
+              fill="none"
+              stroke="var(--board-dot)"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeDasharray={BENTO_RING_CIRCUMFERENCE.toFixed(2)}
+              strokeDashoffset={strokeOffset.toFixed(2)}
+              transform="rotate(-90 16 16)"
+            />
+          </svg>
+        </div>
+      </div>
+
+      <div className="bento-card-participant">
+        <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
+        <div className="bento-card-name-group">
+          <span id={`participant-${entry.client_id}`} className="bento-participant-name">{entry.display_name}</span>
+          <span className="bento-metric-label">{metricLabel}</span>
+        </div>
+      </div>
+
+      <div className="bento-card-metric" style={{ '--metric-ratio': ratioStr } as CSSProperties}>
+        <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[board]} locale={locale} />
+        <span className="metric-bar" aria-hidden="true">
+          <span className="metric-bar-fill" />
+        </span>
+      </div>
+    </SpotlightCard>
+  )
+})
 
 export function LeaderboardTable({
   data,
@@ -130,8 +264,9 @@ export function LeaderboardTable({
 }) {
   const { locale, m } = useI18n()
   const visibleEntries = entries ?? data.entries
-  const ratioMap = computeMetricRatioMap(data.board, data.entries)
+  const ratioMap = useMemo(() => computeMetricRatioMap(data.board, data.entries), [data.board, data.entries])
   const interactive = Boolean(onInspect) && !renderAction
+  const metricLabel = m.boards[data.board].metric
 
   return (
     <table
@@ -149,55 +284,25 @@ export function LeaderboardTable({
         <tr role="row">
           <th scope="col" role="columnheader">{m.table.rank}</th>
           <th scope="col" role="columnheader">{m.table.participant}</th>
-          <th scope="col" role="columnheader" className="numeric-heading">{m.boards[data.board].metric}</th>
+          <th scope="col" role="columnheader" className="numeric-heading">{metricLabel}</th>
           {renderAction && <th scope="col" role="columnheader" className="admin-row-action">{m.table.action}</th>}
         </tr>
       </thead>
-      {visibleEntries.map((entry, index) => {
-        const topClass = entry.rank <= 3 ? ` leaderboard-group--top leaderboard-group--rank-${entry.rank}` : ''
-        const isInspected = inspectedId === entry.client_id
-        return (
-          <tbody
-            key={entry.client_id}
-            role="rowgroup"
-            className={`leaderboard-group${topClass}${isInspected ? ' leaderboard-group--inspected' : ''}`}
-            data-inspected={isInspected ? 'true' : undefined}
-            style={{ '--row-index': Math.min(index, 14) } as CSSProperties}
-          >
-            <tr
-              role="row"
-              className="leaderboard-row"
-              onPointerMove={interactive ? updateSpotlightCoords : undefined}
-              onClick={interactive && onInspect ? () => onInspect(entry.client_id) : undefined}
-            >
-              <td role="cell" className="rank-cell">
-                <span className={`rank-number${entry.rank <= 3 ? ` rank-leading rank-${entry.rank}` : ''}`}>{entry.rank}</span>
-              </td>
-              <td role="cell" className="participant-cell">
-                <div className="participant">
-                  <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
-                  {interactive && <RadarSparkIcon className="row-inspect-spark" />}
-                  <span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span>
-                </div>
-              </td>
-              <td
-                role="cell"
-                className="metric-value"
-                data-label={m.boards[data.board].metric}
-                style={{ '--metric-ratio': ratioMap.get(entry.client_id) ?? '0' } as CSSProperties}
-              >
-                <div className="metric-value-stack">
-                  <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[data.board]} locale={locale} />
-                  <span className="metric-bar" aria-hidden="true">
-                    <span className="metric-bar-fill" />
-                  </span>
-                </div>
-              </td>
-              {renderAction && <td role="cell" className="admin-row-action">{renderAction(entry)}</td>}
-            </tr>
-          </tbody>
-        )
-      })}
+      {visibleEntries.map((entry) => (
+        <LeaderboardTableRow
+          key={entry.client_id}
+          entry={entry}
+          board={data.board}
+          metricLabel={metricLabel}
+          locale={locale}
+          ratio={ratioMap.get(entry.client_id) ?? '0'}
+          avatars={avatars}
+          isInspected={inspectedId === entry.client_id}
+          interactive={interactive}
+          onInspect={onInspect}
+          renderAction={renderAction}
+        />
+      ))}
     </table>
   )
 }
@@ -216,61 +321,25 @@ export function LeaderboardBentoGrid({
   onInspect: (clientId: string) => void
 }) {
   const { locale, m } = useI18n()
-  const ratioMap = computeMetricRatioMap(data.board, data.entries)
-  const circumference = 2 * Math.PI * 13
+  const ratioMap = useMemo(() => computeMetricRatioMap(data.board, data.entries), [data.board, data.entries])
+  const metricLabel = m.boards[data.board].metric
 
   return (
     <div className="bento-standings-grid" role="list">
-      {entries.map((entry, index) => {
-        const ratio = Number.parseFloat(ratioMap.get(entry.client_id) ?? '0')
-        const strokeOffset = circumference * (1 - Math.max(0, Math.min(1, ratio)))
-        const selected = inspectedId === entry.client_id
-        return (
-          <SpotlightCard
-            key={entry.client_id}
-            role="listitem"
-            className={`bento-contender-card${entry.rank <= 3 ? ` bento-contender-card--rank-${entry.rank}` : ''}${selected ? ' bento-contender-card--selected' : ''}`}
-            style={{ '--row-index': Math.min(index, 14) } as CSSProperties}
-            onClick={() => onInspect(entry.client_id)}
-          >
-            <div className="bento-card-header">
-              <span className={`rank-number${entry.rank <= 3 ? ` rank-leading rank-${entry.rank}` : ''}`}>{entry.rank}</span>
-              <div className="bento-ring-wrap" aria-hidden="true">
-                <svg width="32" height="32" viewBox="0 0 32 32">
-                  <circle cx="16" cy="16" r="13" fill="none" stroke="var(--line-subtle)" strokeWidth="3" />
-                  <circle
-                    cx="16"
-                    cy="16"
-                    r="13"
-                    fill="none"
-                    stroke="var(--board-dot)"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeDasharray={circumference.toFixed(2)}
-                    strokeDashoffset={strokeOffset.toFixed(2)}
-                    transform="rotate(-90 16 16)"
-                  />
-                </svg>
-              </div>
-            </div>
-
-            <div className="bento-card-participant">
-              <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
-              <div className="bento-card-name-group">
-                <span id={`participant-${entry.client_id}`} className="bento-participant-name">{entry.display_name}</span>
-                <span className="bento-metric-label">{m.boards[data.board].metric}</span>
-              </div>
-            </div>
-
-            <div className="bento-card-metric" style={{ '--metric-ratio': ratioMap.get(entry.client_id) ?? '0' } as CSSProperties}>
-              <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[data.board]} locale={locale} />
-              <span className="metric-bar" aria-hidden="true">
-                <span className="metric-bar-fill" />
-              </span>
-            </div>
-          </SpotlightCard>
-        )
-      })}
+      {entries.map((entry, index) => (
+        <LeaderboardBentoCard
+          key={entry.client_id}
+          entry={entry}
+          board={data.board}
+          metricLabel={metricLabel}
+          locale={locale}
+          ratioStr={ratioMap.get(entry.client_id) ?? '0'}
+          index={index}
+          avatars={avatars}
+          selected={inspectedId === entry.client_id}
+          onInspect={onInspect}
+        />
+      ))}
     </div>
   )
 }

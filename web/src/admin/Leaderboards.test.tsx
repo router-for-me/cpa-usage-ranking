@@ -87,6 +87,7 @@ it('confirms global exclusion and replaces the whole table with published server
   const trigger = within(row).getByRole('button', { name: 'Exclude' })
   await events.click(trigger)
   expect(screen.getByRole('dialog')).toHaveTextContent('Removes this client from all leaderboards while keeping data and accepting future reports.')
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('admin-button--danger-solid')
   await events.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(trigger).toHaveFocus()
   expect(fetcher.mock.calls.some(([path]) => String(path).includes('ranking-visibility'))).toBe(false)

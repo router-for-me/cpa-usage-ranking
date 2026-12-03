@@ -1,8 +1,7 @@
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useRef,
-  useState,
   type HTMLAttributes,
   type KeyboardEvent,
   type PointerEvent,
@@ -10,7 +9,7 @@ import {
 } from 'react'
 import { formatMetric, type MetricKind } from '../formatMetrics'
 import { useDecorativeMotion } from '../hooks/useDecorativeMotion'
-import { updateSpotlightCoords } from '../hooks/useKineticMotion'
+import { clearSpotlight, primeSpotlight, updateSpotlightCoords } from '../hooks/useKineticMotion'
 import type { Locale } from '../i18n'
 
 type SpotlightCardProps = HTMLAttributes<HTMLDivElement> & {
@@ -18,13 +17,37 @@ type SpotlightCardProps = HTMLAttributes<HTMLDivElement> & {
   onActivate?: () => void
 }
 
-export function SpotlightCard({ className = '', onPointerMove, onActivate, onClick, onKeyDown, children, ...rest }: SpotlightCardProps) {
+export function SpotlightCard({
+  className = '',
+  onPointerEnter,
+  onPointerMove,
+  onPointerLeave,
+  onActivate,
+  onClick,
+  onKeyDown,
+  children,
+  ...rest
+}: SpotlightCardProps) {
+  const handlePointerEnter = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      primeSpotlight(event)
+      onPointerEnter?.(event)
+    },
+    [onPointerEnter],
+  )
   const handlePointerMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
       updateSpotlightCoords(event)
       onPointerMove?.(event)
     },
     [onPointerMove],
+  )
+  const handlePointerLeave = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      clearSpotlight(event)
+      onPointerLeave?.(event)
+    },
+    [onPointerLeave],
   )
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
@@ -39,7 +62,9 @@ export function SpotlightCard({ className = '', onPointerMove, onActivate, onCli
   return (
     <div
       className={`spotlight-card${className ? ` ${className}` : ''}`}
+      onPointerEnter={handlePointerEnter}
       onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
       onClick={onActivate ? (event) => { onActivate(); onClick?.(event) } : onClick}
       onKeyDown={onActivate ? handleKeyDown : onKeyDown}
       role={onActivate ? 'button' : rest.role}
@@ -53,7 +78,13 @@ export function SpotlightCard({ className = '', onPointerMove, onActivate, onCli
 
 const formattedPartsPattern = /^([<>$]?)(\d[\d,]*(?:\.\d+)?)(.*)$/
 
-// 领奖台数值平滑过渡：仅在切换榜单/周期的 340ms 内插值紧凑数值，落点严格使用 BigInt 安全的 formatMetric 结果。
+function formatInterpolatedValue(value: number, useGrouping: boolean, decimals: number): string {
+  return useGrouping
+    ? value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+    : value.toFixed(decimals)
+}
+
+// 领奖台数值零重渲染过渡：在 340ms 内直接更新 DOM textContent，不触发任何 React 状态重渲染，落点严格写入 BigInt 安全的 formatMetric 结果。
 export function AnimatedMetric({
   value,
   kind,
@@ -68,13 +99,14 @@ export function AnimatedMetric({
   const spanRef = useRef<HTMLSpanElement | null>(null)
   const allowMotion = useDecorativeMotion(spanRef)
   const finalFormatted = formatMetric(value, kind, locale)
-  const [anim, setAnim] = useState<{ target: string; text: string } | null>(null)
-  const previousRef = useRef<{ prefix: string; num: number; suffix: string } | null>(null)
+  const displayedRef = useRef<{ prefix: string; num: number; suffix: string } | null>(null)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const node = spanRef.current
     const match = finalFormatted.match(formattedPartsPattern)
     if (!match) {
-      previousRef.current = null
+      displayedRef.current = null
+      if (node) node.textContent = finalFormatted
       return
     }
     const [, prefix, numRaw, suffix] = match
@@ -82,43 +114,49 @@ export function AnimatedMetric({
     const numStr = numRaw.replace(/,/g, '')
     const targetNum = Number.parseFloat(numStr)
     const decimals = numStr.includes('.') ? numStr.split('.')[1].length : 0
-    const prev = previousRef.current
-    previousRef.current = { prefix, num: targetNum, suffix }
+    const prev = displayedRef.current
 
     if (
-      !allowMotion
+      !node
+      || !allowMotion
       || !prev
       || !Number.isFinite(targetNum)
       || Math.abs(targetNum) > 1e15
       || (prev.prefix === prefix && prev.suffix === suffix && Math.abs(prev.num - targetNum) < 0.005)
     ) {
+      displayedRef.current = { prefix, num: targetNum, suffix }
+      if (node) node.textContent = finalFormatted
       return
     }
 
     const startNum = prev.prefix === prefix && prev.suffix === suffix ? prev.num : targetNum * 0.76
-    const duration = 340
+    const duration = 320
     const startedAt = performance.now()
     let frameId = 0
 
+    // 在绘制前立即从当前实际显示值无缝衔接插值，连续快速切榜也不会跳变。
+    displayedRef.current = { prefix, num: startNum, suffix }
+    node.textContent = `${prefix}${formatInterpolatedValue(startNum, useGrouping, decimals)}${suffix}`
+
     const tick = (now: number) => {
-      const elapsed = Math.min(1, (now - startedAt) / duration)
+      const elapsed = Math.max(0, Math.min(1, (now - startedAt) / duration))
       if (elapsed >= 1) {
-        setAnim({ target: finalFormatted, text: finalFormatted })
+        displayedRef.current = { prefix, num: targetNum, suffix }
+        node.textContent = finalFormatted
         return
       }
       const eased = 1 - (1 - elapsed) ** 3
       const current = startNum + (targetNum - startNum) * eased
-      const formattedNum = useGrouping
-        ? current.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-        : current.toFixed(decimals)
-      setAnim({ target: finalFormatted, text: `${prefix}${formattedNum}${suffix}` })
+      displayedRef.current = { prefix, num: current, suffix }
+      node.textContent = `${prefix}${formatInterpolatedValue(current, useGrouping, decimals)}${suffix}`
       frameId = window.requestAnimationFrame(tick)
     }
 
     frameId = window.requestAnimationFrame(tick)
-    return () => window.cancelAnimationFrame(frameId)
+    return () => {
+      window.cancelAnimationFrame(frameId)
+    }
   }, [allowMotion, finalFormatted])
 
-  const text = allowMotion && anim && anim.target === finalFormatted ? anim.text : finalFormatted
-  return <span ref={spanRef} className={className}>{text}</span>
+  return <span ref={spanRef} className={className}>{finalFormatted}</span>
 }

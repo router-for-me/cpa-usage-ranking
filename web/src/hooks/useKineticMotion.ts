@@ -1,13 +1,106 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 
-// 零重渲染聚光灯指针追踪：直接写入元素级 CSS 变量，不在指针移动时触发 React 状态更新。
+type CachedRect = {
+  rect: DOMRect
+  measuredAt: number
+  epoch: number
+}
+
+type PendingSpotlight = {
+  frameId: number
+  clientX: number
+  clientY: number
+  markActive: boolean
+}
+
+const RECT_CACHE_TTL_MS = 150
+const rectCache = new WeakMap<HTMLElement, CachedRect>()
+const pendingSpotlights = new WeakMap<HTMLElement, PendingSpotlight>()
+let layoutEpoch = 0
+let layoutListenersBound = false
+
+// 监听滚动与窗口尺寸变化，使缓存的 DOMRect 失效，避免鼠标移动期间高频同步触发布局回流。
+function ensureLayoutListeners() {
+  if (layoutListenersBound || typeof window === 'undefined') return
+  layoutListenersBound = true
+  const invalidate = () => { layoutEpoch += 1 }
+  window.addEventListener('scroll', invalidate, { passive: true, capture: true })
+  window.addEventListener('resize', invalidate, { passive: true })
+}
+
+function getCachedRect(element: HTMLElement, now: number): DOMRect {
+  const cached = rectCache.get(element)
+  if (cached && cached.epoch === layoutEpoch && now - cached.measuredAt < RECT_CACHE_TTL_MS) {
+    return cached.rect
+  }
+  const rect = element.getBoundingClientRect()
+  rectCache.set(element, { rect, measuredAt: now, epoch: layoutEpoch })
+  return rect
+}
+
+function scheduleSpotlight(event: PointerEvent<HTMLElement>, markActive: boolean) {
+  if (event.pointerType && event.pointerType !== 'mouse') return
+  ensureLayoutListeners()
+  const element = event.currentTarget
+  const existing = pendingSpotlights.get(element)
+  if (existing) {
+    existing.clientX = event.clientX
+    existing.clientY = event.clientY
+    existing.markActive = existing.markActive || markActive
+    return
+  }
+  const pending: PendingSpotlight = {
+    frameId: 0,
+    clientX: event.clientX,
+    clientY: event.clientY,
+    markActive,
+  }
+  pending.frameId = window.requestAnimationFrame((now) => {
+    pendingSpotlights.delete(element)
+    if (!element.isConnected) return
+    const rect = getCachedRect(element, now)
+    if (rect.width <= 0 || rect.height <= 0) return
+    const x = Math.round(pending.clientX - rect.left)
+    const y = Math.round(pending.clientY - rect.top)
+    element.style.setProperty('--spot-x', `${x}px`)
+    element.style.setProperty('--spot-y', `${y}px`)
+    if (pending.markActive) element.dataset.spotActive = 'true'
+  })
+  pendingSpotlights.set(element, pending)
+}
+
+// 指针进入时预热并刷新元素边界缓存，后续高频 pointermove 在单帧 rAF 内合批写入 CSS 变量。
+export function primeSpotlight(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType && event.pointerType !== 'mouse') return
+  ensureLayoutListeners()
+  const element = event.currentTarget
+  rectCache.set(element, {
+    rect: element.getBoundingClientRect(),
+    measuredAt: performance.now(),
+    epoch: layoutEpoch,
+  })
+}
+
+// 零重渲染聚光灯指针追踪（公共区）：经 WeakMap 缓存边界并合并至单帧 rAF 写入坐标。
 export function updateSpotlightCoords(event: PointerEvent<HTMLElement>) {
-  const rect = event.currentTarget.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
-  const x = Math.round(event.clientX - rect.left)
-  const y = Math.round(event.clientY - rect.top)
-  event.currentTarget.style.setProperty('--spot-x', `${x}px`)
-  event.currentTarget.style.setProperty('--spot-y', `${y}px`)
+  scheduleSpotlight(event, false)
+}
+
+// 零重渲染聚光灯指针追踪（管理后台）：同步维护 data-spot-active 激活态。
+export function trackSpotlight(event: PointerEvent<HTMLElement>) {
+  scheduleSpotlight(event, true)
+}
+
+// 指针离开时取消未执行的 rAF、清除边界缓存并关闭聚光灯激活态。
+export function clearSpotlight(event: PointerEvent<HTMLElement>) {
+  const element = event.currentTarget
+  const pending = pendingSpotlights.get(element)
+  if (pending) {
+    window.cancelAnimationFrame(pending.frameId)
+    pendingSpotlights.delete(element)
+  }
+  rectCache.delete(element)
+  delete element.dataset.spotActive
 }
 
 export type SlidingThumbGeometry = {
@@ -19,10 +112,14 @@ export type SlidingThumbGeometry = {
   animate: boolean
 }
 
-// 测量容器内当前激活项（[aria-pressed="true"] 或 [aria-current="page"]）的真实几何位置：
-// - 切换激活项时启用弹簧过渡（animate: true）；
+// 在绘制前同步测量容器内激活项（[aria-pressed="true"] 或 [aria-current="page"]）的真实几何位置：
+// - 切换激活项时同帧启用弹簧过渡（animate: true），消除点击到滑块启动的 1–2 帧延迟；
 // - 首次挂载与视口缩放重排时瞬时对齐（transition: 'none'），杜绝跨断点缩放残影与溢出。
-export function useSlidingIndicator(ref: RefObject<HTMLElement | null>, activeKey: string): CSSProperties {
+export function useSlidingIndicator(
+  ref: RefObject<HTMLElement | null>,
+  activeKey: string,
+  structureKey: string | number | boolean = '',
+): CSSProperties {
   const [thumb, setThumb] = useState<SlidingThumbGeometry>({
     x: 0,
     y: 0,
@@ -32,6 +129,7 @@ export function useSlidingIndicator(ref: RefObject<HTMLElement | null>, activeKe
     animate: false,
   })
   const prevKeyRef = useRef<string | null>(null)
+  const wasReadyRef = useRef(false)
 
   const measure = useCallback(
     (animate: boolean) => {
@@ -39,10 +137,13 @@ export function useSlidingIndicator(ref: RefObject<HTMLElement | null>, activeKe
       if (!container) return
       const target = container.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current="page"]')
       if (!target || target.offsetWidth <= 0 || target.offsetHeight <= 0) {
+        wasReadyRef.current = false
         delete container.dataset.gliderReady
         setThumb((prev) => (prev.ready ? { ...prev, ready: false, animate: false } : prev))
         return
       }
+      const canAnimate = animate && wasReadyRef.current
+      wasReadyRef.current = true
       container.dataset.gliderReady = 'true'
       const next: SlidingThumbGeometry = {
         x: target.offsetLeft,
@@ -50,7 +151,7 @@ export function useSlidingIndicator(ref: RefObject<HTMLElement | null>, activeKe
         width: target.offsetWidth,
         height: target.offsetHeight,
         ready: true,
-        animate,
+        animate: canAnimate,
       }
       setThumb((prev) =>
         prev.ready === next.ready
@@ -66,12 +167,11 @@ export function useSlidingIndicator(ref: RefObject<HTMLElement | null>, activeKe
     [ref],
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shouldAnimate = prevKeyRef.current !== null && prevKeyRef.current !== activeKey
     prevKeyRef.current = activeKey
-    const frame = window.requestAnimationFrame(() => measure(shouldAnimate))
-    return () => window.cancelAnimationFrame(frame)
-  }, [activeKey, measure])
+    measure(shouldAnimate)
+  }, [activeKey, structureKey, measure])
 
   useEffect(() => {
     const container = ref.current
@@ -89,7 +189,7 @@ export function useSlidingIndicator(ref: RefObject<HTMLElement | null>, activeKe
       observer?.disconnect()
       window.removeEventListener('resize', snap)
     }
-  }, [activeKey, measure, ref])
+  }, [structureKey, measure, ref])
 
   if (!thumb.ready) return { opacity: 0, transition: 'none' }
   return {

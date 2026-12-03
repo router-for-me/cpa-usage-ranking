@@ -13,6 +13,7 @@ export const en = {
     switchToZh: 'Switch language to Chinese',
   },
   footer: {
+    tagline: 'Router Telemetry Leaderboard',
     githubAria: 'GitHub repository',
   },
   publicPage: {
@@ -241,6 +242,7 @@ export const zh: Messages = {
     switchToZh: '切换为中文',
   },
   footer: {
+    tagline: 'AI 用量遥测排行榜',
     githubAria: 'GitHub 仓库',
   },
   publicPage: {

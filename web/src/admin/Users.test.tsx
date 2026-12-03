@@ -35,6 +35,7 @@ it('sends an explicit target state once and reports failed writes without changi
   render(<Users session={{ enabled: true, authenticated: true, csrf_token: 'csrf' }} onExpired={vi.fn()} />)
   await events.click(await screen.findByRole('button', { name: 'Unban' }))
   expect(screen.getByRole('dialog')).toHaveTextContent('Unban')
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('admin-button--primary')
   await events.click(screen.getByRole('button', { name: 'Confirm' }))
   expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
   const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')
@@ -72,6 +73,7 @@ it('restores eligibility with an explicit false state and refreshes the user lis
   const events = userEvent.setup()
   render(<Users session={{ enabled: true, authenticated: true, csrf_token: 'csrf' }} hiddenOnly onExpired={vi.fn()} />)
   await events.click(await screen.findByRole('button', { name: 'Restore' }))
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('admin-button--primary')
   await events.click(screen.getByRole('button', { name: 'Confirm' }))
   expect(await screen.findByText('No matching users found.')).toBeVisible()
   expect(document.querySelector('.admin-notice')).toBeNull()
@@ -149,9 +151,15 @@ it('shows server_id metadata, clear withdrawn/banned statuses, and exclude/resto
   expect(screen.getByText('Excluded')).toBeVisible()
   // Banned + hidden user keeps Restore disabled until unbanned.
   expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled()
-  // Active user can be excluded directly from /admin/users via ConfirmDialog.
+  // Active user can be banned or excluded directly from /admin/users via danger ConfirmDialog.
+  await events.click(screen.getAllByRole('button', { name: 'Ban' })[0])
+  expect(screen.getByRole('dialog')).toHaveTextContent('Ban “Active User”?')
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('admin-button--danger-solid')
+  await events.click(screen.getByRole('button', { name: 'Cancel' }))
+
   await events.click(screen.getAllByRole('button', { name: 'Exclude' })[0])
   expect(screen.getByRole('dialog')).toHaveTextContent('Exclude “Active User”?')
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('admin-button--danger-solid')
   await events.click(screen.getByRole('button', { name: 'Confirm' }))
   const putCalls = fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(putCalls).toHaveLength(1)

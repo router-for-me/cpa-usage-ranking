@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BentoGridIcon, BoardIcon, CloseIcon, SearchIcon, StreamViewIcon } from './BoardIcons'
 import { BrandMark } from './Brand'
 import { LeaderboardBentoGrid, LeaderboardTable } from './LeaderboardTable'
@@ -79,11 +79,17 @@ export function LeaderboardView({
     return data.entries.find((entry) => entry.client_id === inspectedId) ?? null
   }, [data, inspectedId, isPublicArena])
 
-  function toggleInspect(clientId: string) {
+  const toggleInspect = useCallback((clientId: string) => {
     setInspectedId((current) => (current === clientId ? null : clientId))
-  }
+  }, [])
 
   const previous = data && (loading || error || data.board !== board || data.period !== period)
+  const generatedAt = data?.generated_at ?? ''
+  const isPrevious = Boolean(previous)
+  const renderRowAction = useMemo(
+    () => (renderAction ? (entry: Entry) => renderAction(entry, generatedAt, isPrevious) : undefined),
+    [renderAction, generatedAt, isPrevious],
+  )
   const cachedLabel = data ? m.panel.cachedAt(data.generated_at.slice(0, 19).replace('T', ' ')) : ''
 
   return (
@@ -123,7 +129,7 @@ export function LeaderboardView({
             />
           )}
 
-          <div className="leaderboard-result" data-board={data.board} key={`${data.board}/${data.period}`}>
+          <div className="leaderboard-result" data-board={data.board}>
             <div className="board-heading">
               <div className="board-heading-main">
                 <span className="board-heading-tile" aria-hidden="true">
@@ -235,13 +241,12 @@ export function LeaderboardView({
               />
             ) : (
               <LeaderboardTable
-                key={`${data.board}/${data.period}`}
                 data={data}
                 entries={filteredEntries}
                 avatars={avatars}
                 inspectedId={isPublicArena ? (inspectedEntry?.client_id ?? null) : null}
                 onInspect={isPublicArena ? toggleInspect : undefined}
-                renderAction={renderAction ? (entry) => renderAction(entry, data.generated_at, !!previous) : undefined}
+                renderAction={renderRowAction}
               />
             )}
 

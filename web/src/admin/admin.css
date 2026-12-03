@@ -24,59 +24,59 @@
 .admin-aurora-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(76px);
-  opacity: 0.52;
-  will-change: transform, background-color;
+  opacity: 0.92;
+  will-change: transform;
 }
 
 .admin-aurora-orb--1 {
-  width: 440px;
-  height: 320px;
-  top: -130px;
-  left: 12%;
-  background: var(--prism-coral-wash, #ffe8de);
+  width: 620px;
+  height: 480px;
+  top: -210px;
+  left: calc(12% - 90px);
+  background: radial-gradient(closest-side, rgba(240, 82, 40, 0.13) 0%, transparent 100%);
 }
 
 .admin-aurora-orb--2 {
-  width: 420px;
-  height: 300px;
-  top: -110px;
-  right: 10%;
-  background: var(--prism-violet-wash, #ece6ff);
+  width: 600px;
+  height: 460px;
+  top: -190px;
+  right: calc(10% - 90px);
+  background: radial-gradient(closest-side, rgba(139, 92, 246, 0.15) 0%, transparent 100%);
 }
 
 .admin-aurora-orb--3 {
-  width: 380px;
-  height: 280px;
-  bottom: -140px;
-  left: 38%;
-  background: var(--prism-teal-wash, #def9fe);
-  opacity: 0.36;
+  width: 560px;
+  height: 440px;
+  bottom: -220px;
+  left: calc(38% - 90px);
+  background: radial-gradient(closest-side, rgba(6, 182, 212, 0.11) 0%, transparent 100%);
 }
 
 .admin-shell[data-admin-view="users"] .admin-aurora-orb--1 {
   transform: translate3d(8%, 12px, 0);
-  background: var(--prism-teal-wash, #def9fe);
+  background: radial-gradient(closest-side, rgba(6, 182, 212, 0.15) 0%, transparent 100%);
 }
 .admin-shell[data-admin-view="users"] .admin-aurora-orb--2 {
   transform: translate3d(-6%, 20px, 0);
-  background: var(--prism-sapphire-wash, #e1eeff);
+  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.14) 0%, transparent 100%);
 }
 
 .admin-shell[data-admin-view="accounts"] .admin-aurora-orb--1 {
   transform: translate3d(16%, 8px, 0);
-  background: var(--prism-violet-wash, #ece6ff);
+  background: radial-gradient(closest-side, rgba(139, 92, 246, 0.16) 0%, transparent 100%);
 }
 .admin-shell[data-admin-view="accounts"] .admin-aurora-orb--2 {
   transform: translate3d(-10%, 14px, 0);
-  background: var(--prism-coral-wash, #ffe8de);
+  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.13) 0%, transparent 100%);
 }
 
 .admin-shell[data-admin-view="login"] .admin-aurora-orb--1 {
   transform: translate3d(18%, 24px, 0);
+  background: radial-gradient(closest-side, rgba(139, 92, 246, 0.16) 0%, transparent 100%);
 }
 .admin-shell[data-admin-view="login"] .admin-aurora-orb--2 {
   transform: translate3d(-14%, 28px, 0);
+  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.13) 0%, transparent 100%);
 }
 
 .admin-main {
@@ -128,7 +128,7 @@
 
 /* Cursor-Tracking Spotlight Radial Sheen & Rim Mask (zero extra DOM nodes) */
 .admin-spotlight {
-  --spot-rgb: 240, 82, 40;
+  --spot-rgb: 99, 56, 202;
   position: relative;
 }
 
@@ -185,13 +185,18 @@
 }
 
 .admin-login {
-  --spot-rgb: 240, 82, 40;
+  --spot-rgb: 99, 56, 202;
   width: min(100%, 440px);
   margin: 34px auto;
   padding: 32px 30px 30px;
   background:
-    radial-gradient(ellipse 68% 130px at 0% 0%, var(--prism-coral-soft, #fff1ec), transparent 74%),
+    radial-gradient(ellipse 68% 130px at 0% 0%, var(--prism-violet-soft, #f4f0ff), transparent 74%),
     var(--surface-raised, #ffffff);
+}
+
+.admin-login .admin-button--primary {
+  border-radius: 999px;
+  min-height: 40px;
 }
 
 .admin-login-header {
@@ -206,9 +211,9 @@
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  border: 1px solid var(--prism-coral-border, #fbd2c4);
-  background: var(--prism-coral-soft, #fff1ec);
-  color: var(--prism-coral, #b83512);
+  border: 1px solid var(--prism-violet-border, #ddd2fe);
+  background: var(--prism-violet-soft, #f4f0ff);
+  color: var(--prism-violet, #6338ca);
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
   flex-shrink: 0;
 }
@@ -320,9 +325,9 @@
 .admin-main input:not([type="checkbox"]):focus,
 .admin-main select:focus {
   outline: none;
-  border-color: var(--prism-coral-border, #fbd2c4);
+  border-color: var(--prism-violet-border, #ddd2fe);
   background: var(--surface-raised, #ffffff);
-  box-shadow: 0 0 0 4px rgba(240, 82, 40, 0.11), var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
+  box-shadow: 0 0 0 4px rgba(99, 56, 202, 0.11), var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
 }
 
 .admin-main .admin-check {
@@ -340,7 +345,7 @@
   width: 15px;
   height: 15px;
   margin: 0;
-  accent-color: var(--accent, #b83512);
+  accent-color: var(--accent, #4338ca);
 }
 
 .admin-button {
@@ -371,24 +376,57 @@
 }
 
 .admin-button--primary {
-  border-color: var(--accent, #b83512);
-  background: var(--accent, #b83512);
-  color: var(--accent-ink, #ffffff);
+  border-color: #4338ca;
+  background-color: #4338ca;
+  color: #ffffff;
   font-weight: 650;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 8px 18px -5px rgba(184, 53, 18, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 12px -2px rgba(67, 56, 202, 0.22),
+    0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .admin-button--primary:hover:not(:disabled) {
-  border-color: #9e2d0f;
-  background: #9e2d0f;
-  color: var(--accent-ink, #ffffff);
+  border-color: #3730a3;
+  background-color: #3730a3;
+  color: #ffffff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 2px 4px rgba(15, 23, 42, 0.08),
-    0 10px 22px -5px rgba(184, 53, 18, 0.4);
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 6px 16px -3px rgba(55, 48, 163, 0.28),
+    0 2px 4px rgba(15, 23, 42, 0.08);
+}
+
+.admin-button--primary:active:not(:disabled) {
+  border-color: #312e81;
+  background-color: #312e81;
+  color: #ffffff;
+}
+
+.admin-button--danger-solid {
+  border-color: #be2634;
+  background-color: #be2634;
+  color: #ffffff;
+  font-weight: 650;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 4px 12px -2px rgba(190, 38, 52, 0.22),
+    0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.admin-button--danger-solid:hover:not(:disabled) {
+  border-color: #a31d2a;
+  background-color: #a31d2a;
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 6px 16px -3px rgba(163, 29, 42, 0.28),
+    0 2px 4px rgba(15, 23, 42, 0.08);
+}
+
+.admin-button--danger-solid:active:not(:disabled) {
+  border-color: #881322;
+  background-color: #881322;
+  color: #ffffff;
 }
 
 .admin-error {
@@ -436,17 +474,22 @@
 }
 
 .confirm-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.36);
-  backdrop-filter: blur(8px) saturate(140%);
-  -webkit-backdrop-filter: blur(8px) saturate(140%);
+  background: rgba(15, 23, 42, 0.34);
 }
 
 .confirm-dialog-body {
-  --spot-rgb: 240, 82, 40;
+  --spot-rgb: 99, 56, 202;
   padding: 24px;
   border-radius: inherit;
   background:
-    radial-gradient(ellipse 60% 110px at 0% 0%, var(--prism-coral-soft, #fff1ec), transparent 72%),
+    radial-gradient(ellipse 60% 110px at 0% 0%, var(--prism-violet-soft, #f4f0ff), transparent 72%),
+    var(--surface-raised, #ffffff);
+}
+
+.confirm-dialog-body--danger {
+  --spot-rgb: 190, 38, 52;
+  background:
+    radial-gradient(ellipse 60% 110px at 0% 0%, var(--danger-soft, #fef0f1), transparent 72%),
     var(--surface-raised, #ffffff);
 }
 
@@ -462,10 +505,16 @@
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  border: 1px solid var(--danger-border, #fbc8cd);
+  border: 1px solid var(--prism-violet-border, #ddd2fe);
+  background: var(--prism-violet-soft, #f4f0ff);
+  color: var(--prism-violet, #6338ca);
+  flex-shrink: 0;
+}
+
+.confirm-dialog-body--danger .confirm-dialog-emblem {
+  border-color: var(--danger-border, #fbc8cd);
   background: var(--danger-soft, #fef0f1);
   color: var(--danger, #be2634);
-  flex-shrink: 0;
 }
 
 .confirm-dialog h2 {
@@ -521,9 +570,9 @@
   padding: 6px 8px;
   border: 1px solid rgba(255, 255, 255, 0.92);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  background: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  backdrop-filter: blur(12px) saturate(1.5);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
     0 0 0 1px rgba(15, 23, 42, 0.065),
@@ -565,7 +614,7 @@
     0 1px 2px rgba(15, 23, 42, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
   pointer-events: none;
-  will-change: transform, width, height;
+  will-change: transform;
 }
 
 .admin-nav a {
@@ -756,10 +805,8 @@
   padding: 4px;
   border: 1px solid var(--line, #e2e8f0);
   border-radius: 999px;
-  background: rgba(238, 241, 246, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+  background: rgba(238, 241, 246, 0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .admin-view-glider {
@@ -772,7 +819,7 @@
   background: var(--surface-raised, #ffffff);
   box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.04);
   pointer-events: none;
-  will-change: transform, width, height;
+  will-change: transform;
 }
 
 .admin-shell .admin-view-control button {
@@ -829,11 +876,9 @@
   padding: 6px;
   border: 1px solid rgba(255, 255, 255, 0.92);
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  background: rgba(255, 255, 255, 0.92);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
     0 0 0 1px rgba(15, 23, 42, 0.06),
     0 10px 26px -14px rgba(15, 23, 42, 0.09);
 }
@@ -864,7 +909,7 @@
   background: var(--board-soft, #fff1ec);
   box-shadow: 0 4px 12px -3px rgba(var(--spot-rgb, 240, 82, 40), 0.18);
   pointer-events: none;
-  will-change: transform, width, height;
+  will-change: transform;
 }
 
 .admin-board-stage .board-control button[data-board-option] {
@@ -947,7 +992,7 @@
   background: #ffffff;
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
   pointer-events: none;
-  will-change: transform, width, height;
+  will-change: transform;
 }
 
 .admin-board-stage .admin-period-pills button {
@@ -1025,7 +1070,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  color: var(--accent, #b83512);
+  color: var(--accent, #4338ca);
   font-size: 13px;
   font-weight: 600;
   text-decoration: underline;
@@ -1140,9 +1185,11 @@
 
 .admin-bento-meter > span {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: var(--tile-dot);
+  transform: translate3d(calc((var(--meter-ratio, 0) - 1) * 100%), 0, 0);
 }
 
 /* Search Bar */
@@ -1479,6 +1526,15 @@
     var(--surface-raised, #ffffff);
 }
 
+.admin-account-form .admin-button--primary {
+  border-radius: 999px;
+  min-height: 38px;
+  padding: 8px 20px;
+  font-size: 13.5px;
+  justify-self: start;
+  margin-top: 2px;
+}
+
 .admin-account-list {
   background:
     radial-gradient(ellipse 46% 110px at 100% 0%, var(--prism-sapphire-soft, #eff6ff), transparent 74%),
@@ -1552,27 +1608,27 @@
 /* Kinetic Spring Physics & Reduced-Motion Discipline */
 @media (prefers-reduced-motion: no-preference) {
   .admin-aurora-orb {
-    transition: transform 750ms var(--admin-snappy), background-color 750ms var(--admin-snappy);
+    transition: transform 680ms var(--admin-snappy);
   }
   .admin-spotlight::before,
   .admin-spotlight::after {
-    transition: opacity 260ms var(--admin-snappy);
+    transition: opacity 240ms var(--admin-snappy);
   }
   .admin-nav-glider,
   .admin-view-glider,
   .admin-board-glider,
   .admin-period-glider {
     transition:
-      transform 420ms var(--admin-spring),
-      width 420ms var(--admin-spring),
-      height 280ms var(--admin-snappy),
-      background-color 220ms ease,
-      border-color 220ms ease,
-      box-shadow 220ms ease,
-      opacity 160ms ease;
+      transform 340ms var(--admin-spring),
+      width 300ms var(--admin-spring),
+      height 260ms var(--admin-snappy),
+      background-color 200ms ease,
+      border-color 200ms ease,
+      box-shadow 200ms ease,
+      opacity 150ms ease;
   }
   .admin-bento-meter > span {
-    transition: width 420ms var(--admin-spring);
+    transition: transform 340ms var(--admin-spring);
   }
   .admin-bento-tile {
     transition: transform 240ms var(--admin-snappy), box-shadow 240ms var(--admin-snappy), border-color 240ms ease;
@@ -1594,10 +1650,12 @@
   .admin-board-stage .admin-period-pills button {
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms var(--admin-snappy);
   }
-  .admin-button--primary:hover:not(:disabled) {
+  .admin-button--primary:hover:not(:disabled),
+  .admin-button--danger-solid:hover:not(:disabled) {
     transform: translateY(-1px);
   }
-  .admin-button--primary:active:not(:disabled) {
+  .admin-button--primary:active:not(:disabled),
+  .admin-button--danger-solid:active:not(:disabled) {
     transform: translateY(0.5px) scale(0.99);
   }
   .admin-shell button:is(.admin-refresh, .admin-button--moderation, .logout-link) {

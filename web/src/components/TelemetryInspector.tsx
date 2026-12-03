@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { fetchLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents } from '../formatMetrics'
 import { useI18n } from '../i18n'
@@ -17,70 +17,6 @@ const BOARD_TONES: Record<Board, { tone: string; dotVar: string }> = {
 
 const ABSENT_RADAR_SCORE = 0.12
 
-function bigIntSqrtScore(value: bigint | null, max: bigint): number {
-  if (value === null || value <= 0n || max <= 0n) return 0.14
-  // 对跨数量级的 Token 与 USD 金额采用平方根压缩，兼顾头部与中腰部节点辨识度。
-  const linear = Number((value * 10000n) / max) / 10000
-  return Math.max(0.14, Math.min(1, Math.sqrt(linear)))
-}
-
-function computeBoardScore(board: Board, clientId: string, leaderboard: Leaderboard): number {
-  const item = leaderboard.entries.find((candidate) => candidate.client_id === clientId)
-  if (!item) return ABSENT_RADAR_SCORE
-
-  if (board === 'usage') {
-    let max = 0n
-    for (const candidate of leaderboard.entries) {
-      if (/^\d+$/.test(candidate.metric)) {
-        const parsed = BigInt(candidate.metric)
-        if (parsed > max) max = parsed
-      }
-    }
-    const val = /^\d+$/.test(item.metric) ? BigInt(item.metric) : null
-    return bigIntSqrtScore(val, max)
-  }
-
-  if (board === 'cost') {
-    let max = 0n
-    for (const candidate of leaderboard.entries) {
-      const parsed = parseCurrencyCents(candidate.metric)
-      if (parsed !== null && parsed > max) max = parsed
-    }
-    return bigIntSqrtScore(parseCurrencyCents(item.metric), max)
-  }
-
-  if (board === 'ttft') {
-    const valid: number[] = []
-    for (const candidate of leaderboard.entries) {
-      const ms = Number.parseFloat(candidate.metric)
-      if (Number.isFinite(ms) && ms >= 0) valid.push(ms)
-    }
-    const ms = Number.parseFloat(item.metric)
-    if (!Number.isFinite(ms) || ms < 0 || valid.length === 0) return 0.14
-    const minMs = Math.min(...valid)
-    const maxMs = Math.max(...valid)
-    if (maxMs <= minMs) return 1
-    return Math.max(0.14, Math.min(1, 1 - ((ms - minMs) / (maxMs - minMs)) * 0.86))
-  }
-
-  const raw = Number.parseFloat(item.metric)
-  if (!Number.isFinite(raw) || raw <= 0) return 0.14
-  return Math.max(0.14, Math.min(1, raw / 100))
-}
-
-function computeCrossBoardRadarScores(
-  clientId: string,
-  boards: Record<Board, Leaderboard>,
-): [number, number, number, number, number] {
-  return [
-    computeBoardScore('usage', clientId, boards.usage),
-    computeBoardScore('cost', clientId, boards.cost),
-    computeBoardScore('cache', clientId, boards.cache),
-    computeBoardScore('success', clientId, boards.success),
-    computeBoardScore('ttft', clientId, boards.ttft),
-  ]
-}
-
 function radarPoint(axisIndex: number, radiusRatio: number, cx = 140, cy = 124, maxR = 72): [number, number] {
   const angle = ((-90 + axisIndex * 72) * Math.PI) / 180
   const r = maxR * radiusRatio
@@ -94,6 +30,131 @@ function buildPolygonPoints(scores: readonly number[]): string {
       return `${x},${y}`
     })
     .join(' ')
+}
+
+// 静态提升五维雷达同心多边形与轴线几何，切人步进（< / >）时无需重复三角函数计算。
+const RADAR_RINGS = [0.25, 0.5, 0.75, 1].map((ring) => ({
+  ring,
+  points: buildPolygonPoints([ring, ring, ring, ring, ring]),
+}))
+
+const RADAR_AXES: ReadonlyArray<{
+  board: Board
+  color: string
+  anchor: 'middle' | 'start' | 'end'
+  x: number
+  y: number
+  labelX: number
+  labelY: number
+}> = (
+  [
+    { board: 'usage', color: BOARD_TONES.usage.dotVar, anchor: 'middle', dx: 0, dy: -10 },
+    { board: 'cost', color: BOARD_TONES.cost.dotVar, anchor: 'start', dx: 9, dy: 3 },
+    { board: 'cache', color: BOARD_TONES.cache.dotVar, anchor: 'start', dx: 7, dy: 12 },
+    { board: 'success', color: BOARD_TONES.success.dotVar, anchor: 'end', dx: -7, dy: 12 },
+    { board: 'ttft', color: BOARD_TONES.ttft.dotVar, anchor: 'end', dx: -9, dy: 3 },
+  ] as const
+).map((axis, idx) => {
+  const [x, y] = radarPoint(idx, 1)
+  return {
+    board: axis.board,
+    color: axis.color,
+    anchor: axis.anchor,
+    x,
+    y,
+    labelX: Number((x + axis.dx).toFixed(2)),
+    labelY: Number((y + axis.dy).toFixed(2)),
+  }
+})
+
+function bigIntSqrtScore(value: bigint | null, max: bigint): number {
+  if (value === null || value <= 0n || max <= 0n) return 0.14
+  // 对跨数量级的 Token 与 USD 金额采用平方根压缩，兼顾头部与中腰部节点辨识度。
+  const linear = Number((value * 10000n) / max) / 10000
+  return Math.max(0.14, Math.min(1, Math.sqrt(linear)))
+}
+
+type BoardScoreIndex = {
+  entriesById: Map<string, Entry>
+  scoreFor: (clientId: string) => number
+}
+
+function buildBoardScoreIndex(board: Board, leaderboard: Leaderboard): BoardScoreIndex {
+  const entriesById = new Map<string, Entry>()
+  for (const candidate of leaderboard.entries) {
+    entriesById.set(candidate.client_id, candidate)
+  }
+
+  if (board === 'usage') {
+    let max = 0n
+    for (const candidate of leaderboard.entries) {
+      if (/^\d+$/.test(candidate.metric)) {
+        const parsed = BigInt(candidate.metric)
+        if (parsed > max) max = parsed
+      }
+    }
+    return {
+      entriesById,
+      scoreFor: (clientId) => {
+        const item = entriesById.get(clientId)
+        if (!item) return ABSENT_RADAR_SCORE
+        const val = /^\d+$/.test(item.metric) ? BigInt(item.metric) : null
+        return bigIntSqrtScore(val, max)
+      },
+    }
+  }
+
+  if (board === 'cost') {
+    let max = 0n
+    for (const candidate of leaderboard.entries) {
+      const parsed = parseCurrencyCents(candidate.metric)
+      if (parsed !== null && parsed > max) max = parsed
+    }
+    return {
+      entriesById,
+      scoreFor: (clientId) => {
+        const item = entriesById.get(clientId)
+        if (!item) return ABSENT_RADAR_SCORE
+        return bigIntSqrtScore(parseCurrencyCents(item.metric), max)
+      },
+    }
+  }
+
+  if (board === 'ttft') {
+    let minMs = Number.POSITIVE_INFINITY
+    let maxMs = Number.NEGATIVE_INFINITY
+    let hasValid = false
+    for (const candidate of leaderboard.entries) {
+      const ms = Number.parseFloat(candidate.metric)
+      if (Number.isFinite(ms) && ms >= 0) {
+        hasValid = true
+        if (ms < minMs) minMs = ms
+        if (ms > maxMs) maxMs = ms
+      }
+    }
+    return {
+      entriesById,
+      scoreFor: (clientId) => {
+        const item = entriesById.get(clientId)
+        if (!item) return ABSENT_RADAR_SCORE
+        const ms = Number.parseFloat(item.metric)
+        if (!Number.isFinite(ms) || ms < 0 || !hasValid) return 0.14
+        if (maxMs <= minMs) return 1
+        return Math.max(0.14, Math.min(1, 1 - ((ms - minMs) / (maxMs - minMs)) * 0.86))
+      },
+    }
+  }
+
+  return {
+    entriesById,
+    scoreFor: (clientId) => {
+      const item = entriesById.get(clientId)
+      if (!item) return ABSENT_RADAR_SCORE
+      const raw = Number.parseFloat(item.metric)
+      if (!Number.isFinite(raw) || raw <= 0) return 0.14
+      return Math.max(0.14, Math.min(1, raw / 100))
+    },
+  }
 }
 
 function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[]): {
@@ -231,26 +292,54 @@ export function TelemetryInspector({
   const topPercent = Math.max(1, Math.ceil((entry.rank / total) * 100))
   const leader = data.entries[0] ?? entry
 
-  const loadedSiblings = siblings?.key === snapshotKey ? siblings.boards : null
-  const combinedBoards: Partial<Record<Board, Leaderboard>> = {
-    ...loadedSiblings,
-    [data.board]: data,
-  }
-  const hasRadar = BOARD_ORDER.every((boardKey) => Boolean(combinedBoards[boardKey]))
-  const fullBoards = hasRadar ? (combinedBoards as Record<Board, Leaderboard>) : null
+  const boardIndices = useMemo<Record<Board, BoardScoreIndex> | null>(() => {
+    const loadedSiblings = siblings?.key === snapshotKey ? siblings.boards : null
+    const combined: Partial<Record<Board, Leaderboard>> = {
+      ...loadedSiblings,
+      [data.board]: data,
+    }
+    if (!BOARD_ORDER.every((boardKey) => Boolean(combined[boardKey]))) return null
+    const full = combined as Record<Board, Leaderboard>
+    return {
+      usage: buildBoardScoreIndex('usage', full.usage),
+      cost: buildBoardScoreIndex('cost', full.cost),
+      cache: buildBoardScoreIndex('cache', full.cache),
+      success: buildBoardScoreIndex('success', full.success),
+      ttft: buildBoardScoreIndex('ttft', full.ttft),
+    }
+  }, [data, siblings, snapshotKey])
 
-  const selectedScores = fullBoards ? computeCrossBoardRadarScores(entry.client_id, fullBoards) : null
-  const leaderScores = fullBoards ? computeCrossBoardRadarScores(leader.client_id, fullBoards) : null
+  const selectedScores = useMemo<[number, number, number, number, number] | null>(() => {
+    if (!boardIndices) return null
+    return [
+      boardIndices.usage.scoreFor(entry.client_id),
+      boardIndices.cost.scoreFor(entry.client_id),
+      boardIndices.cache.scoreFor(entry.client_id),
+      boardIndices.success.scoreFor(entry.client_id),
+      boardIndices.ttft.scoreFor(entry.client_id),
+    ]
+  }, [boardIndices, entry.client_id])
 
-  const axisDefinitions = [
-    { board: 'usage' as const, label: m.inspector.axes.usage, color: BOARD_TONES.usage.dotVar, anchor: 'middle' as const, dx: 0, dy: -10 },
-    { board: 'cost' as const, label: m.inspector.axes.cost, color: BOARD_TONES.cost.dotVar, anchor: 'start' as const, dx: 9, dy: 3 },
-    { board: 'cache' as const, label: m.inspector.axes.cache, color: BOARD_TONES.cache.dotVar, anchor: 'start' as const, dx: 7, dy: 12 },
-    { board: 'success' as const, label: m.inspector.axes.success, color: BOARD_TONES.success.dotVar, anchor: 'end' as const, dx: -7, dy: 12 },
-    { board: 'ttft' as const, label: m.inspector.axes.ttft, color: BOARD_TONES.ttft.dotVar, anchor: 'end' as const, dx: -9, dy: 3 },
-  ]
+  const leaderPolyPoints = useMemo(() => {
+    if (!boardIndices) return null
+    return buildPolygonPoints([
+      boardIndices.usage.scoreFor(leader.client_id),
+      boardIndices.cost.scoreFor(leader.client_id),
+      boardIndices.cache.scoreFor(leader.client_id),
+      boardIndices.success.scoreFor(leader.client_id),
+      boardIndices.ttft.scoreFor(leader.client_id),
+    ])
+  }, [boardIndices, leader.client_id])
 
-  const benchmark = !hasRadar ? computeBenchmarkRatios(data.board, entry, data.entries) : null
+  const selectedPolyPoints = useMemo(
+    () => (selectedScores ? buildPolygonPoints(selectedScores) : null),
+    [selectedScores],
+  )
+
+  const benchmark = useMemo(
+    () => (boardIndices ? null : computeBenchmarkRatios(data.board, entry, data.entries)),
+    [boardIndices, data.board, data.entries, entry],
+  )
 
   return (
     <aside
@@ -320,7 +409,7 @@ export function TelemetryInspector({
           </div>
         </div>
 
-        {fullBoards && selectedScores && leaderScores ? (
+        {boardIndices && selectedScores && selectedPolyPoints && leaderPolyPoints ? (
           <div className="inspector-radar-layout">
             <div className="inspector-radar-card">
               <div className="inspector-section-head">
@@ -340,36 +429,33 @@ export function TelemetryInspector({
                     <stop offset="100%" stopColor="var(--prism-teal-dot)" stopOpacity="0.28" />
                   </linearGradient>
                 </defs>
-                {[0.25, 0.5, 0.75, 1].map((ring) => (
+                {RADAR_RINGS.map(({ ring, points }) => (
                   <polygon
                     key={ring}
-                    points={buildPolygonPoints([ring, ring, ring, ring, ring])}
+                    points={points}
                     fill="none"
                     stroke="var(--line)"
                     strokeWidth={ring === 1 ? '1.2' : '1'}
                     strokeDasharray={ring < 1 ? '2 2' : undefined}
                   />
                 ))}
-                {axisDefinitions.map((axis, idx) => {
-                  const [x, y] = radarPoint(idx, 1)
-                  return (
-                    <g key={axis.board}>
-                      <line x1="140" y1="124" x2={x} y2={y} stroke="var(--line)" strokeWidth="1" />
-                      <text
-                        x={x + axis.dx}
-                        y={y + axis.dy}
-                        textAnchor={axis.anchor}
-                        className="radar-axis-label"
-                      >
-                        {axis.label}
-                      </text>
-                    </g>
-                  )
-                })}
+                {RADAR_AXES.map((axis) => (
+                  <g key={axis.board}>
+                    <line x1="140" y1="124" x2={axis.x} y2={axis.y} stroke="var(--line)" strokeWidth="1" />
+                    <text
+                      x={axis.labelX}
+                      y={axis.labelY}
+                      textAnchor={axis.anchor}
+                      className="radar-axis-label"
+                    >
+                      {m.inspector.axes[axis.board]}
+                    </text>
+                  </g>
+                ))}
                 {entry.client_id !== leader.client_id && (
                   <polygon
                     className="radar-leader-poly"
-                    points={buildPolygonPoints(leaderScores)}
+                    points={leaderPolyPoints}
                     fill="rgba(240, 82, 40, 0.05)"
                     stroke="var(--prism-coral-dot)"
                     strokeWidth="1.4"
@@ -378,7 +464,7 @@ export function TelemetryInspector({
                 )}
                 <polygon
                   className="radar-active-poly"
-                  points={buildPolygonPoints(selectedScores)}
+                  points={selectedPolyPoints}
                   fill="url(#prism-radar-fill)"
                   stroke="var(--board-dot)"
                   strokeWidth="2.2"
@@ -388,12 +474,12 @@ export function TelemetryInspector({
                   const [x, y] = radarPoint(idx, score)
                   return (
                     <circle
-                      key={axisDefinitions[idx].board}
+                      key={RADAR_AXES[idx].board}
                       className="radar-vertex-dot"
                       cx={x}
                       cy={y}
                       r="4.2"
-                      fill={axisDefinitions[idx].color}
+                      fill={RADAR_AXES[idx].color}
                       stroke="#ffffff"
                       strokeWidth="1.8"
                     />
@@ -404,8 +490,7 @@ export function TelemetryInspector({
 
             <div className="inspector-detail-bento">
               {BOARD_ORDER.map((boardKey, tileIdx) => {
-                const boardData = fullBoards[boardKey]
-                const boardEntry = boardData.entries.find((item) => item.client_id === entry.client_id) ?? null
+                const boardEntry = boardIndices[boardKey].entriesById.get(entry.client_id) ?? null
                 const tileKind = BOARD_METRIC_KINDS[boardKey]
                 const { tone } = BOARD_TONES[boardKey]
                 const isCurrentBoard = boardKey === data.board
@@ -453,7 +538,10 @@ export function TelemetryInspector({
                   <strong>{formatMetric(entry.metric, kind, locale)}</strong>
                 </div>
                 <div className="benchmark-track" aria-hidden="true">
-                  <span className="benchmark-fill benchmark-fill--selected" style={{ width: `${(benchmark.selectedRatio * 100).toFixed(1)}%` }} />
+                  <span
+                    className="benchmark-fill benchmark-fill--selected"
+                    style={{ '--bench-ratio': benchmark.selectedRatio.toFixed(3) } as CSSProperties}
+                  />
                 </div>
               </div>
               <div className="benchmark-row">
@@ -462,7 +550,10 @@ export function TelemetryInspector({
                   <strong>{formatMetric(benchmark.leaderValue, kind, locale)}</strong>
                 </div>
                 <div className="benchmark-track" aria-hidden="true">
-                  <span className="benchmark-fill benchmark-fill--leader" style={{ width: `${(benchmark.leaderRatio * 100).toFixed(1)}%` }} />
+                  <span
+                    className="benchmark-fill benchmark-fill--leader"
+                    style={{ '--bench-ratio': benchmark.leaderRatio.toFixed(3) } as CSSProperties}
+                  />
                 </div>
               </div>
               <div className="benchmark-row">
@@ -471,7 +562,10 @@ export function TelemetryInspector({
                   <strong>{formatMetric(benchmark.medianValue, kind, locale)}</strong>
                 </div>
                 <div className="benchmark-track" aria-hidden="true">
-                  <span className="benchmark-fill benchmark-fill--median" style={{ width: `${(benchmark.medianRatio * 100).toFixed(1)}%` }} />
+                  <span
+                    className="benchmark-fill benchmark-fill--median"
+                    style={{ '--bench-ratio': benchmark.medianRatio.toFixed(3) } as CSSProperties}
+                  />
                 </div>
               </div>
             </div>
