@@ -24,7 +24,7 @@ export function SiteHeader({ admin = false }: { admin?: boolean }) {
           )}
           <span className="island-live-pill" aria-hidden="true">
             <span className="island-live-dot" />
-            UTC LIVE
+            {m.nav.liveBadge}
           </span>
         </div>
         <div className="header-actions">

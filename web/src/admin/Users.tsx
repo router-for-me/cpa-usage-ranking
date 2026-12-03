@@ -34,9 +34,6 @@ export function Users({ session, onExpired, hiddenOnly = false, active = true }:
   const hiddenCount = users.filter((u) => u.ranking_hidden).length
   const restrictedCount = users.filter((u) => u.disabled).length
   const denom = Math.max(1, users.length)
-  const bentoLabels = locale === 'zh'
-    ? { page: '当前页席位', listed: '在榜席位', hidden: '下榜席位', restricted: '封禁席位' }
-    : { page: 'Current Page', listed: 'On Board', hidden: 'Hidden Seats', restricted: 'Restricted' }
   useEffect(() => {
     if (!active) return
     return () => { setAction(null); setAttempt((old) => old + 1) }
@@ -97,22 +94,22 @@ export function Users({ session, onExpired, hiddenOnly = false, active = true }:
     {!hiddenOnly && <div className="admin-heading"><div><p className="eyebrow admin-eyebrow admin-eyebrow--teal">{m.admin.usersEyebrow}</p><h1 id="users-title">{m.admin.usersTitle}</h1></div></div>}
     {!hiddenOnly && data && <div className="admin-bento-strip" aria-hidden="true">
       <div className="admin-bento-tile admin-bento-tile--sapphire admin-spotlight" onPointerEnter={primeSpotlight} onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
-        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.page}</span></div>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{m.admin.usersSummaryPage}</span></div>
         <div className="admin-bento-value">{users.length}</div>
         <span className="admin-bento-meter"><span style={{ '--meter-ratio': Math.min(1, users.length / 50).toFixed(3) } as CSSProperties} /></span>
       </div>
       <div className="admin-bento-tile admin-bento-tile--emerald admin-spotlight" onPointerEnter={primeSpotlight} onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
-        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.listed}</span></div>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{m.admin.usersSummaryListed}</span></div>
         <div className="admin-bento-value">{listedCount}</div>
         <span className="admin-bento-meter"><span style={{ '--meter-ratio': (users.length ? listedCount / denom : 0).toFixed(3) } as CSSProperties} /></span>
       </div>
       <div className="admin-bento-tile admin-bento-tile--amber admin-spotlight" onPointerEnter={primeSpotlight} onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
-        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.hidden}</span></div>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{m.admin.usersSummaryHidden}</span></div>
         <div className="admin-bento-value">{hiddenCount}</div>
         <span className="admin-bento-meter"><span style={{ '--meter-ratio': (users.length ? hiddenCount / denom : 0).toFixed(3) } as CSSProperties} /></span>
       </div>
       <div className="admin-bento-tile admin-bento-tile--rose admin-spotlight" onPointerEnter={primeSpotlight} onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
-        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.restricted}</span></div>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{m.admin.usersSummaryRestricted}</span></div>
         <div className="admin-bento-value">{restrictedCount}</div>
         <span className="admin-bento-meter"><span style={{ '--meter-ratio': (users.length ? restrictedCount / denom : 0).toFixed(3) } as CSSProperties} /></span>
       </div>
