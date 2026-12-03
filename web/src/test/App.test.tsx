@@ -321,8 +321,11 @@ describe('application shell', () => {
     await user.type(searchbox, 'Beta')
     expect(screen.queryByRole('region', { name: 'Top 3 podium' })).not.toBeInTheDocument()
     expect(container.querySelectorAll('.leaderboard-group')).toHaveLength(1)
+    expect(screen.getByText('Matched 1 of 2')).toBeVisible()
+    expect(screen.queryByText('Showing 2 · Top 100')).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(screen.getByRole('region', { name: 'Top 3 podium' })).toBeVisible()
+    expect(screen.getByText('Showing 2 · Top 100')).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Bento' }))
     expect(container.querySelectorAll('.bento-contender-card')).toHaveLength(2)

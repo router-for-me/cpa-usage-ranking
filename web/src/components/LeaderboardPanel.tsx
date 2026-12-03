@@ -253,15 +253,16 @@ export function LeaderboardView({
             )}
 
             <div className="ranking-bottom">
-              {trimmedQuery && (
+              {trimmedQuery ? (
                 <span className="ranking-bottom-filter">
                   {m.panel.filteredCount(filteredEntries.length, data.entries.length)}
                 </span>
+              ) : (
+                <span className="ranking-bottom-count">
+                  <span className="ranking-bottom-dot" aria-hidden="true" />
+                  {m.panel.showingCount(data.entries.length)}
+                </span>
               )}
-              <span className="ranking-bottom-count">
-                <span className="ranking-bottom-dot" aria-hidden="true" />
-                {m.panel.showingCount(data.entries.length)}
-              </span>
             </div>
           </div>
 
