@@ -18,7 +18,7 @@
 
 .app-shell > main:not(.admin-main) {
   flex: 1 0 auto;
-  padding-bottom: 48px;
+  padding-bottom: 32px;
 }
 
 /* Living Aurora Orbs + Architectural Micro-Dot Matrix */
@@ -169,30 +169,28 @@
 }
 
 /* ==========================================================================
-   Floating Frosted Glass Dynamic Island Header
+   Seamless Canvas Top Masthead (Unified Background, Zero Divider Line)
    ========================================================================== */
 
 .header-wrap {
-  position: sticky;
-  top: 0;
-  z-index: 35;
-  padding: 12px 0 4px;
+  position: relative;
+  z-index: 20;
+  padding: 6px 0 0;
   background: transparent;
   border: 0;
+  box-shadow: none;
 }
 
 .site-header {
-  min-height: 60px;
-  padding: 7px 10px 7px 12px;
+  min-height: 58px;
+  padding: 8px 0;
   display: flex;
   align-items: center;
   gap: 24px;
-  border-radius: 999px;
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
-  backdrop-filter: blur(12px) saturate(1.5);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: var(--shadow-island);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .island-brand-cluster {
@@ -206,9 +204,9 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 18.5px;
+  font-size: 18px;
   font-weight: 760;
-  letter-spacing: -0.55px;
+  letter-spacing: -0.5px;
   color: var(--ink);
   text-decoration: none;
   white-space: nowrap;
@@ -217,11 +215,10 @@
 .brand-frame {
   display: inline-grid;
   place-items: center;
-  padding: 3px;
-  border-radius: 11px;
-  background: #ffffff;
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow-sm);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   flex-shrink: 0;
 }
 
@@ -369,9 +366,9 @@
 }
 
 .site-header nav .nav-current {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
+  color: var(--board-accent, var(--accent));
+  background: var(--board-soft, var(--accent-soft));
+  border-color: var(--board-border, var(--accent-border));
 }
 
 .admin-identity .logout-link:disabled {
@@ -395,7 +392,7 @@
 
 .arena-rail {
   position: sticky;
-  top: 86px;
+  top: 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -406,13 +403,13 @@
   min-width: 0;
 }
 
-/* Masthead Card inside Rail */
+/* Editorial Masthead directly on Canvas inside Rail */
 .overview {
-  padding: 18px 18px 16px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--line);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--shadow-sm);
+  padding: 4px 4px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .overview-lead {
@@ -2283,38 +2280,40 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 18px;
-  margin-block: 8px 22px;
-  padding: 13px 20px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--line);
-  box-shadow: 0 8px 24px -14px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.03);
+  gap: 8px 16px;
+  margin-top: auto;
+  margin-bottom: 0;
+  padding: 10px 0 9px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .footer-left {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 9px;
+  gap: 5px 7px;
   min-width: 0;
 }
 
 .footer-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  color: var(--ink);
-  font-weight: 600;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 500;
   white-space: nowrap;
 }
 
 .site-footer .project-icon {
-  width: 18px;
-  height: 18px;
+  width: 13px;
+  height: 13px;
+  opacity: 0.86;
   flex-shrink: 0;
 }
 
@@ -2324,60 +2323,57 @@
 
 .footer-tagline {
   color: var(--muted);
-  font-weight: 500;
+  font-weight: 450;
 }
 
 .footer-links {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 11px;
   margin-left: auto;
 }
 
 .footer-license {
   display: inline-flex;
   align-items: center;
-  min-height: 30px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
+  min-height: 20px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   text-decoration: none;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  transition: color 140ms ease;
 }
 
 .footer-license:hover {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
+  color: var(--board-accent, var(--accent));
 }
 
 .footer-github {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
   color: var(--muted);
   text-decoration: none;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  transition: color 140ms ease, background-color 140ms ease;
 }
 
 .footer-github:hover {
-  color: var(--ink);
-  background: #ffffff;
-  border-color: var(--line-strong);
+  color: var(--board-accent, var(--ink));
+  background: rgba(15, 23, 42, 0.05);
 }
 
 .footer-github svg {
   display: block;
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
 }
 
 /* ==========================================================================
@@ -2390,16 +2386,16 @@
   }
 
   .header-wrap {
-    padding: 10px 0 2px;
+    padding: 0;
   }
 
   .site-header {
-    min-height: 108px;
-    border-radius: 22px;
+    min-height: 92px;
+    border-radius: 0;
     flex-wrap: wrap;
     gap: 8px 12px;
     align-content: center;
-    padding: 10px 14px;
+    padding: 10px 0;
   }
 
   .brand {
@@ -2436,7 +2432,7 @@
   }
 
   .overview {
-    padding: 16px;
+    padding: 2px 2px 0;
   }
 
   .overview h1 {
@@ -2621,9 +2617,9 @@
   }
 
   .site-footer {
-    margin-block: 6px 16px;
-    padding: 12px 15px;
-    border-radius: 16px;
+    margin-top: auto;
+    margin-bottom: 0;
+    padding: 8px 0 8px;
   }
 }
 
@@ -2633,7 +2629,7 @@
   }
 
   .site-footer {
-    padding: 11px 13px;
+    padding: 8px 0 8px;
   }
 
   .footer-links {

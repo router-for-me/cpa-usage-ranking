@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Board } from '../api/leaderboards'
 import { clearSpotlight, primeSpotlight, trackSpotlight, useSlidingIndicator } from '../hooks/useKineticMotion'
 import { formatLocalizedError, useI18n } from '../i18n'
 import { Leaderboards } from './Leaderboards'
@@ -76,6 +77,7 @@ export default function AdminApp() {
   const { session, error, refresh, accept } = useSession()
   const path = usePathname()
   const [busy, setBusy] = useState(false)
+  const [adminBoard, setAdminBoard] = useState<Board>('usage')
   const [actionError, setActionError] = useState<{ csrf?: string; error: unknown } | null>(null)
   const login = path === '/admin/login'
   const accounts = path === '/admin/accounts'
@@ -104,7 +106,7 @@ export default function AdminApp() {
     catch (err) { if (!(err instanceof AdminError && err.status === 401)) { setActionError({ csrf, error: err ?? true }); void refresh() } }
     finally { setBusy(false) }
   }
-  return <div className="app-shell admin-shell" data-admin-view={login ? 'login' : activeTab}>
+  return <div className="app-shell admin-shell" data-admin-view={login ? 'login' : activeTab} data-board={!login && activeTab === 'leaderboards' ? adminBoard : undefined}>
     <div className="admin-aurora-canvas" aria-hidden="true">
       <span className="admin-aurora-orb admin-aurora-orb--1" />
       <span className="admin-aurora-orb admin-aurora-orb--2" />
@@ -143,7 +145,7 @@ export default function AdminApp() {
           </div>
         </div>
         {visibleActionError && <p className="admin-error admin-action-alert" role="alert">{visibleActionError}</p>}
-        <div className="tab-view" hidden={accounts || users}><Leaderboards active={!accounts && !users} session={session} onExpired={refresh} /></div>
+        <div className="tab-view" hidden={accounts || users}><Leaderboards active={!accounts && !users} session={session} onExpired={refresh} onBoardChange={setAdminBoard} /></div>
         <div className="tab-view" hidden={!users}><Users active={users} session={session} onExpired={refresh} /></div>
         {session.user?.owner ? <div className="tab-view" hidden={!accounts}><Accounts active={accounts} session={session} onExpired={refresh} /></div> : accounts && <section className="admin-card admin-state-card"><h1>{m.admin.forbiddenTitle}</h1><Link className="primary-link" href="/admin/leaderboards">{m.admin.backToBoards}</Link></section>}
       </>}

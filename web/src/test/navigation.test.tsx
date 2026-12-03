@@ -55,7 +55,7 @@ it('keeps the document and console shell while sharing one session across tabs, 
   expect(screen.getByRole('heading', { name: '管理员管理' })).toBeVisible()
   const reads = fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/usage/today').length
   await user.click(within(screen.getByRole('navigation', { name: '页面导航' })).getByRole('link', { name: '排行榜' }))
-  expect(screen.getByRole('heading', { name: 'CPA 用量榜' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: '用量榜' })).toBeVisible()
   await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/usage/today').length).toBeGreaterThan(reads))
   expect(fetcher.mock.calls.filter(([path]) => String(path) === '/v1/admin/session')).toHaveLength(1)
 })

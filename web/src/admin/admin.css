@@ -52,6 +52,21 @@
   background: radial-gradient(closest-side, rgba(6, 182, 212, 0.11) 0%, transparent 100%);
 }
 
+.admin-shell[data-admin-view="users"] {
+  --board-accent: var(--prism-teal, #0b6b7a);
+  --board-soft: var(--prism-teal-soft, #ecfeff);
+  --board-border: var(--prism-teal-border, #b8ecf5);
+  --board-dot: var(--prism-teal-dot, #06b6d4);
+}
+
+.admin-shell[data-admin-view="accounts"],
+.admin-shell[data-admin-view="login"] {
+  --board-accent: var(--prism-violet, #6338ca);
+  --board-soft: var(--prism-violet-soft, #f4f0ff);
+  --board-border: var(--prism-violet-border, #ddd2fe);
+  --board-dot: var(--prism-violet-dot, #8b5cf6);
+}
+
 .admin-shell[data-admin-view="users"] .admin-aurora-orb--1 {
   transform: translate3d(8%, 12px, 0);
   background: radial-gradient(closest-side, rgba(6, 182, 212, 0.15) 0%, transparent 100%);
@@ -82,7 +97,7 @@
 .admin-main {
   flex: 1 0 auto;
   min-height: 0;
-  padding-block: 24px 48px;
+  padding-block: 24px 32px;
 }
 
 .admin-main:focus {

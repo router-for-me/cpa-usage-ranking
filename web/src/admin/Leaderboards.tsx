@@ -14,7 +14,17 @@ import { ConfirmDialog } from './ConfirmDialog'
 const SYNC_FEEDBACK_MS = 4_000
 const SYNC_MODELS_TIMEOUT_MS = 28_000
 
-export function Leaderboards({ session, onExpired, active = true }: { session: AdminSession; onExpired: () => void; active?: boolean }) {
+export function Leaderboards({
+  session,
+  onExpired,
+  active = true,
+  onBoardChange,
+}: {
+  session: AdminSession
+  onExpired: () => void
+  active?: boolean
+  onBoardChange?: (board: Board) => void
+}) {
   const { locale, m } = useI18n()
   const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({ board: 'usage', period: 'today', version: 0 })
   const [hiddenView, setHiddenView] = useState(false)
@@ -31,6 +41,9 @@ export function Leaderboards({ session, onExpired, active = true }: { session: A
   const { board, period } = selection
   const result = useLeaderboard(board, period, selection.version, active && !hiddenView)
   const shown = result.data ?? selection
+  useEffect(() => {
+    if (active) onBoardChange?.(shown.board)
+  }, [active, onBoardChange, shown.board])
   const viewThumbStyle = useSlidingIndicator(viewControlRef, `${hiddenView ? 'excluded' : 'active'}:${locale}`, active)
   const boardThumbStyle = useSlidingIndicator(boardControlRef, `${shown.board}:${locale}`, active && !hiddenView)
   const periodThumbStyle = useSlidingIndicator(periodControlRef, `${shown.period}:${locale}`, active && !hiddenView)

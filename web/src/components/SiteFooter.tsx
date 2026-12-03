@@ -10,7 +10,7 @@ export function SiteFooter() {
     <footer className="site-footer page-width">
       <div className="footer-left">
         <span className="footer-brand">
-          <img className="project-icon" src="/assets/brand/logo.svg" width="18" height="18" alt="" />
+          <img className="project-icon" src="/assets/brand/logo.svg" width="13" height="13" alt="" />
           <span>© 2026 CPA Usage Ranking</span>
         </span>
         <span className="footer-sep" aria-hidden="true">·</span>

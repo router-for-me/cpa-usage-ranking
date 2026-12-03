@@ -18,7 +18,7 @@ export const en = {
   },
   publicPage: {
     eyebrow: 'LEADERBOARDS',
-    title: 'CPA Usage',
+    title: 'Usage',
     sectionAria: 'Leaderboards',
     boardLegend: 'Leaderboard type',
     periodLegend: 'Time period',
@@ -247,7 +247,7 @@ export const zh: Messages = {
   },
   publicPage: {
     eyebrow: 'LEADERBOARDS',
-    title: 'CPA 用量榜',
+    title: '用量榜',
     sectionAria: '排行榜',
     boardLegend: '榜单类型',
     periodLegend: '时间范围',

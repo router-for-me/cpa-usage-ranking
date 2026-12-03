@@ -27,14 +27,14 @@ it('defaults to English, syncs html lang, and persists language toggles', async 
 
   expect(getLocale()).toBe('en')
   expect(document.documentElement.lang).toBe('en')
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA Usage')
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Usage')
   expect(screen.getByRole('button', { name: 'Switch language to English' })).toHaveAttribute('aria-pressed', 'true')
 
   await user.click(screen.getByRole('button', { name: 'Switch language to Chinese' }))
   expect(getLocale()).toBe('zh')
   expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh')
   expect(document.documentElement.lang).toBe('zh-CN')
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA 用量榜')
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('用量榜')
   expect(screen.getByRole('button', { name: '切换为中文' })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -63,7 +63,7 @@ it('preserves the in-memory locale when localStorage remains readable but setIte
     expect(getLocale()).toBe('zh')
     expect(document.documentElement.lang).toBe('zh-CN')
     expect(screen.getByTestId('locale')).toHaveTextContent('zh')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA 用量榜')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('用量榜')
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en')
 
     await user.click(screen.getByRole('button', { name: '切换为英文' }))
@@ -71,7 +71,7 @@ it('preserves the in-memory locale when localStorage remains readable but setIte
     expect(getLocale()).toBe('en')
     expect(document.documentElement.lang).toBe('en')
     expect(screen.getByTestId('locale')).toHaveTextContent('en')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA Usage')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Usage')
   } finally {
     setItemSpy.mockRestore()
   }
