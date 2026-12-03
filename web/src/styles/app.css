@@ -1542,12 +1542,35 @@
   }
 }
 
-.participant > span:last-child {
+.leaderboard-table--interactive .leaderboard-group:focus-within .row-inspect-spark {
+  opacity: 0.75;
+  transform: scale(1);
+}
+
+.participant > span:last-child,
+.participant > .participant-inspect-btn {
   min-width: 0;
   font-weight: 750;
   color: var(--ink);
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.participant-inspect-btn {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.participant-inspect-btn:focus-visible {
+  outline: 2px solid var(--board-dot);
+  outline-offset: 2px;
 }
 
 .avatar {

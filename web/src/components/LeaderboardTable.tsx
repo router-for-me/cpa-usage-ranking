@@ -156,7 +156,22 @@ const LeaderboardTableRow = memo(function LeaderboardTableRow({
           <div className="participant">
             <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
             {interactive && <RadarSparkIcon className="row-inspect-spark" />}
-            <span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span>
+            {interactive && onInspect ? (
+              <button
+                id={`participant-${entry.client_id}`}
+                type="button"
+                className="participant-inspect-btn"
+                aria-pressed={isInspected}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onInspect(entry.client_id)
+                }}
+              >
+                {entry.display_name}
+              </button>
+            ) : (
+              <span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span>
+            )}
           </div>
         </td>
         <td
@@ -232,7 +247,18 @@ const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
       <div className="bento-card-participant">
         <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
         <div className="bento-card-name-group">
-          <span id={`participant-${entry.client_id}`} className="bento-participant-name">{entry.display_name}</span>
+          <button
+            id={`participant-${entry.client_id}`}
+            type="button"
+            className="bento-participant-name participant-inspect-btn"
+            aria-pressed={selected}
+            onClick={(event) => {
+              event.stopPropagation()
+              onInspect(entry.client_id)
+            }}
+          >
+            {entry.display_name}
+          </button>
           <span className="bento-metric-label">{metricLabel}</span>
         </div>
       </div>

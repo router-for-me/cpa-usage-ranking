@@ -258,4 +258,48 @@ describe('live leaderboard', () => {
     expect(await within(fallbackInspector).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
     expect(within(fallbackInspector).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
   })
+
+  it('opens the telemetry inspector via keyboard for filtered rank-4 participants in both Stream and Bento views', async () => {
+    const fourEntries = {
+      ...data,
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '900' },
+        { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '700' },
+        { rank: 3, client_id: '3', display_name: 'Gamma', avatar_id: '1', metric: '300' },
+        { rank: 4, client_id: '4', display_name: 'Delta', avatar_id: '2', metric: '100' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(fourEntries))
+    }))
+
+    const user = userEvent.setup()
+    render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+
+    await user.type(screen.getByRole('searchbox', { name: 'Filter participants by name' }), 'Delta')
+    expect(screen.queryByRole('region', { name: 'Top 3 podium' })).not.toBeInTheDocument()
+
+    const streamTrigger = screen.getByRole('button', { name: 'Delta' })
+    streamTrigger.focus()
+    await user.keyboard('{Enter}')
+    const streamDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(within(streamDialog).getByRole('heading', { name: 'Delta' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(streamTrigger).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Bento' }))
+    const bentoTrigger = screen.getByRole('button', { name: 'Delta' })
+    bentoTrigger.focus()
+    await user.keyboard('{Enter}')
+    expect(within(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).getByRole('heading', { name: 'Delta' })).toBeVisible()
+    await user.keyboard('{Escape}')
+
+    // Clicking the button directly must not double-toggle the dialog shut.
+    await user.click(bentoTrigger)
+    expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
+  })
 })
