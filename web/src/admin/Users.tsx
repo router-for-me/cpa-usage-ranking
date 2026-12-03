@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type PointerEvent } from 'react'
 import { fetchAvatarCatalog, type AvatarCatalog } from '../api/leaderboards'
 import { Avatar } from '../components/LeaderboardTable'
 import { formatLocalizedError, useI18n } from '../i18n'
@@ -8,6 +8,17 @@ import { ConfirmDialog } from './ConfirmDialog'
 
 type User = { id: string; github_id?: string; server_id?: string; display_name: string; avatar_id: string; avatar_url?: string | null; created_at: string; disabled: boolean; withdrawn?: boolean; ranking_hidden: boolean }
 type UserPage = { users: User[]; next_cursor: string }
+
+function trackSpotlight(event: PointerEvent<HTMLElement>) {
+  const bounds = event.currentTarget.getBoundingClientRect()
+  event.currentTarget.style.setProperty('--spot-x', `${(event.clientX - bounds.left).toFixed(1)}px`)
+  event.currentTarget.style.setProperty('--spot-y', `${(event.clientY - bounds.top).toFixed(1)}px`)
+  event.currentTarget.dataset.spotActive = 'true'
+}
+
+function clearSpotlight(event: PointerEvent<HTMLElement>) {
+  delete event.currentTarget.dataset.spotActive
+}
 
 export function Users({ session, onExpired, hiddenOnly = false, active = true }: { session: AdminSession; onExpired: () => void; hiddenOnly?: boolean; active?: boolean }) {
   const { locale, m } = useI18n()
@@ -29,6 +40,13 @@ export function Users({ session, onExpired, hiddenOnly = false, active = true }:
   const errorMessage = !loading && result.failed
     ? formatLocalizedError(result.error, (msg) => msg.admin.errors.network, locale)
     : ''
+  const listedCount = users.filter((u) => !u.ranking_hidden && !u.disabled && !u.withdrawn).length
+  const hiddenCount = users.filter((u) => u.ranking_hidden).length
+  const restrictedCount = users.filter((u) => u.disabled).length
+  const denom = Math.max(1, users.length)
+  const bentoLabels = locale === 'zh'
+    ? { page: '当前页席位', listed: '在榜席位', hidden: '下榜席位', restricted: '封禁席位' }
+    : { page: 'Current Page', listed: 'On Board', hidden: 'Hidden Seats', restricted: 'Restricted' }
   useEffect(() => {
     if (!active) return
     return () => { setAction(null); setAttempt((old) => old + 1) }
@@ -83,21 +101,50 @@ export function Users({ session, onExpired, hiddenOnly = false, active = true }:
   function renderBoardStatus(user: User) {
     if (user.ranking_hidden) return <span className="status-pill status-pill--warn">{m.admin.statusExcluded}</span>
     if (user.disabled || user.withdrawn) return <span className="status-pill status-pill--neutral">{m.admin.statusOffBoard}</span>
-    return <span className="status-pill status-pill--ok">{m.admin.statusListed}</span>
+    return <span className="status-pill status-pill--listed">{m.admin.statusListed}</span>
   }
-  return <section aria-labelledby={hiddenOnly ? undefined : 'users-title'} aria-label={hiddenOnly ? m.admin.excludedRegionAria : undefined}>
-    {!hiddenOnly && <div className="admin-heading"><div><p className="eyebrow">{m.admin.usersEyebrow}</p><h1 id="users-title">{m.admin.usersTitle}</h1></div></div>}
+  return <section className="admin-section admin-section--users" aria-labelledby={hiddenOnly ? undefined : 'users-title'} aria-label={hiddenOnly ? m.admin.excludedRegionAria : undefined}>
+    {!hiddenOnly && <div className="admin-heading"><div><p className="eyebrow admin-eyebrow admin-eyebrow--teal">{m.admin.usersEyebrow}</p><h1 id="users-title">{m.admin.usersTitle}</h1></div></div>}
+    {!hiddenOnly && data && <div className="admin-bento-strip" aria-hidden="true">
+      <div className="admin-bento-tile admin-bento-tile--sapphire admin-spotlight" onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.page}</span></div>
+        <div className="admin-bento-value">{users.length}</div>
+        <span className="admin-bento-meter"><span style={{ width: `${Math.min(100, Math.round((users.length / 50) * 100))}%` }} /></span>
+      </div>
+      <div className="admin-bento-tile admin-bento-tile--emerald admin-spotlight" onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.listed}</span></div>
+        <div className="admin-bento-value">{listedCount}</div>
+        <span className="admin-bento-meter"><span style={{ width: `${users.length ? Math.round((listedCount / denom) * 100) : 0}%` }} /></span>
+      </div>
+      <div className="admin-bento-tile admin-bento-tile--amber admin-spotlight" onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.hidden}</span></div>
+        <div className="admin-bento-value">{hiddenCount}</div>
+        <span className="admin-bento-meter"><span style={{ width: `${users.length ? Math.round((hiddenCount / denom) * 100) : 0}%` }} /></span>
+      </div>
+      <div className="admin-bento-tile admin-bento-tile--rose admin-spotlight" onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
+        <div className="admin-bento-top"><span className="admin-bento-dot" /><span className="admin-bento-label">{bentoLabels.restricted}</span></div>
+        <div className="admin-bento-value">{restrictedCount}</div>
+        <span className="admin-bento-meter"><span style={{ width: `${users.length ? Math.round((restrictedCount / denom) * 100) : 0}%` }} /></span>
+      </div>
+    </div>}
     <form className="admin-search" onSubmit={search}>
-      <label className="sr-only" htmlFor={searchId}>{active ? m.admin.searchLabel : ''}</label><input id={searchId} name="query" type="search" placeholder={m.admin.searchPlaceholder} maxLength={80} autoComplete="off" />
+      <label className="sr-only" htmlFor={searchId}>{active ? m.admin.searchLabel : ''}</label>
+      <div className="admin-search-field">
+        <svg className="admin-search-icon" viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true" focusable="false">
+          <circle cx="7" cy="7" r="4.6" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M10.5 10.5L13.75 13.75" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+        <input id={searchId} name="query" type="search" placeholder={m.admin.searchPlaceholder} maxLength={80} autoComplete="off" />
+      </div>
       <button className="admin-button" type="submit" disabled={loading || !!busy}>{m.admin.searchButton}</button>
     </form>
     {!data && loading && <div className="admin-list-placeholder" aria-hidden="true" />}
-    {errorMessage && <div className="admin-list-error"><p className="admin-error" role="alert">{errorMessage}</p><button className="admin-button" onClick={() => setAttempt((old) => old + 1)}>{m.admin.retryUsersButton}</button></div>}
-    {data && <div className="admin-surface">
+    {errorMessage && <div className="admin-list-error"><p className="admin-error" role="alert">{errorMessage}</p><button className="admin-button" type="button" onClick={() => setAttempt((old) => old + 1)}>{m.admin.retryUsersButton}</button></div>}
+    {data && <div className="admin-surface admin-spotlight" onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
       {users.length === 0 ? <p className="admin-empty">{m.admin.emptyUsers}</p> : <table className="admin-table admin-users" aria-busy={loading}><caption className="sr-only">{m.admin.usersCaption}</caption><colgroup><col className="admin-col-id" /><col className="admin-col-user" /><col className="admin-col-time" /><col className="admin-col-status" /><col className="admin-col-status" /><col className="admin-col-action" /></colgroup><thead><tr><th scope="col">{m.admin.colId}</th><th scope="col">{m.admin.colUser}</th><th scope="col">{m.admin.colRegisteredAt}</th><th scope="col">{m.admin.colBanStatus}</th><th scope="col">{m.admin.colBoardStatus}</th><th scope="col">{m.admin.colAction}</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}>
-        <td data-label={m.admin.colId}>{user.id}</td><td data-label={m.admin.colUser}><div className="participant"><Avatar id={user.avatar_id} url={user.avatar_url} catalog={avatars} /><div className="participant-copy"><span>{user.display_name}</span>{user.server_id && <span className="participant-meta">{user.server_id}</span>}</div></div></td><td data-label={m.admin.colRegisteredAt}>{user.created_at.slice(0, 19).replace('T', ' ')}</td><td data-label={m.admin.colBanStatus}>{renderSeatStatus(user)}</td><td data-label={m.admin.colBoardStatus}>{renderBoardStatus(user)}</td><td data-label={m.admin.colAction}>{hiddenOnly ? <div className="admin-restore-actions"><button className="admin-button admin-button--moderation" disabled={stale || !!busy || user.disabled} onClick={() => setAction({ kind: 'restore', user })}>{busy?.id === user.id && busy.kind === 'visibility' ? m.admin.savingBusy : m.admin.restoreButton}</button>{user.disabled && <><p className="admin-note">{m.admin.unbanFirstNote}</p><Link href="/admin/users">{m.admin.goToUsersLink}</Link></>}</div> : <div className="admin-row-actions"><button className={`admin-button admin-button--moderation${user.disabled ? '' : ' admin-button--danger'}`} disabled={stale || !!busy} onClick={() => setAction({ kind: 'ban', user })}>{busy?.id === user.id && busy.kind === 'ban' ? m.admin.savingBusy : user.disabled ? m.admin.unbanButton : m.admin.banButton}</button><button className={`admin-button admin-button--moderation${user.ranking_hidden ? '' : ' admin-button--danger'}`} disabled={stale || !!busy || (user.ranking_hidden && user.disabled)} title={user.ranking_hidden && user.disabled ? m.admin.unbanFirstNote : undefined} onClick={() => setAction({ kind: user.ranking_hidden ? 'restore' : 'exclude', user })}>{busy?.id === user.id && busy.kind === 'visibility' ? m.admin.savingBusy : user.ranking_hidden ? m.admin.restoreButton : m.admin.excludeButton}</button></div>}</td>
+        <td className="admin-cell-id" data-label={m.admin.colId}>{user.id}</td><td data-label={m.admin.colUser}><div className="participant"><Avatar id={user.avatar_id} url={user.avatar_url} catalog={avatars} /><div className="participant-copy"><span className="participant-name">{user.display_name}</span>{user.server_id && <span className="participant-meta">{user.server_id}</span>}</div></div></td><td className="admin-cell-time" data-label={m.admin.colRegisteredAt}>{user.created_at.slice(0, 19).replace('T', ' ')}</td><td data-label={m.admin.colBanStatus}>{renderSeatStatus(user)}</td><td data-label={m.admin.colBoardStatus}>{renderBoardStatus(user)}</td><td data-label={m.admin.colAction}>{hiddenOnly ? <div className="admin-restore-actions"><button className="admin-button admin-button--moderation" type="button" disabled={stale || !!busy || user.disabled} onClick={() => setAction({ kind: 'restore', user })}>{busy?.id === user.id && busy.kind === 'visibility' ? m.admin.savingBusy : m.admin.restoreButton}</button>{user.disabled && <><p className="admin-note">{m.admin.unbanFirstNote}</p><Link href="/admin/users">{m.admin.goToUsersLink}</Link></>}</div> : <div className="admin-row-actions"><button className={`admin-button admin-button--moderation${user.disabled ? '' : ' admin-button--danger'}`} type="button" disabled={stale || !!busy} onClick={() => setAction({ kind: 'ban', user })}>{busy?.id === user.id && busy.kind === 'ban' ? m.admin.savingBusy : user.disabled ? m.admin.unbanButton : m.admin.banButton}</button><button className={`admin-button admin-button--moderation${user.ranking_hidden ? '' : ' admin-button--danger'}`} type="button" disabled={stale || !!busy || (user.ranking_hidden && user.disabled)} title={user.ranking_hidden && user.disabled ? m.admin.unbanFirstNote : undefined} onClick={() => setAction({ kind: user.ranking_hidden ? 'restore' : 'exclude', user })}>{busy?.id === user.id && busy.kind === 'visibility' ? m.admin.savingBusy : user.ranking_hidden ? m.admin.restoreButton : m.admin.excludeButton}</button></div>}</td>
       </tr>)}</tbody></table>}
-      <div className="admin-pagination"><span>{m.admin.paginationSummary(result.page, users.length)}</span><button className="admin-button" disabled={stale || !!busy || cursors.length === 1} onClick={() => setCursors((old) => old.slice(0, -1))}>{m.admin.prevPage}</button><button className="admin-button" disabled={stale || !!busy || !data.next_cursor} onClick={() => setCursors((old) => [...old, data.next_cursor])}>{m.admin.nextPage}</button></div>
+      <div className="admin-pagination"><span className="admin-pagination-info">{m.admin.paginationSummary(result.page, users.length)}</span><div className="admin-pagination-actions"><button className="admin-button" type="button" disabled={stale || !!busy || cursors.length === 1} onClick={() => setCursors((old) => old.slice(0, -1))}>{m.admin.prevPage}</button><button className="admin-button" type="button" disabled={stale || !!busy || !data.next_cursor} onClick={() => setCursors((old) => [...old, data.next_cursor])}>{m.admin.nextPage}</button></div></div>
     </div>}
     {action && <ConfirmDialog title={action.kind === 'restore' ? m.admin.confirmRestoreTitle(action.user.display_name) : action.kind === 'exclude' ? m.admin.excludeConfirmTitle(action.user.display_name) : action.user.disabled ? m.admin.confirmUnbanTitle(action.user.display_name) : m.admin.confirmBanTitle(action.user.display_name)} detail={action.kind === 'ban' && !action.user.disabled ? m.admin.confirmBanDetail : action.kind === 'exclude' ? m.admin.excludeConfirmDetail : undefined} onCancel={() => setAction(null)} onConfirm={() => action.kind === 'ban' ? setBan(action.user) : setRankingHidden(action.user, action.kind === 'exclude')} />}
   </section>

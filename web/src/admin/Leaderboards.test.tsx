@@ -28,10 +28,20 @@ it('keeps the matching board and its disabled action until a requested board arr
     return Promise.resolve(json(base))
   }))
   const events = userEvent.setup()
-  render(<Leaderboards session={{ enabled: true, authenticated: true }} onExpired={vi.fn()} />)
+  const { container } = render(<Leaderboards session={{ enabled: true, authenticated: true }} onExpired={vi.fn()} />)
   await screen.findByRole('row', { name: /Old Participant/ })
+  const stage = container.querySelector('.admin-board-stage')!
+  expect(stage).toHaveAttribute('data-board', 'overall')
+  expect(Array.from(stage.querySelectorAll('.board-control button')).map((btn) => btn.getAttribute('data-board-option'))).toEqual([
+    'overall',
+    'usage',
+    'cache',
+    'success',
+    'ttft',
+  ])
   await events.click(screen.getByRole('button', { name: 'Token Usage' }))
   await waitFor(() => expect(finish).toBeDefined())
+  expect(stage).toHaveAttribute('data-board', 'overall')
   expect(screen.getByRole('heading', { name: 'Today · Overall' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Overall' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('button', { name: 'Exclude' })).toBeDisabled()
@@ -39,6 +49,8 @@ it('keeps the matching board and its disabled action until a requested board arr
   expect(screen.queryByText(/Loading|Previous result/)).not.toBeInTheDocument()
   await act(async () => finish(json({ ...base, board: 'usage', entries: [{ ...row, display_name: 'New Participant', metric: '1234' }] })))
   expect(await screen.findByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
+  expect(stage).toHaveAttribute('data-board', 'usage')
+  expect(stage.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'usage')
   expect(screen.getByRole('row', { name: /New Participant/ })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Exclude' })).toBeEnabled()
 })
