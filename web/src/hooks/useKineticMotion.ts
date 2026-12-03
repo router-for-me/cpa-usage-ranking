@@ -38,8 +38,16 @@ function getCachedRect(element: HTMLElement, now: number): DOMRect {
   return rect
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
 function scheduleSpotlight(event: PointerEvent<HTMLElement>, markActive: boolean) {
-  if (event.pointerType && event.pointerType !== 'mouse') return
+  if ((event.pointerType && event.pointerType !== 'mouse') || prefersReducedMotion()) return
   ensureLayoutListeners()
   const element = event.currentTarget
   const existing = pendingSpotlights.get(element)
@@ -71,7 +79,7 @@ function scheduleSpotlight(event: PointerEvent<HTMLElement>, markActive: boolean
 
 // 指针进入时预热并刷新元素边界缓存，后续高频 pointermove 在单帧 rAF 内合批写入 CSS 变量。
 export function primeSpotlight(event: PointerEvent<HTMLElement>) {
-  if (event.pointerType && event.pointerType !== 'mouse') return
+  if ((event.pointerType && event.pointerType !== 'mouse') || prefersReducedMotion()) return
   ensureLayoutListeners()
   const element = event.currentTarget
   rectCache.set(element, {

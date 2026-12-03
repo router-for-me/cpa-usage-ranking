@@ -1,10 +1,10 @@
-import { act, render as rawRender, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as rawRender, screen, waitFor, within } from '@testing-library/react'
 import { Profiler } from 'react'
 import { renderWithSession as render } from './renderWithSession'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import { AnimatedMetric } from '../components/KineticPrimitives'
+import { AnimatedMetric, SpotlightCard } from '../components/KineticPrimitives'
 import { LOCALE_STORAGE_KEY } from '../i18n'
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
@@ -460,5 +460,29 @@ describe('application shell', () => {
     } finally {
       nowSpy.mockRestore()
     }
+  })
+
+  it('skips pointer spotlight rAF tracking when prefers-reduced-motion is enabled', () => {
+    const rafSpy = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', rafSpy)
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })))
+
+    const { container } = rawRender(<SpotlightCard>Static hover</SpotlightCard>)
+    const card = container.firstElementChild as HTMLElement
+    fireEvent.pointerEnter(card, { pointerType: 'mouse', clientX: 20, clientY: 30 })
+    fireEvent.pointerMove(card, { pointerType: 'mouse', clientX: 40, clientY: 50 })
+
+    expect(rafSpy).not.toHaveBeenCalled()
+    expect(card.style.getPropertyValue('--spot-x')).toBe('')
+    expect(card.style.getPropertyValue('--spot-y')).toBe('')
   })
 })
