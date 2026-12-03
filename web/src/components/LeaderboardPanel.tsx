@@ -43,7 +43,12 @@ export function LeaderboardView({
   const [inspectedId, setInspectedId] = useState<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const viewModeRef = useRef<HTMLDivElement | null>(null)
-  const viewModeThumbStyle = useSlidingIndicator(viewModeRef, `${viewMode}:${locale}:${data?.entries.length ?? 0}`)
+  const hasViewModeSwitch = isPublicArena && Boolean(data?.entries.length)
+  const viewModeThumbStyle = useSlidingIndicator(
+    viewModeRef,
+    `${viewMode}:${locale}:${data?.entries.length ?? 0}`,
+    hasViewModeSwitch,
+  )
 
   const trimmedQuery = isPublicArena ? filterQuery.trim().toLowerCase() : ''
   const filteredEntries = useMemo(() => {

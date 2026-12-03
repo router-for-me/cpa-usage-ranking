@@ -389,4 +389,33 @@ describe('live leaderboard', () => {
     const ttftMedianRow = within(ttftDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
     expect(within(ttftMedianRow).getByText('200 ms')).toBeVisible()
   })
+
+  it('rebinds view-mode sliding indicator resize listener once entries finish loading', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(data))
+    }))
+
+    const { container } = render(<LeaderboardPanel board="usage" period="today" arena />)
+    const streamBtn = await screen.findByRole('button', { name: 'Stream' })
+    let width = 60
+    Object.defineProperties(streamBtn, {
+      offsetLeft: { configurable: true, get: () => 4 },
+      offsetTop: { configurable: true, get: () => 4 },
+      offsetWidth: { configurable: true, get: () => width },
+      offsetHeight: { configurable: true, get: () => 30 },
+    })
+
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    const thumb = container.querySelector<HTMLElement>('.view-mode-thumb')!
+    expect(thumb.style.width).toBe('60px')
+
+    width = 93
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(thumb.style.width).toBe('93px')
+  })
 })
