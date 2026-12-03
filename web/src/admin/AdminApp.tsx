@@ -175,7 +175,7 @@ export default function AdminApp() {
       {session?.enabled && !session.authenticated && login && <Login />}
       {session?.authenticated && !login && <>
         <div className="admin-nav-wrap" data-active-tab={activeTab}>
-          <nav className="admin-nav" ref={navRef} aria-label={m.admin.navAria}>
+          <nav className="admin-nav" ref={navRef} data-glider-ready={navGlider.ready ? 'true' : undefined} aria-label={m.admin.navAria}>
             <span
               className="admin-nav-glider"
               aria-hidden="true"

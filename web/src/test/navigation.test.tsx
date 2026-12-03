@@ -6,7 +6,7 @@ import { isAppRoute, navigate } from '../navigation'
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const session = { enabled: true, authenticated: true, user: { id: 'owner', username: 'owner', owner: true }, csrf_token: 'csrf', expires_at: new Date(Date.now() + 3600000).toISOString() }
-const empty = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [{ rank: 1, client_id: '7', display_name: '测试用户', avatar_id: '1', metric: '50.00' }] }
+const empty = { board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [{ rank: 1, client_id: '7', display_name: '测试用户', avatar_id: '1', metric: '50000' }] }
 const catalog = { default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }] }
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); window.history.replaceState({}, '', '/') })
 
@@ -53,10 +53,10 @@ it('keeps the document and console shell while sharing one session across tabs, 
   // Switch to Chinese in admin console and verify it persists when returning to public route.
   await user.click(screen.getByRole('button', { name: 'Switch language to Chinese' }))
   expect(screen.getByRole('heading', { name: '管理员管理' })).toBeVisible()
-  const reads = fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/overall/today').length
+  const reads = fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/usage/today').length
   await user.click(within(screen.getByRole('navigation', { name: '页面导航' })).getByRole('link', { name: '排行榜' }))
   expect(screen.getByRole('heading', { name: 'CPA 用量榜' })).toBeVisible()
-  await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/overall/today').length).toBeGreaterThan(reads))
+  await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/usage/today').length).toBeGreaterThan(reads))
   expect(fetcher.mock.calls.filter(([path]) => String(path) === '/v1/admin/session')).toHaveLength(1)
 })
 
@@ -89,12 +89,12 @@ it('does not fetch public leaderboards or avatars while the public view is hidde
   expect(await screen.findByRole('heading', { name: 'Administrator Sign In' })).toBeVisible()
   expect(fetcher.mock.calls.map(([path]) => String(path))).toEqual(['/v1/admin/session'])
   await user.click(within(screen.getByRole('navigation', { name: 'Page navigation' })).getByRole('link', { name: 'Leaderboards' }))
-  expect(await screen.findByRole('heading', { name: 'Today · Overall' })).toBeVisible()
-  const publicReads = fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/overall/today').length
+  expect(await screen.findByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
+  const publicReads = fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/usage/today').length
   expect(publicReads).toBe(1)
   await user.click(within(screen.getByRole('navigation', { name: 'Page navigation' })).getByRole('link', { name: 'Sign in' }))
   expect(await screen.findByRole('heading', { name: 'Administrator Sign In' })).toBeVisible()
-  expect(fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/overall/today')).toHaveLength(publicReads)
+  expect(fetcher.mock.calls.filter(([path]) => String(path) === '/v1/leaderboards/usage/today')).toHaveLength(publicReads)
 })
 
 it('normalizes trailing slashes and bare /admin while preserving query and hash in navigation', async () => {

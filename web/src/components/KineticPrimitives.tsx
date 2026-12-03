@@ -51,7 +51,7 @@ export function SpotlightCard({ className = '', onPointerMove, onActivate, onCli
   )
 }
 
-const formattedPartsPattern = /^([<>]?)(\d+(?:\.\d+)?)(.*)$/
+const formattedPartsPattern = /^([<>$]?)(\d[\d,]*(?:\.\d+)?)(.*)$/
 
 // 领奖台数值平滑过渡：仅在切换榜单/周期的 340ms 内插值紧凑数值，落点严格使用 BigInt 安全的 formatMetric 结果。
 export function AnimatedMetric({
@@ -69,7 +69,7 @@ export function AnimatedMetric({
   const allowMotion = useDecorativeMotion(spanRef)
   const finalFormatted = formatMetric(value, kind, locale)
   const [anim, setAnim] = useState<{ target: string; text: string } | null>(null)
-  const previousRef = useRef<{ num: number; suffix: string } | null>(null)
+  const previousRef = useRef<{ prefix: string; num: number; suffix: string } | null>(null)
 
   useEffect(() => {
     const match = finalFormatted.match(formattedPartsPattern)
@@ -77,17 +77,25 @@ export function AnimatedMetric({
       previousRef.current = null
       return
     }
-    const [, prefix, numStr, suffix] = match
+    const [, prefix, numRaw, suffix] = match
+    const useGrouping = numRaw.includes(',')
+    const numStr = numRaw.replace(/,/g, '')
     const targetNum = Number.parseFloat(numStr)
     const decimals = numStr.includes('.') ? numStr.split('.')[1].length : 0
     const prev = previousRef.current
-    previousRef.current = { num: targetNum, suffix }
+    previousRef.current = { prefix, num: targetNum, suffix }
 
-    if (!allowMotion || !prev || !Number.isFinite(targetNum) || Math.abs(prev.num - targetNum) < 0.005) {
+    if (
+      !allowMotion
+      || !prev
+      || !Number.isFinite(targetNum)
+      || Math.abs(targetNum) > 1e15
+      || (prev.prefix === prefix && prev.suffix === suffix && Math.abs(prev.num - targetNum) < 0.005)
+    ) {
       return
     }
 
-    const startNum = prev.suffix === suffix ? prev.num : targetNum * 0.76
+    const startNum = prev.prefix === prefix && prev.suffix === suffix ? prev.num : targetNum * 0.76
     const duration = 340
     const startedAt = performance.now()
     let frameId = 0
@@ -100,7 +108,10 @@ export function AnimatedMetric({
       }
       const eased = 1 - (1 - elapsed) ** 3
       const current = startNum + (targetNum - startNum) * eased
-      setAnim({ target: finalFormatted, text: `${prefix}${current.toFixed(decimals)}${suffix}` })
+      const formattedNum = useGrouping
+        ? current.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+        : current.toFixed(decimals)
+      setAnim({ target: finalFormatted, text: `${prefix}${formattedNum}${suffix}` })
       frameId = window.requestAnimationFrame(tick)
     }
 

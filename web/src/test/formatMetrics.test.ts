@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exactMetric, formatCount, formatCurrency, formatDuration, formatMetric } from '../formatMetrics'
+import { exactMetric, formatCount, formatCurrency, formatDuration, formatMetric, parseCurrencyCents } from '../formatMetrics'
 
 describe('compact counts with exact integer scaling', () => {
   it.each([
@@ -64,5 +64,10 @@ describe('currency formatting with exact integer scaling', () => {
     expect(exactMetric(null, 'currency')).toBe('—')
     expect(formatCurrency('N/A')).toBe('N/A')
     expect(exactMetric('N/A', 'currency')).toBe('N/A')
+    expect(parseCurrencyCents('9007199254740993.45')).toBe(900719925474099345n)
+    expect(parseCurrencyCents('12')).toBe(1200n)
+    expect(parseCurrencyCents('0.5')).toBe(50n)
+    expect(parseCurrencyCents('N/A')).toBeNull()
+    expect(parseCurrencyCents(null)).toBeNull()
   })
 })

@@ -1,30 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Board, Period } from './api/leaderboards'
-import { BOARD_ORDER, PERIOD_ORDER } from './leaderboardLabels'
+import { BOARD_METRIC_KINDS, BOARD_ORDER, PERIOD_ORDER } from './leaderboardLabels'
 import { BoardIcon } from './components/BoardIcons'
 import { SpotlightCard } from './components/KineticPrimitives'
 import { LeaderboardView } from './components/LeaderboardPanel'
 import { Avatar } from './components/LeaderboardTable'
 import { SiteFooter } from './components/SiteFooter'
 import { SiteHeader } from './components/SiteHeader'
-import { formatMetric, type MetricKind } from './formatMetrics'
+import { formatMetric } from './formatMetrics'
 import { updateSpotlightCoords, useSlidingIndicator } from './hooks/useKineticMotion'
 import { useLeaderboard } from './hooks/useLeaderboard'
 import { useI18n } from './i18n'
 import './styles/app.css'
 
-const boardKinds: Record<Board, MetricKind> = {
-  overall: 'points',
-  usage: 'count',
-  cache: 'percent',
-  success: 'points',
-  ttft: 'duration',
-}
-
 export default function App({ active = true }: { active?: boolean }) {
   const { locale, m } = useI18n()
   const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({
-    board: 'overall',
+    board: 'usage',
     period: 'today',
     version: 0,
   })
@@ -143,7 +135,7 @@ export default function App({ active = true }: { active?: boolean }) {
                     <strong className="rail-pulse-leader-name">{leader.display_name}</strong>
                   </div>
                   <span className="rail-pulse-leader-score">
-                    {formatMetric(leader.metric, boardKinds[shown.board], locale)}
+                    {formatMetric(leader.metric, BOARD_METRIC_KINDS[shown.board], locale)}
                   </span>
                 </div>
               ) : (
@@ -159,7 +151,7 @@ export default function App({ active = true }: { active?: boolean }) {
           </aside>
 
           <section id="ranking" className="ranking-section arena-stage" aria-label={m.publicPage.sectionAria}>
-            <LeaderboardView board={board} period={period} result={result} quietSwitch arena />
+            <LeaderboardView board={board} period={period} result={result} quietSwitch arena={active} />
           </section>
         </div>
       </main>

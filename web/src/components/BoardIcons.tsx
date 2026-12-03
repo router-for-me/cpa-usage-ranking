@@ -3,19 +3,19 @@ import type { Board } from '../api/leaderboards'
 // 纯内联几何图标集合：所有图标严格保持无文本节点与 aria-hidden，确保交互按钮 textContent 与无障碍名称纯净。
 export function BoardIcon({ board, className }: { board: Board; className?: string }) {
   switch (board) {
-    case 'overall':
-      return (
-        <svg className={className} width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
-          <path d="M8 1.75 13.75 6.2 8 14.25 2.25 6.2 8 1.75Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="M2.6 6.2h10.8M8 1.75 5.9 6.2 8 14.25 10.1 6.2 8 1.75Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" opacity=".72" />
-        </svg>
-      )
     case 'usage':
       return (
         <svg className={className} width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
           <path d="M8 2 13.75 5.1 8 8.2 2.25 5.1 8 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
           <path d="M2.25 8.15 8 11.25l5.75-3.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M2.25 11.15 8 14.25l5.75-3.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" opacity=".78" />
+        </svg>
+      )
+    case 'cost':
+      return (
+        <svg className={className} width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M8 4.25v7.5M10.1 6.15c0-.85-.94-1.4-2.1-1.4s-2.1.55-2.1 1.4.94 1.35 2.1 1.65 2.1.8 2.1 1.7-.94 1.45-2.1 1.45-2.1-.6-2.1-1.45" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )
     case 'cache':

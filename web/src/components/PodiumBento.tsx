@@ -1,27 +1,26 @@
 import type { AvatarCatalog, Board, Entry, Leaderboard } from '../api/leaderboards'
-import { exactMetric, formatMetric, type MetricKind } from '../formatMetrics'
-import { useI18n, type Locale } from '../i18n'
+import { exactMetric, parseCurrencyCents } from '../formatMetrics'
+import { useI18n } from '../i18n'
 import type { Messages } from '../i18n/messages'
+import { BOARD_METRIC_KINDS } from '../leaderboardLabels'
 import { PodiumCrestIcon, RadarSparkIcon } from './BoardIcons'
 import { AnimatedMetric, SpotlightCard } from './KineticPrimitives'
 import { Avatar } from './LeaderboardTable'
 
-const boardKinds: Record<Board, MetricKind> = {
-  overall: 'points',
-  usage: 'count',
-  cache: 'percent',
-  success: 'points',
-  ttft: 'duration',
-}
-
+// 使用 BigInt 精确计算 usage/cost 与 #1 榜首的占比，避免超大 Token 或 USD 金额损失精度。
 function computePaceChip(board: Board, entry: Entry, leader: Entry, m: Messages): string {
   if (entry.client_id === leader.client_id || entry.rank === 1) return m.podium.paceLeader
-  if (board === 'usage') {
-    if (!/^\d+$/.test(entry.metric) || !/^\d+$/.test(leader.metric)) return m.podium.paceLeader
-    const top = BigInt(leader.metric)
+  if (board === 'usage' || board === 'cost') {
+    const cur = board === 'usage'
+      ? (/^\d+$/.test(entry.metric) ? BigInt(entry.metric) : null)
+      : parseCurrencyCents(entry.metric)
+    const top = board === 'usage'
+      ? (/^\d+$/.test(leader.metric) ? BigInt(leader.metric) : null)
+      : parseCurrencyCents(leader.metric)
+    if (cur === null || top === null) return m.podium.paceLeader
     if (top <= 0n) return m.podium.ofLeader('0')
-    const permille = Number((BigInt(entry.metric) * 1000n) / top)
-    return m.podium.ofLeader((permille / 10).toFixed(1))
+    const permille = Number((cur * 1000n) / top)
+    return m.podium.ofLeader((Math.min(1000, Math.max(0, permille)) / 10).toFixed(1))
   }
   const cur = Number.parseFloat(entry.metric)
   const top = Number.parseFloat(leader.metric)
@@ -32,43 +31,6 @@ function computePaceChip(board: Board, entry: Entry, leader: Entry, m: Messages)
   }
   const pct = Math.min(100, Math.max(0, (cur / top) * 100)).toFixed(1)
   return m.podium.ofLeader(pct)
-}
-
-function PodiumTelemetryChips({ entry, board, leader, locale, m }: { entry: Entry; board: Board; leader: Entry; locale: Locale; m: Messages }) {
-  if (board === 'overall' && entry.details) {
-    return (
-      <div className="podium-chips" aria-hidden="true">
-        <span className="podium-chip podium-chip--violet">
-          <i className="podium-chip-dot" />
-          {formatMetric(entry.details.total_tokens, 'count', locale)}
-        </span>
-        <span className="podium-chip podium-chip--emerald">
-          <i className="podium-chip-dot" />
-          {formatMetric(entry.details.success_rate, 'percent', locale)}
-        </span>
-        {entry.details.cache_read_rate != null && (
-          <span className="podium-chip podium-chip--teal">
-            <i className="podium-chip-dot" />
-            {formatMetric(entry.details.cache_read_rate, 'percent', locale)}
-          </span>
-        )}
-        {entry.details.ttft_mean_ms != null && (
-          <span className="podium-chip podium-chip--sapphire">
-            <i className="podium-chip-dot" />
-            {formatMetric(entry.details.ttft_mean_ms, 'duration', locale)}
-          </span>
-        )}
-      </div>
-    )
-  }
-  return (
-    <div className="podium-chips" aria-hidden="true">
-      <span className="podium-chip podium-chip--pace">
-        <i className="podium-chip-dot" />
-        {computePaceChip(board, entry, leader, m)}
-      </span>
-    </div>
-  )
 }
 
 export function PodiumBento({
@@ -86,7 +48,7 @@ export function PodiumBento({
   const topEntries = data.entries.slice(0, 3)
   if (topEntries.length === 0) return null
   const leader = topEntries[0]
-  const kind = boardKinds[data.board]
+  const kind = BOARD_METRIC_KINDS[data.board]
 
   return (
     <section
@@ -96,7 +58,8 @@ export function PodiumBento({
     >
       {topEntries.map((entry, idx) => {
         const slot = idx + 1
-        const badgeLabel = slot === 1 ? m.podium.rank1Badge : slot === 2 ? m.podium.rank2Badge : m.podium.rank3Badge
+        const medalRank = Math.min(3, Math.max(1, entry.rank))
+        const badgeLabel = entry.rank === 1 ? m.podium.rank1Badge : entry.rank === 2 ? m.podium.rank2Badge : m.podium.rank3Badge
         const selected = inspectedId === entry.client_id
         return (
           <SpotlightCard
@@ -107,15 +70,15 @@ export function PodiumBento({
             onActivate={() => onInspect(entry.client_id)}
           >
             <div className="podium-card-top" aria-hidden="true">
-              <span className={`podium-medal podium-medal--${slot}`}>
-                <PodiumCrestIcon rank={slot} />
+              <span className={`podium-medal podium-medal--${medalRank}`}>
+                <PodiumCrestIcon rank={medalRank} />
                 <span>#{entry.rank}</span>
               </span>
               <span className="podium-tier-tag">{badgeLabel}</span>
             </div>
 
             <div className="podium-identity" aria-hidden="true">
-              <div className={`podium-avatar-halo podium-avatar-halo--${slot}`}>
+              <div className={`podium-avatar-halo podium-avatar-halo--${medalRank}`}>
                 <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
               </div>
               <div className="podium-name-wrap">
@@ -128,7 +91,12 @@ export function PodiumBento({
               <AnimatedMetric value={entry.metric} kind={kind} locale={locale} className="podium-score-value" />
             </div>
 
-            <PodiumTelemetryChips entry={entry} board={data.board} leader={leader} locale={locale} m={m} />
+            <div className="podium-chips" aria-hidden="true">
+              <span className="podium-chip podium-chip--pace">
+                <i className="podium-chip-dot" />
+                {computePaceChip(data.board, entry, leader, m)}
+              </span>
+            </div>
 
             <div className="podium-inspect-footer" aria-hidden="true">
               <RadarSparkIcon className="podium-inspect-icon" />

@@ -78,7 +78,7 @@
   --success-soft: #ecfdf3;
   --success-border: #b7f0d0;
 
-  --prism-gradient: linear-gradient(90deg, #f05228 0%, #8b5cf6 28%, #06b6d4 55%, #10b981 78%, #3b82f6 100%);
+  --prism-gradient: linear-gradient(90deg, #8b5cf6 0%, #f05228 28%, #06b6d4 55%, #10b981 78%, #3b82f6 100%);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 1px rgba(15, 23, 42, 0.02);
   --shadow-card: 0 2px 4px rgba(15, 23, 42, 0.03), 0 18px 40px -16px rgba(15, 23, 42, 0.08);
   --shadow-island: 0 12px 32px -10px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.92);
@@ -86,38 +86,21 @@
   --radius-panel: 22px;
   --radius-control: 12px;
 
-  /* Default active board scope & Aurora coordinates */
-  --board-accent: var(--prism-coral);
-  --board-soft: var(--prism-coral-soft);
-  --board-border: var(--prism-coral-border);
-  --board-dot: var(--prism-coral-dot);
-  --board-wash: var(--prism-coral-wash);
-  --orb-1: rgba(240, 82, 40, 0.17);
-  --orb-2: rgba(139, 92, 246, 0.12);
-  --orb-3: rgba(6, 182, 212, 0.10);
-  --orb-1-x: -6%;
-  --orb-1-y: -12%;
-  --orb-2-x: 64%;
-  --orb-2-y: -8%;
-  --orb-3-x: 34%;
-  --orb-3-y: 28%;
-}
-
-[data-board="overall"] {
-  --board-accent: var(--prism-coral);
-  --board-soft: var(--prism-coral-soft);
-  --board-border: var(--prism-coral-border);
-  --board-dot: var(--prism-coral-dot);
-  --board-wash: var(--prism-coral-wash);
-  --orb-1: rgba(240, 82, 40, 0.17);
-  --orb-2: rgba(139, 92, 246, 0.12);
-  --orb-3: rgba(245, 158, 11, 0.11);
-  --orb-1-x: -6%;
-  --orb-1-y: -12%;
-  --orb-2-x: 66%;
-  --orb-2-y: -8%;
-  --orb-3-x: 36%;
-  --orb-3-y: 26%;
+  /* Default active board scope & Aurora coordinates (Token Usage · Violet) */
+  --board-accent: var(--prism-violet);
+  --board-soft: var(--prism-violet-soft);
+  --board-border: var(--prism-violet-border);
+  --board-dot: var(--prism-violet-dot);
+  --board-wash: var(--prism-violet-wash);
+  --orb-1: rgba(139, 92, 246, 0.18);
+  --orb-2: rgba(59, 130, 246, 0.12);
+  --orb-3: rgba(240, 82, 40, 0.09);
+  --orb-1-x: 8%;
+  --orb-1-y: -14%;
+  --orb-2-x: 72%;
+  --orb-2-y: 4%;
+  --orb-3-x: 22%;
+  --orb-3-y: 34%;
 }
 
 [data-board="usage"] {
@@ -135,6 +118,23 @@
   --orb-2-y: 4%;
   --orb-3-x: 22%;
   --orb-3-y: 34%;
+}
+
+[data-board="cost"] {
+  --board-accent: var(--prism-coral);
+  --board-soft: var(--prism-coral-soft);
+  --board-border: var(--prism-coral-border);
+  --board-dot: var(--prism-coral-dot);
+  --board-wash: var(--prism-coral-wash);
+  --orb-1: rgba(240, 82, 40, 0.17);
+  --orb-2: rgba(245, 158, 11, 0.12);
+  --orb-3: rgba(139, 92, 246, 0.10);
+  --orb-1-x: -6%;
+  --orb-1-y: -12%;
+  --orb-2-x: 66%;
+  --orb-2-y: -8%;
+  --orb-3-x: 36%;
+  --orb-3-y: 26%;
 }
 
 [data-board="cache"] {

@@ -2,37 +2,33 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { RadarSparkIcon } from './BoardIcons'
 import { BrandMark } from './Brand'
 import { SpotlightCard } from './KineticPrimitives'
-import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type Entry, type Leaderboard, type OverallDetails } from '../api/leaderboards'
-import { exactMetric, formatMetric, type MetricKind } from '../formatMetrics'
+import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
+import { exactMetric, formatMetric, parseCurrencyCents, type MetricKind } from '../formatMetrics'
 import { updateSpotlightCoords } from '../hooks/useKineticMotion'
 import { useI18n, type Locale } from '../i18n'
+import { BOARD_METRIC_KINDS } from '../leaderboardLabels'
 
-const columns: { key: keyof OverallDetails; kind: MetricKind }[] = [
-  { key: 'total_tokens', kind: 'count' },
-  { key: 'request_count', kind: 'count' },
-  { key: 'success_rate', kind: 'percent' },
-  { key: 'cache_read_rate', kind: 'percent' },
-  { key: 'ttft_mean_ms', kind: 'duration' },
-  { key: 'latency_mean_ms', kind: 'duration' },
-]
-const kinds: Record<Board, MetricKind> = { overall: 'points', usage: 'count', cost: 'currency', cache: 'percent', success: 'points', ttft: 'duration' }
 const unitSplitPattern = /(pts|ms|[$KMB%分dhms])/
 const unitTokenPattern = /^(pts|ms|[$KMB%分dhms])$/
 
 // 计算当前全量榜单条目主指标的归一化比例映射 client_id -> ratio 字符串：
-// - usage 使用 BigInt 精确比例，避免 int64 溢出 Number 精度；
+// - usage / cost 均使用 BigInt 精确比例（tokens / 美分整数），避免大数值溢出 Number 精度；
 // - ttft 反向映射（毫秒越低响应越快，进度条越充盈）。
 function computeMetricRatioMap(board: Board, entries: Entry[]): Map<string, string> {
   const map = new Map<string, string>()
   if (entries.length === 0) return map
-  if (board === 'usage') {
-    const counts = entries.map((entry) => (/^\d+$/.test(entry.metric) ? BigInt(entry.metric) : 0n))
+  if (board === 'usage' || board === 'cost') {
+    const values = entries.map((entry) => (
+      board === 'usage'
+        ? (/^\d+$/.test(entry.metric) ? BigInt(entry.metric) : 0n)
+        : (parseCurrencyCents(entry.metric) ?? 0n)
+    ))
     let max = 0n
-    for (const value of counts) {
+    for (const value of values) {
       if (value > max) max = value
     }
     entries.forEach((entry, index) => {
-      const value = counts[index]
+      const value = values[index]
       if (max <= 0n || value <= 0n) {
         map.set(entry.client_id, '0')
       } else {
@@ -133,7 +129,6 @@ export function LeaderboardTable({
   renderAction?: (entry: Entry) => ReactNode
 }) {
   const { locale, m } = useI18n()
-  const overall = data.board === 'overall'
   const visibleEntries = entries ?? data.entries
   const ratioMap = computeMetricRatioMap(data.board, data.entries)
   const interactive = Boolean(onInspect) && !renderAction
@@ -148,7 +143,6 @@ export function LeaderboardTable({
         <col className="rank-column" />
         <col className="participant-column" />
         <col className="primary-column" />
-        {overall && columns.map(({ key }) => <col key={key} />)}
         {renderAction && <col className="admin-action-column" />}
       </colgroup>
       <thead role="rowgroup">
@@ -156,14 +150,6 @@ export function LeaderboardTable({
           <th scope="col" role="columnheader">{m.table.rank}</th>
           <th scope="col" role="columnheader">{m.table.participant}</th>
           <th scope="col" role="columnheader" className="numeric-heading">{m.boards[data.board].metric}</th>
-          {overall && columns.map(({ key }) => (
-            <th key={key} scope="col" role="columnheader" className="numeric-heading">
-              <span className="col-heading-inner">
-                <span className={`col-dot col-dot--${key}`} aria-hidden="true" />
-                {m.table.details[key]}
-              </span>
-            </th>
-          ))}
           {renderAction && <th scope="col" role="columnheader" className="admin-row-action">{m.table.action}</th>}
         </tr>
       </thead>
@@ -201,17 +187,12 @@ export function LeaderboardTable({
                 style={{ '--metric-ratio': ratioMap.get(entry.client_id) ?? '0' } as CSSProperties}
               >
                 <div className="metric-value-stack">
-                  <Amount value={entry.metric} kind={kinds[data.board]} locale={locale} />
+                  <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[data.board]} locale={locale} />
                   <span className="metric-bar" aria-hidden="true">
                     <span className="metric-bar-fill" />
                   </span>
                 </div>
               </td>
-              {overall && columns.map(({ key, kind }) => (
-                <td key={key} role="cell" className="detail-cell" data-metric-key={key} data-label={m.table.details[key]}>
-                  <Amount value={entry.details?.[key]} kind={kind} locale={locale} />
-                </td>
-              ))}
               {renderAction && <td role="cell" className="admin-row-action">{renderAction(entry)}</td>}
             </tr>
           </tbody>
@@ -235,7 +216,6 @@ export function LeaderboardBentoGrid({
   onInspect: (clientId: string) => void
 }) {
   const { locale, m } = useI18n()
-  const overall = data.board === 'overall'
   const ratioMap = computeMetricRatioMap(data.board, data.entries)
   const circumference = 2 * Math.PI * 13
 
@@ -283,32 +263,11 @@ export function LeaderboardBentoGrid({
             </div>
 
             <div className="bento-card-metric" style={{ '--metric-ratio': ratioMap.get(entry.client_id) ?? '0' } as CSSProperties}>
-              <Amount value={entry.metric} kind={kinds[data.board]} locale={locale} />
+              <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[data.board]} locale={locale} />
               <span className="metric-bar" aria-hidden="true">
                 <span className="metric-bar-fill" />
               </span>
             </div>
-
-            {overall && entry.details && (
-              <div className="bento-card-details">
-                <div className="bento-mini-stat">
-                  <span><i className="col-dot col-dot--total_tokens" aria-hidden="true" />{m.table.details.total_tokens}</span>
-                  <Amount value={entry.details.total_tokens} kind="count" locale={locale} />
-                </div>
-                <div className="bento-mini-stat">
-                  <span><i className="col-dot col-dot--request_count" aria-hidden="true" />{m.table.details.request_count}</span>
-                  <Amount value={entry.details.request_count} kind="count" locale={locale} />
-                </div>
-                <div className="bento-mini-stat">
-                  <span><i className="col-dot col-dot--success_rate" aria-hidden="true" />{m.table.details.success_rate}</span>
-                  <Amount value={entry.details.success_rate} kind="percent" locale={locale} />
-                </div>
-                <div className="bento-mini-stat">
-                  <span><i className="col-dot col-dot--ttft_mean_ms" aria-hidden="true" />{m.table.details.ttft_mean_ms}</span>
-                  <Amount value={entry.details.ttft_mean_ms} kind="duration" locale={locale} />
-                </div>
-              </div>
-            )}
           </SpotlightCard>
         )
       })}

@@ -39,9 +39,11 @@ export function useSlidingIndicator(ref: RefObject<HTMLElement | null>, activeKe
       if (!container) return
       const target = container.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current="page"]')
       if (!target || target.offsetWidth <= 0 || target.offsetHeight <= 0) {
+        delete container.dataset.gliderReady
         setThumb((prev) => (prev.ready ? { ...prev, ready: false, animate: false } : prev))
         return
       }
+      container.dataset.gliderReady = 'true'
       const next: SlidingThumbGeometry = {
         x: target.offsetLeft,
         y: target.offsetTop,

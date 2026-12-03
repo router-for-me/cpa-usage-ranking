@@ -78,7 +78,7 @@ function clearButtonSpotlight(event: PointerEvent<HTMLElement>) {
 
 export function Leaderboards({ session, onExpired, active = true }: { session: AdminSession; onExpired: () => void; active?: boolean }) {
   const { locale, m } = useI18n()
-  const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({ board: 'overall', period: 'today', version: 0 })
+  const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({ board: 'usage', period: 'today', version: 0 })
   const [hiddenView, setHiddenView] = useState(false)
   const [busy, setBusy] = useState('')
   const [target, setTarget] = useState<{ entry: Entry; generatedAt: string } | null>(null)
@@ -167,7 +167,7 @@ export function Leaderboards({ session, onExpired, active = true }: { session: A
       : m.admin.syncModelsButton
   return <section className="admin-section admin-section--boards" aria-label={m.admin.boardsRegion}>
     <div className="admin-heading"><div><p className="eyebrow admin-eyebrow admin-eyebrow--coral">{m.admin.boardsEyebrow}</p><h1>{m.admin.boardsTitle}</h1></div></div>
-    <fieldset className="board-control admin-view-control" ref={viewControlRef} data-active-view={hiddenView ? 'excluded' : 'active'}>
+    <fieldset className="board-control admin-view-control" ref={viewControlRef} data-glider-ready={viewThumb.ready ? 'true' : undefined} data-active-view={hiddenView ? 'excluded' : 'active'}>
       <legend className="sr-only">{m.admin.viewLegend}</legend>
       <span
         className="admin-view-glider"
@@ -185,7 +185,7 @@ export function Leaderboards({ session, onExpired, active = true }: { session: A
     </fieldset>
     <div className="tab-view admin-board-stage" data-board={shown.board} hidden={hiddenView}>
       <div className="ranking-toolbar admin-spotlight" onPointerMove={trackButtonSpotlight} onPointerLeave={clearButtonSpotlight}>
-        <fieldset className="board-control admin-board-pills" ref={boardControlRef}>
+        <fieldset className="board-control admin-board-pills" ref={boardControlRef} data-glider-ready={boardThumb.ready ? 'true' : undefined}>
           <legend className="sr-only">{m.publicPage.boardLegend}</legend>
           <span
             className="admin-board-glider"
@@ -200,7 +200,7 @@ export function Leaderboards({ session, onExpired, active = true }: { session: A
           />
           {BOARD_ORDER.map((item) => <button key={item} type="button" data-board-option={item} aria-pressed={shown.board === item} onClick={() => select({ board: item })}><BoardIcon board={item} className="board-option-icon" />{m.boards[item].label}</button>)}
         </fieldset>
-        <fieldset className="period-control admin-period-pills" ref={periodControlRef}>
+        <fieldset className="period-control admin-period-pills" ref={periodControlRef} data-glider-ready={periodThumb.ready ? 'true' : undefined}>
           <legend className="sr-only">{m.publicPage.periodLegend}</legend>
           <span
             className="admin-period-glider"

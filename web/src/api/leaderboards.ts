@@ -1,9 +1,16 @@
 import { LocalizedError } from '../i18n'
 
-export type Board = 'overall' | 'usage' | 'cost' | 'cache' | 'success' | 'ttft'
+export type Board = 'usage' | 'cost' | 'cache' | 'success' | 'ttft'
 export type Period = 'today' | 'yesterday' | 'week' | 'month'
-export type OverallDetails = { total_tokens: string; request_count: string; success_rate: string; cache_read_rate: string | null; ttft_mean_ms: string | null; latency_mean_ms: string | null }
-export type Entry = { rank: number; client_id: string; display_name: string; avatar_id: string; avatar_url?: string | null; metric: string; details?: OverallDetails }
+export type Entry = {
+  rank: number
+  client_id: string
+  display_name: string
+  avatar_id: string
+  avatar_url?: string | null
+  reporting_clients?: string[]
+  metric: string
+}
 export type Leaderboard = { board: Board; period: Period; start: string; end: string | null; generated_at: string; entries: Entry[] }
 export type AvatarCatalog = { defaultPath: string; paths: Map<string, string> }
 
@@ -76,6 +83,7 @@ function hasEntryShape(value: unknown): value is Entry {
     && typeof value.display_name === 'string'
     && typeof value.avatar_id === 'string'
     && (value.avatar_url === undefined || value.avatar_url === null || typeof value.avatar_url === 'string')
+    && (value.reporting_clients === undefined || (Array.isArray(value.reporting_clients) && value.reporting_clients.every((item) => typeof item === 'string')))
     && typeof value.metric === 'string'
 }
 

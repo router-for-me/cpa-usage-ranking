@@ -90,19 +90,19 @@
 }
 
 /* Dynamic 5-board Prism scope for Admin moderation */
-.admin-board-stage[data-board="overall"] {
-  --board-accent: var(--prism-coral, #b83512);
-  --board-soft: var(--prism-coral-soft, #fff1ec);
-  --board-border: var(--prism-coral-border, #fbd2c4);
-  --board-dot: var(--prism-coral-dot, #f05228);
-  --spot-rgb: 240, 82, 40;
-}
 .admin-board-stage[data-board="usage"] {
   --board-accent: var(--prism-violet, #6338ca);
   --board-soft: var(--prism-violet-soft, #f4f0ff);
   --board-border: var(--prism-violet-border, #ddd2fe);
   --board-dot: var(--prism-violet-dot, #8b5cf6);
   --spot-rgb: 139, 92, 246;
+}
+.admin-board-stage[data-board="cost"] {
+  --board-accent: var(--prism-coral, #b83512);
+  --board-soft: var(--prism-coral-soft, #fff1ec);
+  --board-border: var(--prism-coral-border, #fbd2c4);
+  --board-dot: var(--prism-coral-dot, #f05228);
+  --spot-rgb: 240, 82, 40;
 }
 .admin-board-stage[data-board="cache"] {
   --board-accent: var(--prism-teal, #0b6b7a);
@@ -230,8 +230,8 @@
   border-radius: 50%;
 }
 
-.admin-prism-dots i:nth-child(1) { background: var(--prism-coral-dot, #f05228); }
-.admin-prism-dots i:nth-child(2) { background: var(--prism-violet-dot, #8b5cf6); }
+.admin-prism-dots i:nth-child(1) { background: var(--prism-violet-dot, #8b5cf6); }
+.admin-prism-dots i:nth-child(2) { background: var(--prism-coral-dot, #f05228); }
 .admin-prism-dots i:nth-child(3) { background: var(--prism-teal-dot, #06b6d4); }
 .admin-prism-dots i:nth-child(4) { background: var(--prism-emerald-dot, #10b981); }
 .admin-prism-dots i:nth-child(5) { background: var(--prism-sapphire-dot, #3b82f6); }
@@ -898,8 +898,8 @@
   flex-shrink: 0;
 }
 
-.admin-board-stage .board-control button[data-board-option="overall"]:not([aria-pressed="true"]) .board-option-icon { color: var(--prism-coral-dot, #f05228); }
 .admin-board-stage .board-control button[data-board-option="usage"]:not([aria-pressed="true"]) .board-option-icon { color: var(--prism-violet-dot, #8b5cf6); }
+.admin-board-stage .board-control button[data-board-option="cost"]:not([aria-pressed="true"]) .board-option-icon { color: var(--prism-coral-dot, #f05228); }
 .admin-board-stage .board-control button[data-board-option="cache"]:not([aria-pressed="true"]) .board-option-icon { color: var(--prism-teal-dot, #06b6d4); }
 .admin-board-stage .board-control button[data-board-option="success"]:not([aria-pressed="true"]) .board-option-icon { color: var(--prism-emerald-dot, #10b981); }
 .admin-board-stage .board-control button[data-board-option="ttft"]:not([aria-pressed="true"]) .board-option-icon { color: var(--prism-sapphire-dot, #3b82f6); }
@@ -971,6 +971,16 @@
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
 }
 
+.admin-nav[data-glider-ready="true"] a[data-admin-tab][aria-current="page"],
+.admin-nav[data-glider-ready="true"] a[aria-current="page"],
+.admin-shell .admin-view-control[data-glider-ready="true"] button[aria-pressed="true"],
+.admin-board-stage .board-control.admin-board-pills[data-glider-ready="true"] button[data-board-option][aria-pressed="true"],
+.admin-board-stage .period-control.admin-period-pills[data-glider-ready="true"] button[aria-pressed="true"] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
 /* Admin Leaderboard Header Actions & Managed Action Column */
 .admin-board-generation {
   display: flex;
@@ -1022,21 +1032,9 @@
   text-underline-offset: 3px;
 }
 
-@media (max-width: 1199px) {
-  .leaderboard-table--overall .leaderboard-group .leaderboard-row td.admin-row-action,
-  .leaderboard-table--overall .leaderboard-group .leaderboard-row td.admin-row-action:last-child {
-    grid-column: 1 / -1;
-    padding-inline: 0;
-    padding-top: 10px;
-    margin-top: 4px;
-    border-top: 1px solid var(--line-subtle, #edf1f7);
-    text-align: left;
-  }
-}
-
 @media (max-width: 760px) {
-  .leaderboard-table:not(.leaderboard-table--overall) .leaderboard-group .leaderboard-row td.admin-row-action,
-  .leaderboard-table:not(.leaderboard-table--overall) .leaderboard-group .leaderboard-row td.admin-row-action:last-child {
+  .leaderboard-table .leaderboard-group .leaderboard-row td.admin-row-action,
+  .leaderboard-table .leaderboard-group .leaderboard-row td.admin-row-action:last-child {
     grid-column: 2 / -1;
     grid-row: 3;
     padding-inline: 0;

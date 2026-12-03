@@ -105,7 +105,7 @@ it('clears expired logout state instead of showing a stale alert after re-login'
   window.history.replaceState({}, '', '/admin/leaderboards')
   let attempts = 0
   let expired = false
-  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
+  const emptyBoard = { board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
   vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL, init?: RequestInit) => {
     const url = String(path)
     if (url === '/v1/admin/session' && init?.method === 'DELETE') {
@@ -208,7 +208,7 @@ it('releases a superseded in-flight session probe when session state is accepted
     if (url.startsWith('/v1/admin/users')) {
       return Promise.resolve(json({}, 401))
     }
-    return Promise.resolve(json({ board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }))
+    return Promise.resolve(json({ board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }))
   })
   vi.stubGlobal('fetch', fetcher)
   const user = userEvent.setup()
@@ -233,7 +233,7 @@ it('releases a superseded in-flight session probe when session state is accepted
 
 it('shows the model sync action in leaderboards for ordinary admins when models_refresh_enabled is true', async () => {
   window.history.replaceState({}, '', '/admin/leaderboards')
-  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
+  const emptyBoard = { board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
     const url = String(input)
     if (url === '/v1/admin/session') {
