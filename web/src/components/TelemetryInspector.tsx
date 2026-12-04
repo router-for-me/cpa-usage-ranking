@@ -308,6 +308,8 @@ export function TelemetryInspector({
       if (event.key === 'Escape') {
         event.preventDefault()
         onClose()
+      } else if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return
       } else if (event.key === 'ArrowLeft' && prevEntry) {
         event.preventDefault()
         onSelect(prevEntry.client_id)

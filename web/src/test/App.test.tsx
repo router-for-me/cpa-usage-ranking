@@ -343,6 +343,11 @@ describe('application shell', () => {
     expect(inspector.querySelectorAll('[data-standing-board]')).toHaveLength(5)
     await user.keyboard('{ArrowRight}')
     expect(within(inspector).getByRole('heading', { name: 'Beta Relay' })).toBeVisible()
+    // Browser back/forward shortcuts (Alt+ArrowLeft / Meta+ArrowLeft) must not step participants or cancel default.
+    const altBack = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, cancelable: true })
+    window.dispatchEvent(altBack)
+    expect(altBack.defaultPrevented).toBe(false)
+    expect(within(inspector).getByRole('heading', { name: 'Beta Relay' })).toBeVisible()
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
     expect(podiumTrigger).toHaveFocus()
