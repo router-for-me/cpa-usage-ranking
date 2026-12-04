@@ -418,4 +418,32 @@ describe('live leaderboard', () => {
     })
     expect(thumb.style.width).toBe('93px')
   })
+
+  it('computes exact percentile chips for 100-entry boards without floating-point overshoot', async () => {
+    const fullBoard = {
+      ...data,
+      entries: Array.from({ length: 100 }, (_, idx) => ({
+        rank: idx + 1,
+        client_id: String(idx + 1),
+        display_name: `Node ${idx + 1}`,
+        avatar_id: '1',
+        metric: String(1000 - idx),
+      })),
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(fullBoard))
+    }))
+
+    const user = userEvent.setup()
+    render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+
+    for (const rank of [7, 14, 28]) {
+      await user.click(screen.getByRole('button', { name: `Node ${rank}` }))
+      const dialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+      expect(within(dialog).getByText(`Top ${rank}%`)).toBeVisible()
+      await user.keyboard('{Escape}')
+    }
+  })
 })

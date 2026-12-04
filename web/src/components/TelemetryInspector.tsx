@@ -322,7 +322,7 @@ export function TelemetryInspector({
 
   const kind = BOARD_METRIC_KINDS[data.board]
   const total = Math.max(1, data.entries.length)
-  const topPercent = Math.max(1, Math.ceil((entry.rank / total) * 100))
+  const topPercent = Math.max(1, Math.ceil((entry.rank * 100) / total))
   const leader = data.entries[0] ?? entry
 
   const boardIndices = useMemo<Record<Board, BoardScoreIndex> | null>(() => {
