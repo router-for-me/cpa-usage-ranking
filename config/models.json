@@ -2006,6 +2006,20 @@
       }
     },
     {
+      "model_name": "MiniMax-M4",
+      "alias": [
+        "minimax-m4"
+      ],
+      "prices": {
+        "default": {
+          "input": "0.8",
+          "output": "3.1",
+          "cache_read": "0.05",
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "mimo-v2.6-flash",
       "prices": {
         "default": {

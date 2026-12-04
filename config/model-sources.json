@@ -1,17 +1,17 @@
 {
-  "as_of": "2026-11-27",
+  "as_of": "2026-12-04",
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
-      "sha256": "fb8238304094c0c4822d401768151d72a609a19a27a3680dfaaf91d5aff02cfa"
+      "sha256": "67bc1523642ad25b1e1317074b77e155ee8cabc06731e0847f33f09b236c9a45"
     },
     {
       "url": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-      "sha256": "22052c01bb7120015b9f53beb4c99fc1352ae9d4938081f7e6ac7873b492aaea"
+      "sha256": "181638f93b1f30769fced3f92cfe669e94b60f9888f62d34eb0d1b4f23d383b4"
     },
     {
       "url": "https://openrouter.ai/api/v1/models",
-      "sha256": "2bc55d001d3fa2c2ec2518eb70bbef5e77a897eea044cdbbfadbc7390be5dc56"
+      "sha256": "e69724928142dab70b180794539afed76c3465d44bb5dd81163f62c248a4f77a"
     }
   ],
   "price_policy": "Always use official first-party vendor standard list USD prices (current or historical official publication when retired on first-party API; never substitute third-party reseller rates or temporary promotional discounts). When cache_write has multiple TTL durations (e.g., 5m vs 1h, 30m vs 12h), select the shorter TTL. Use models.dev or LiteLLM USD reference rates only when the vendor has not published a standard USD pay-as-you-go token price; null means unknown.",
@@ -20,15 +20,16 @@
     "2026-11-27: exclude obscure vendors (command-a-plus, mimo-*, step-*), restricted industry/whitelist SKUs (healthcare/law/cyber/rosalind/mythos), non-LLM image/audio endpoints, and retired 2024-2025 legacy models.",
     "2026-11-27: enforce official non-promotional list USD prices, shorter cache_write TTLs (Anthropic/Kimi 5m, OpenAI 30m), and explicit Gemini thinking-intensity aliases.",
     "2026-12-02: add the separate Codex and Antigravity safety-review IDs. Record zero for Codex Auto-review with ChatGPT sign-in and leave Sonar pricing unknown.",
-    "2026-12-02: add selected Cohere, MiMo, StepFun and Qwen models plus the Gemini Custom Tools and Sonar aliases. Record the published limited-time MiMo cache-write rate as zero."
+    "2026-12-02: add selected Cohere, MiMo, StepFun and Qwen models plus the Gemini Custom Tools and Sonar aliases. Record the published limited-time MiMo cache-write rate as zero.",
+    "2026-12-04: add MiniMax-M4 (released 2026-12-03) at the first-party MiniMax standard USD rate of $0.80 input / $3.10 output / $0.05 prompt-caching read per 1M tokens with a 1M context window. OpenRouter ($0.80/$3.10/$0.05), pi.dev/models ($0.80/$3.10/$0.05) and models.dev minimax provider agree with the vendor page; LiteLLM has no MiniMax-M4 record yet. CN-region and reseller rates (e.g. models.dev minimax-cn $0.7491/$2.9963) stay excluded. No other shipped model was re-priced in this change."
   ],
   "counts": {
-    "models": 140,
-    "aliases": 413,
-    "models_with_official_prices": 135,
+    "models": 141,
+    "aliases": 414,
+    "models_with_official_prices": 136,
     "models_with_reference_fallback_prices": 4,
     "models_with_all_prices_unknown": 1,
-    "non_null_price_fields": 680,
+    "non_null_price_fields": 683,
     "groups": {
       "anthropic": 15,
       "cohere": 1,
@@ -39,7 +40,7 @@
       "hunyuan": 2,
       "kimi": 7,
       "meta": 5,
-      "minimax": 4,
+      "minimax": 5,
       "mistral": 8,
       "openai": 21,
       "qwen": 27,
@@ -4083,6 +4084,37 @@
           "input": "0.15",
           "output": "0.6",
           "cache_read": "0.015",
+          "cache_write": null
+        }
+      }
+    },
+    "MiniMax-M4": {
+      "price_source_key": "official:https://platform.minimax.io/docs/pricing/overview",
+      "source_keys": [
+        "MiniMax-M4",
+        "minimax-m4"
+      ],
+      "official_url": "https://platform.minimax.io/docs/pricing/overview",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://platform.minimax.io/docs/pricing/overview",
+        "https://platform.minimax.io/docs/guides/text-generation"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.8",
+          "output": "3.1",
+          "cache_read": "0.05",
+          "cache_write": null
+        }
+      },
+      "detail": "Official MiniMax pay-as-you-go standard rate for the 1M-context flagship. The published M4 table lists input, output and prompt-caching read only: no cache_write rate and no priority tier are offered, so both stay unknown.",
+      "source_group": "minimax",
+      "accepted_prices": {
+        "default": {
+          "input": "0.8",
+          "output": "3.1",
+          "cache_read": "0.05",
           "cache_write": null
         }
       }
