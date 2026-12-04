@@ -381,6 +381,50 @@ describe('application shell', () => {
     } finally {
       outsideButton.remove()
     }
+
+    // Returning from admin routes must not resurrect the previously dismissed inspector.
+    rerender(<App active />)
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+  })
+
+  it('does not reopen inspector after the inspected participant vanishes during a board switch', async () => {
+    const alpha = { rank: 1, client_id: '1', display_name: 'Alpha Node', avatar_id: '1', metric: '500' }
+    const delta = { rank: 2, client_id: '4', display_name: 'Delta Node', avatar_id: '1', metric: '100' }
+    let releaseCost!: () => void
+    const costGate = new Promise<void>((resolve) => { releaseCost = resolve })
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      if (board === 'cost') {
+        return costGate.then(() => json({ ...empty, board: 'cost', entries: [{ ...alpha, metric: '42.00' }] }))
+      }
+      if (board === 'cache') {
+        return Promise.resolve(json({ ...empty, board: 'cache', entries: [{ ...alpha, metric: '90.00' }, { ...delta, metric: '80.00' }] }))
+      }
+      return Promise.resolve(json({ ...empty, board, entries: [alpha, delta] }))
+    }))
+
+    const user = userEvent.setup()
+    render(<App active />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+
+    // Start switching to Cost (pending), then open Delta on the still-visible Usage snapshot.
+    await user.click(screen.getByRole('button', { name: /Cost/ }))
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 2 Delta Node telemetry' }))
+    expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
+
+    // Cost arrives without Delta -> dialog closes and clears inspectedId.
+    releaseCost()
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    })
+
+    // Switching to Cache (which does include Delta) must keep the dialog closed.
+    await user.click(screen.getByRole('button', { name: /Cache/ }))
+    await screen.findByRole('button', { name: 'Inspect rank 2 Delta Node telemetry' })
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
   })
 
   it('interpolates AnimatedMetric directly in the DOM to the exact formatted value without React re-render storms', () => {

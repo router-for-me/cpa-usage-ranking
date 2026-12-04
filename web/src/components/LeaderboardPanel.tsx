@@ -62,6 +62,11 @@ export function LeaderboardView({
     return data.entries.find((entry) => entry.client_id === inspectedId) ?? null
   }, [data, inspectedId, isPublicArena])
 
+  // 公开区停用或新榜单不再包含该选手时立即清空选中 ID，避免切回公开页或切到其他榜时弹窗自行重开。
+  if (inspectedId !== null && !inspectedEntry) {
+    setInspectedId(null)
+  }
+
   const inspectorOpen = Boolean(inspectedEntry)
 
   useEffect(() => {
