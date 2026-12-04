@@ -446,4 +446,46 @@ describe('live leaderboard', () => {
       await user.keyboard('{Escape}')
     }
   })
+
+  it('excludes the sliding thumb element from ResizeObserver so width transitions stay animated', async () => {
+    const observed = new Set<Element>()
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element) { observed.add(target) }
+      unobserve(target: Element) { observed.delete(target) }
+      disconnect() { observed.clear() }
+    })
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(data))
+    }))
+
+    const user = userEvent.setup()
+    const { container } = render(<LeaderboardPanel board="usage" period="today" arena />)
+    const streamBtn = await screen.findByRole('button', { name: 'Stream' })
+    const bentoBtn = screen.getByRole('button', { name: 'Bento' })
+    const switchGroup = container.querySelector('.view-mode-switch')!
+    const thumb = container.querySelector<HTMLElement>('.view-mode-thumb')!
+
+    expect(observed.has(switchGroup)).toBe(true)
+    expect(observed.has(streamBtn)).toBe(true)
+    expect(observed.has(bentoBtn)).toBe(true)
+    expect(observed.has(thumb)).toBe(false)
+
+    Object.defineProperties(streamBtn, {
+      offsetLeft: { configurable: true, get: () => 4 },
+      offsetTop: { configurable: true, get: () => 4 },
+      offsetWidth: { configurable: true, get: () => 60 },
+      offsetHeight: { configurable: true, get: () => 30 },
+    })
+    Object.defineProperties(bentoBtn, {
+      offsetLeft: { configurable: true, get: () => 64 },
+      offsetTop: { configurable: true, get: () => 4 },
+      offsetWidth: { configurable: true, get: () => 92 },
+      offsetHeight: { configurable: true, get: () => 30 },
+    })
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    await user.click(bentoBtn)
+    expect(thumb.style.width).toBe('92px')
+    expect(thumb.style.transition).not.toBe('none')
+  })
 })

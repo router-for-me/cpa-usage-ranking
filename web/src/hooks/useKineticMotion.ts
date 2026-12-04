@@ -189,7 +189,10 @@ export function useSlidingIndicator(
     if (observer) {
       observer.observe(container)
       for (const child of Array.from(container.children)) {
-        if (child instanceof HTMLElement) observer.observe(child)
+        // 仅监听交互选项按钮/链接，排除滑块自身以免过渡变宽时触发 ResizeObserver 中断动画。
+        if (child instanceof HTMLElement && child.matches('button, a')) {
+          observer.observe(child)
+        }
       }
     }
     window.addEventListener('resize', snap, { passive: true })
