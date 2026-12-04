@@ -316,33 +316,54 @@ describe('live leaderboard', () => {
         { rank: 4, client_id: '4', display_name: 'Delta', avatar_id: '2', metric: '100' },
       ],
     }
-    const fetcher = vi.fn((input: RequestInfo | URL) => {
+    const user = userEvent.setup()
+    // Sibling mismatch on either start alone or end alone must fall back to Field Benchmark.
+    for (const siblingWindow of [
+      { start: '2026-12-04', end: '2026-12-04' },
+      { start: '2026-12-03', end: '2026-12-05' },
+    ]) {
+      const fetcher = vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('avatars')) return Promise.resolve(json(catalog))
+        const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+        if (board === 'usage') return Promise.resolve(json(dayOneUsage))
+        return Promise.resolve(json({ ...dayOneUsage, board, ...siblingWindow }))
+      })
+      vi.stubGlobal('fetch', fetcher)
+
+      const view = render(<LeaderboardPanel board="usage" period="today" arena />)
+      await screen.findByRole('region', { name: 'Top 3 podium' })
+      await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+
+      const usageDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+      expect(await within(usageDialog).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
+      await waitFor(() => {
+        const boardCalls = fetcher.mock.calls.filter(([input]) => String(input).includes('leaderboards/'))
+        expect(boardCalls).toHaveLength(5)
+      })
+      await Promise.resolve()
+      expect(within(usageDialog).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
+      const usageMedianRow = within(usageDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
+      expect(within(usageMedianRow).getByText('500')).toBeVisible()
+      view.unmount()
+    }
+
+    // Same UTC window with a newer routine generated_at still keeps the 5-axis radar active.
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('avatars')) return Promise.resolve(json(catalog))
       const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
       if (board === 'usage') return Promise.resolve(json(dayOneUsage))
-      return Promise.resolve(json({ ...dayOneUsage, board, start: '2026-12-04', end: '2026-12-05' }))
-    })
-    vi.stubGlobal('fetch', fetcher)
-
-    const user = userEvent.setup()
-    const view = render(<LeaderboardPanel board="usage" period="today" arena />)
+      return Promise.resolve(json({ ...dayOneUsage, board, generated_at: '2026-12-03T12:05:00Z' }))
+    }))
+    const sameWindowView = render(<LeaderboardPanel board="usage" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
     await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
-
-    const usageDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
-    expect(await within(usageDialog).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
-    await waitFor(() => {
-      const boardCalls = fetcher.mock.calls.filter(([input]) => String(input).includes('leaderboards/'))
-      expect(boardCalls).toHaveLength(5)
-    })
-    await Promise.resolve()
-    expect(within(usageDialog).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
-    const usageMedianRow = within(usageDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
-    expect(within(usageMedianRow).getByText('500')).toBeVisible()
+    const sameWindowDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(await within(sameWindowDialog).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    sameWindowView.unmount()
 
     // Even-count cost fallback uses exact BigInt cents (half-up).
-    view.unmount()
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('avatars')) return Promise.resolve(json(catalog))
