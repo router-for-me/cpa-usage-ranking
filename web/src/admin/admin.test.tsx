@@ -46,6 +46,9 @@ it('orders the add form before a separately named administrator list', async () 
   expect(within(add).getByRole('heading', { name: 'Add Administrator' })).toHaveClass('admin-account-title')
   expect(within(list).getByRole('heading', { name: 'Administrator List' })).toHaveClass('admin-account-title')
   expect(within(add).getByLabelText('Initial password')).toBeVisible()
+  const addButton = within(add).getByRole('button', { name: 'Add administrator' })
+  expect(addButton).toHaveClass('admin-button--primary')
+  expect(addButton.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
   expect(await within(list).findByText('demo-iris')).toBeVisible()
 })
 
@@ -105,7 +108,7 @@ it('clears expired logout state instead of showing a stale alert after re-login'
   window.history.replaceState({}, '', '/admin/leaderboards')
   let attempts = 0
   let expired = false
-  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
+  const emptyBoard = { board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
   vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL, init?: RequestInit) => {
     const url = String(path)
     if (url === '/v1/admin/session' && init?.method === 'DELETE') {
@@ -152,6 +155,7 @@ it('sends DELETE requests with only X-CSRF-Token and without Content-Type or JSO
   const user = userEvent.setup()
   const view = render(<Accounts session={{ enabled: true, authenticated: true, csrf_token: 'csrf-del' }} onExpired={vi.fn()} />)
   await user.click(await screen.findByRole('button', { name: 'Delete' }))
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('admin-button--danger-solid')
   await user.click(screen.getByRole('button', { name: 'Confirm' }))
   view.unmount()
 
@@ -208,7 +212,7 @@ it('releases a superseded in-flight session probe when session state is accepted
     if (url.startsWith('/v1/admin/users')) {
       return Promise.resolve(json({}, 401))
     }
-    return Promise.resolve(json({ board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }))
+    return Promise.resolve(json({ board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }))
   })
   vi.stubGlobal('fetch', fetcher)
   const user = userEvent.setup()
@@ -233,7 +237,7 @@ it('releases a superseded in-flight session probe when session state is accepted
 
 it('shows the model sync action in leaderboards for ordinary admins when models_refresh_enabled is true', async () => {
   window.history.replaceState({}, '', '/admin/leaderboards')
-  const emptyBoard = { board: 'overall', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
+  const emptyBoard = { board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T00:00:00Z', entries: [] }
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
     const url = String(input)
     if (url === '/v1/admin/session') {

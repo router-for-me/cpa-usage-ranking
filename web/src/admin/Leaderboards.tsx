@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Board, Entry, Period } from '../api/leaderboards'
+import { BoardIcon } from '../components/BoardIcons'
 import { LeaderboardView } from '../components/LeaderboardPanel'
+import { clearSpotlight, primeSpotlight, trackSpotlight, useSlidingIndicator } from '../hooks/useKineticMotion'
 import { useLeaderboard } from '../hooks/useLeaderboard'
 import { formatLocalizedError, useI18n } from '../i18n'
 import { BOARD_ORDER, PERIOD_ORDER } from '../leaderboardLabels'
@@ -12,9 +14,19 @@ import { ConfirmDialog } from './ConfirmDialog'
 const SYNC_FEEDBACK_MS = 4_000
 const SYNC_MODELS_TIMEOUT_MS = 28_000
 
-export function Leaderboards({ session, onExpired, active = true }: { session: AdminSession; onExpired: () => void; active?: boolean }) {
+export function Leaderboards({
+  session,
+  onExpired,
+  active = true,
+  onBoardChange,
+}: {
+  session: AdminSession
+  onExpired: () => void
+  active?: boolean
+  onBoardChange?: (board: Board) => void
+}) {
   const { locale, m } = useI18n()
-  const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({ board: 'overall', period: 'today', version: 0 })
+  const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({ board: 'usage', period: 'today', version: 0 })
   const [hiddenView, setHiddenView] = useState(false)
   const [busy, setBusy] = useState('')
   const [target, setTarget] = useState<{ entry: Entry; generatedAt: string } | null>(null)
@@ -23,9 +35,18 @@ export function Leaderboards({ session, onExpired, active = true }: { session: A
   const [syncError, setSyncError] = useState<{ csrf?: string; error: unknown } | null>(null)
   const feedbackTimer = useRef<number | null>(null)
   const syncViewSeq = useRef(0)
+  const viewControlRef = useRef<HTMLFieldSetElement>(null)
+  const boardControlRef = useRef<HTMLFieldSetElement>(null)
+  const periodControlRef = useRef<HTMLFieldSetElement>(null)
   const { board, period } = selection
   const result = useLeaderboard(board, period, selection.version, active && !hiddenView)
   const shown = result.data ?? selection
+  useEffect(() => {
+    if (active) onBoardChange?.(shown.board)
+  }, [active, onBoardChange, shown.board])
+  const viewThumbStyle = useSlidingIndicator(viewControlRef, `${hiddenView ? 'excluded' : 'active'}:${locale}`, active)
+  const boardThumbStyle = useSlidingIndicator(boardControlRef, `${shown.board}:${locale}`, active && !hiddenView)
+  const periodThumbStyle = useSlidingIndicator(periodControlRef, `${shown.period}:${locale}`, active && !hiddenView)
   const syncErrorMessage = syncError && syncError.csrf === session.csrf_token
     ? formatLocalizedError(syncError.error, (msg) => msg.admin.errors.network, locale)
     : ''
@@ -95,18 +116,43 @@ export function Leaderboards({ session, onExpired, active = true }: { session: A
     : syncFeedback
       ? (syncFeedback.updated ? m.admin.modelsUpdatedStatus(syncFeedback.count) : m.admin.modelsUpToDateStatus(syncFeedback.count))
       : m.admin.syncModelsButton
-  return <section aria-label={m.admin.boardsRegion}>
-    <div className="admin-heading"><div><p className="eyebrow">{m.admin.boardsEyebrow}</p><h1>{m.admin.boardsTitle}</h1></div></div>
-    <fieldset className="board-control admin-view-control"><legend className="sr-only">{m.admin.viewLegend}</legend><button type="button" aria-pressed={!hiddenView} onClick={() => setHiddenView(false)}>{m.admin.activeBoardTab}</button><button type="button" aria-pressed={hiddenView} onClick={() => setHiddenView(true)}>{m.admin.excludedUsersTab}</button></fieldset>
-    <div className="tab-view" hidden={hiddenView}>
-      <div className="ranking-toolbar">
-        <fieldset className="board-control"><legend className="sr-only">{m.publicPage.boardLegend}</legend>{BOARD_ORDER.map((item) => <button key={item} type="button" aria-pressed={shown.board === item} onClick={() => select({ board: item })}>{m.boards[item].label}</button>)}</fieldset>
-        <fieldset className="period-control"><legend className="sr-only">{m.publicPage.periodLegend}</legend>{PERIOD_ORDER.map((item) => <button key={item} type="button" aria-pressed={shown.period === item} onClick={() => select({ period: item })}>{m.periods[item]}</button>)}</fieldset>
+  return <section className="admin-section admin-section--boards" aria-label={m.admin.boardsRegion}>
+    <div className="admin-heading"><div><p className="eyebrow admin-eyebrow admin-eyebrow--coral">{m.admin.boardsEyebrow}</p><h1>{m.admin.boardsTitle}</h1></div></div>
+    <fieldset className="board-control admin-view-control" ref={viewControlRef} data-active-view={hiddenView ? 'excluded' : 'active'}>
+      <legend className="sr-only">{m.admin.viewLegend}</legend>
+      <span
+        className="admin-view-glider"
+        aria-hidden="true"
+        style={viewThumbStyle}
+      />
+      <button type="button" data-view-tab="active" aria-pressed={!hiddenView} onClick={() => setHiddenView(false)}><span className="admin-view-dot" aria-hidden="true" />{m.admin.activeBoardTab}</button>
+      <button type="button" data-view-tab="excluded" aria-pressed={hiddenView} onClick={() => setHiddenView(true)}><span className="admin-view-dot" aria-hidden="true" />{m.admin.excludedUsersTab}</button>
+    </fieldset>
+    <div className="tab-view admin-board-stage" data-board={shown.board} hidden={hiddenView}>
+      <div className="ranking-toolbar admin-spotlight" onPointerEnter={primeSpotlight} onPointerMove={trackSpotlight} onPointerLeave={clearSpotlight}>
+        <fieldset className="board-control admin-board-pills" ref={boardControlRef}>
+          <legend className="sr-only">{m.publicPage.boardLegend}</legend>
+          <span
+            className="admin-board-glider"
+            aria-hidden="true"
+            style={boardThumbStyle}
+          />
+          {BOARD_ORDER.map((item) => <button key={item} type="button" data-board-option={item} aria-pressed={shown.board === item} onClick={() => select({ board: item })}><BoardIcon board={item} className="board-option-icon" />{m.boards[item].label}</button>)}
+        </fieldset>
+        <fieldset className="period-control admin-period-pills" ref={periodControlRef}>
+          <legend className="sr-only">{m.publicPage.periodLegend}</legend>
+          <span
+            className="admin-period-glider"
+            aria-hidden="true"
+            style={periodThumbStyle}
+          />
+          {PERIOD_ORDER.map((item) => <button key={item} type="button" aria-pressed={shown.period === item} onClick={() => select({ period: item })}>{m.periods[item]}</button>)}
+        </fieldset>
       </div>
       {syncErrorMessage && <p className="admin-error admin-sync-error" role="alert">{syncErrorMessage}</p>}
       <LeaderboardView quietSwitch board={board} period={period} result={result} headingAction={<>{session.models_refresh_enabled && <button className="admin-button admin-refresh" type="button" disabled={syncingModels} onClick={() => void syncModels()}>{syncLabel}</button>}<button className="admin-button admin-refresh" type="button" disabled={!!busy} onClick={() => setSelection((old) => ({ ...old, version: old.version + 1 }))}>{m.admin.refreshButton}</button></>} renderAction={(entry, generatedAt, stale) => <button className="admin-button admin-button--danger admin-button--moderation" type="button" disabled={!!busy || stale} onClick={() => setTarget({ entry, generatedAt })}>{busy === entry.client_id ? m.admin.excludingBusy : m.admin.excludeButton}</button>} />
     </div>
     <div className="tab-view" hidden={!hiddenView}><Users session={session} hiddenOnly active={active && hiddenView} onExpired={onExpired} /></div>
-    {target && <ConfirmDialog title={m.admin.excludeConfirmTitle(target.entry.display_name)} detail={m.admin.excludeConfirmDetail} onCancel={() => setTarget(null)} onConfirm={() => hide(target.entry, target.generatedAt)} />}
+    {target && <ConfirmDialog title={m.admin.excludeConfirmTitle(target.entry.display_name)} detail={m.admin.excludeConfirmDetail} tone="danger" onCancel={() => setTarget(null)} onConfirm={() => hide(target.entry, target.generatedAt)} />}
   </section>
 }

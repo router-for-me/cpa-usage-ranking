@@ -18,10 +18,16 @@ export function formatCount(value: string): string {
   return `${scaled / 100n}.${String(scaled % 100n).padStart(2, '0')} ${units[index].suffix}`
 }
 
-export function formatCurrency(value: string): string {
-  if (!/^\d+(?:\.\d+)?$/.test(value)) return value
+// 将十进制美元字符串精确解析为美分整数（BigInt），避免超大金额在比例计算时损失 Number 精度。
+export function parseCurrencyCents(value: string | null | undefined): bigint | null {
+  if (!value || !/^\d+(?:\.\d+)?$/.test(value)) return null
   const [wholeRaw, fraction = ''] = value.split('.')
-  const cents = BigInt(wholeRaw) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2))
+  return BigInt(wholeRaw) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2))
+}
+
+export function formatCurrency(value: string): string {
+  const cents = parseCurrencyCents(value)
+  if (cents === null) return value
   const whole = cents / 100n
   if (whole < 1000000n) {
     return `$${whole.toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`

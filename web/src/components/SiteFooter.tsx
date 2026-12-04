@@ -8,14 +8,16 @@ export function SiteFooter() {
   const { m } = useI18n()
   return (
     <footer className="site-footer page-width">
-      <div className="footer-line">
+      <div className="footer-left">
         <span className="footer-brand">
-          <img className="project-icon" src="/assets/brand/logo.svg" width="16" height="16" alt="" />
+          <img className="project-icon" src="/assets/brand/logo.svg" width="13" height="13" alt="" />
           <span>© 2026 CPA Usage Ranking</span>
         </span>
-        <span aria-hidden="true">·</span>
-        <a href={LICENSE_URL} target="_blank" rel="noreferrer">License</a>
-        <span aria-hidden="true">·</span>
+        <span className="footer-sep" aria-hidden="true">·</span>
+        <span className="footer-tagline">{m.footer.tagline}</span>
+      </div>
+      <div className="footer-links">
+        <a className="footer-license" href={LICENSE_URL} target="_blank" rel="noreferrer">License</a>
         <a className="footer-github" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noreferrer" aria-label={m.footer.githubAria}>
           <GitHubIcon />
         </a>

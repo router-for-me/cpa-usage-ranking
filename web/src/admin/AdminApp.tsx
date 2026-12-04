@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Board } from '../api/leaderboards'
+import { clearSpotlight, primeSpotlight, trackSpotlight, useSlidingIndicator } from '../hooks/useKineticMotion'
 import { formatLocalizedError, useI18n } from '../i18n'
 import { Leaderboards } from './Leaderboards'
 import { AdminError, adminRequest, csrfRequest, jsonRequest, type AdminSession } from './api'
@@ -32,12 +34,38 @@ function Login() {
     } catch (err) { setError(err ?? true); setBusy(false) }
   }
   useEffect(() => { if (error != null) errorRef.current?.focus() }, [error])
-  return <section className="admin-card admin-login" aria-labelledby="login-title">
-    <p className="eyebrow">{m.admin.loginEyebrow}</p><h1 id="login-title">{m.admin.loginTitle}</h1>
+  return <section
+    className="admin-card admin-spotlight admin-login"
+    aria-labelledby="login-title"
+    onPointerEnter={primeSpotlight}
+    onPointerMove={trackSpotlight}
+    onPointerLeave={clearSpotlight}
+  >
+    <div className="admin-login-header">
+      <span className="admin-vault-emblem" aria-hidden="true">
+        <svg viewBox="0 0 18 18" width="16" height="16" fill="none" focusable="false">
+          <path d="M9 1.75L15 4.2V8.8C15 12.45 12.45 15.15 9 16.25C5.55 15.15 3 12.45 3 8.8V4.2L9 1.75Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          <circle cx="9" cy="8.4" r="1.65" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M9 10.05V12.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      </span>
+      <span className="admin-prism-dots" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+      <p className="eyebrow">{m.admin.loginEyebrow}</p>
+    </div>
+    <h1 id="login-title">{m.admin.loginTitle}</h1>
     <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
-      <label htmlFor="username">{m.admin.usernameLabel}</label><input id="username" name="username" autoComplete="username" required maxLength={64} />
-      <label htmlFor="password">{m.admin.passwordLabel}</label><input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required maxLength={72} />
-      <label className="admin-check"><input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />{m.admin.showPassword}</label>
+      <div className="admin-field">
+        <label htmlFor="username">{m.admin.usernameLabel}</label>
+        <input id="username" name="username" autoComplete="username" required maxLength={64} />
+      </div>
+      <div className="admin-field">
+        <label htmlFor="password">{m.admin.passwordLabel}</label>
+        <input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required maxLength={72} />
+      </div>
+      <label className="admin-check">
+        <input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+        <span>{m.admin.showPassword}</span>
+      </label>
       {errorMessage && <p className="admin-error" role="alert" tabIndex={-1} ref={errorRef}>{errorMessage}</p>}
       <button className="admin-button admin-button--primary" type="submit" disabled={busy}>{busy ? m.admin.signingIn : m.admin.signInButton}</button>
     </form>
@@ -49,14 +77,22 @@ export default function AdminApp() {
   const { session, error, refresh, accept } = useSession()
   const path = usePathname()
   const [busy, setBusy] = useState(false)
+  const [adminBoard, setAdminBoard] = useState<Board>('usage')
   const [actionError, setActionError] = useState<{ csrf?: string; error: unknown } | null>(null)
   const login = path === '/admin/login'
   const accounts = path === '/admin/accounts'
   const users = path === '/admin/users'
+  const activeTab = accounts ? 'accounts' : users ? 'users' : 'leaderboards'
   const visibleActionError = actionError && actionError.csrf === session?.csrf_token
     ? formatLocalizedError(actionError.error, (msg) => msg.admin.errors.network, locale)
     : ''
   const main = useRef<HTMLElement>(null)
+  const navRef = useRef<HTMLElement>(null)
+  const navGliderStyle = useSlidingIndicator(
+    navRef,
+    `${activeTab}:${locale}`,
+    `${Boolean(session?.authenticated && !login)}:${Boolean(session?.user?.owner)}`,
+  )
   useEffect(() => { main.current?.focus({ preventScroll: true }) }, [path])
   useEffect(() => {
     if (session?.enabled && !session.authenticated && !login) navigate('/admin/login', true)
@@ -70,19 +106,48 @@ export default function AdminApp() {
     catch (err) { if (!(err instanceof AdminError && err.status === 401)) { setActionError({ csrf, error: err ?? true }); void refresh() } }
     finally { setBusy(false) }
   }
-  return <div className="app-shell admin-shell">
+  return <div className="app-shell admin-shell" data-admin-view={login ? 'login' : activeTab} data-board={!login && activeTab === 'leaderboards' ? adminBoard : undefined}>
+    <div className="admin-aurora-canvas" aria-hidden="true">
+      <span className="admin-aurora-orb admin-aurora-orb--1" />
+      <span className="admin-aurora-orb admin-aurora-orb--2" />
+      <span className="admin-aurora-orb admin-aurora-orb--3" />
+    </div>
     <SiteHeader admin />
     <main id="admin-main" className="page-width admin-main" tabIndex={-1} ref={main}>
       {!session && !error && <div className="admin-list-placeholder" aria-hidden="true" />}
-      {error && <div role="alert"><p className="admin-error">{error}</p><button className="admin-button" onClick={() => void refresh()}>{m.admin.retrySessionButton}</button></div>}
-      {session && !session.enabled && <section className="admin-card"><h1>{m.admin.disabledTitle}</h1><Link className="primary-link" href="/">{m.admin.backToPublic}</Link></section>}
+      {error && <div className="admin-card admin-state-card" role="alert"><p className="admin-error">{error}</p><button className="admin-button" type="button" onClick={() => void refresh()}>{m.admin.retrySessionButton}</button></div>}
+      {session && !session.enabled && <section className="admin-card admin-state-card"><h1>{m.admin.disabledTitle}</h1><Link className="primary-link" href="/">{m.admin.backToPublic}</Link></section>}
       {session?.enabled && !session.authenticated && login && <Login />}
       {session?.authenticated && !login && <>
-        <div className="admin-nav-wrap"><nav className="admin-nav" aria-label={m.admin.navAria}><Link href="/admin/leaderboards" aria-current={!accounts && !users ? 'page' : undefined}>{m.admin.tabLeaderboards}</Link><Link href="/admin/users" aria-current={users ? 'page' : undefined}>{m.admin.tabUsers}</Link>{session.user?.owner && <Link href="/admin/accounts" aria-current={accounts ? 'page' : undefined}>{m.admin.tabAccounts}</Link>}</nav><div className="admin-identity"><span>{session.user?.username}</span><button className="logout-link" disabled={busy} onClick={() => void logout()}>{busy ? m.admin.signingOut : m.admin.signOut}</button></div></div>
-        {visibleActionError && <p className="admin-error" role="alert">{visibleActionError}</p>}
-        <div className="tab-view" hidden={accounts || users}><Leaderboards active={!accounts && !users} session={session} onExpired={refresh} /></div>
+        <div className="admin-nav-wrap" data-active-tab={activeTab}>
+          <nav className="admin-nav" ref={navRef} aria-label={m.admin.navAria}>
+            <span
+              className="admin-nav-glider"
+              aria-hidden="true"
+              style={navGliderStyle}
+            />
+            <Link href="/admin/leaderboards" data-admin-tab="leaderboards" aria-current={!accounts && !users ? 'page' : undefined}>
+              <span className="admin-nav-dot" aria-hidden="true" />
+              {m.admin.tabLeaderboards}
+            </Link>
+            <Link href="/admin/users" data-admin-tab="users" aria-current={users ? 'page' : undefined}>
+              <span className="admin-nav-dot" aria-hidden="true" />
+              {m.admin.tabUsers}
+            </Link>
+            {session.user?.owner && <Link href="/admin/accounts" data-admin-tab="accounts" aria-current={accounts ? 'page' : undefined}>
+              <span className="admin-nav-dot" aria-hidden="true" />
+              {m.admin.tabAccounts}
+            </Link>}
+          </nav>
+          <div className="admin-identity">
+            <span className="admin-user-chip"><i className="admin-user-dot" aria-hidden="true" />{session.user?.username}</span>
+            <button className="logout-link" type="button" disabled={busy} onClick={() => void logout()}>{busy ? m.admin.signingOut : m.admin.signOut}</button>
+          </div>
+        </div>
+        {visibleActionError && <p className="admin-error admin-action-alert" role="alert">{visibleActionError}</p>}
+        <div className="tab-view" hidden={accounts || users}><Leaderboards active={!accounts && !users} session={session} onExpired={refresh} onBoardChange={setAdminBoard} /></div>
         <div className="tab-view" hidden={!users}><Users active={users} session={session} onExpired={refresh} /></div>
-        {session.user?.owner ? <div className="tab-view" hidden={!accounts}><Accounts active={accounts} session={session} onExpired={refresh} /></div> : accounts && <section className="admin-card"><h1>{m.admin.forbiddenTitle}</h1><Link className="primary-link" href="/admin/leaderboards">{m.admin.backToBoards}</Link></section>}
+        {session.user?.owner ? <div className="tab-view" hidden={!accounts}><Accounts active={accounts} session={session} onExpired={refresh} /></div> : accounts && <section className="admin-card admin-state-card"><h1>{m.admin.forbiddenTitle}</h1><Link className="primary-link" href="/admin/leaderboards">{m.admin.backToBoards}</Link></section>}
       </>}
     </main>
     <SiteFooter />

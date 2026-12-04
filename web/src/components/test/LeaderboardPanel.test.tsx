@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '../../i18n'
@@ -7,7 +7,10 @@ import { LeaderboardPanel } from '../LeaderboardPanel'
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const catalog = { default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }, { avatar_id: 2, path: 'images/002.webp' }, { avatar_id: 3, path: 'https://evil.test/image' }] }
 const data = { board: 'usage', period: 'today', start: '2026-12-31', end: '2027-01-01', generated_at: '2026-12-31T12:00:00Z', entries: [{ rank: 1, client_id: '9007199254740993', display_name: '<script>alert(1)</script>', avatar_id: '2', metric: '9007199254740993' }] }
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  act(() => setLocale('en'))
+  vi.unstubAllGlobals()
+})
 
 describe('live leaderboard', () => {
   it('renders compact values without duplicate details, text names and avatar fallback', async () => {
@@ -50,10 +53,8 @@ describe('live leaderboard', () => {
       return found!
     })
     expect(githubImage.getAttribute('referrerpolicy')).toBe('no-referrer')
-    // GitHub avatar fails while /avatars/catalog.json is still pending: hides broken img until catalog arrives.
     fireEvent.error(githubImage)
     expect(container.querySelector('.avatar img')).toBeNull()
-    // Once catalog loads, Avatar automatically transitions to the seat's catalog avatar_id (002), then default (001), then BrandMark.
     act(() => resolveCatalog(json(catalog)))
     const seatFallback = await waitFor(() => {
       const found = container.querySelector('.avatar img') as HTMLImageElement | null
@@ -88,29 +89,29 @@ describe('live leaderboard', () => {
 
   it('cancels superseded requests and never labels old data as the new board', async () => {
     const pending = new Map<string, { resolve: (response: Response) => void; signal: AbortSignal }>()
-    const overall = { ...data, board: 'overall', entries: [{ ...data.entries[0], display_name: 'Old Overall', metric: '12.34' }] }
-    const success = { ...overall, board: 'success', entries: [{ ...overall.entries[0], display_name: 'New Reliability', metric: '20.65' }] }
+    const usage = { ...data, board: 'usage', entries: [{ ...data.entries[0], display_name: 'Old Usage', metric: '12345' }] }
+    const success = { ...usage, board: 'success', entries: [{ ...usage.entries[0], display_name: 'New Stability', metric: '20.65' }] }
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('avatars')) return Promise.resolve(json(catalog))
-      if (url.includes('/overall/')) return Promise.resolve(json(overall))
+      if (url.includes('/usage/')) return Promise.resolve(json(usage))
       return new Promise<Response>((resolve) => pending.set(url, { resolve, signal: init!.signal as AbortSignal }))
     }))
-    const view = render(<LeaderboardPanel board="overall" period="today" />)
-    expect(await screen.findByText('Old Overall')).toBeVisible()
-    view.rerender(<LeaderboardPanel board="usage" period="today" />)
-    await waitFor(() => expect(pending.has('/v1/leaderboards/usage/today')).toBe(true))
-    expect(screen.getByRole('heading', { name: /Today · Overall/ })).toHaveTextContent('Previous result')
-    expect(screen.queryByRole('heading', { name: /Today · Token Usage/ })).not.toBeInTheDocument()
+    const view = render(<LeaderboardPanel board="usage" period="today" />)
+    expect(await screen.findByText('Old Usage')).toBeVisible()
+    view.rerender(<LeaderboardPanel board="cost" period="today" />)
+    await waitFor(() => expect(pending.has('/v1/leaderboards/cost/today')).toBe(true))
+    expect(screen.getByRole('heading', { name: /Today · Token Usage/ })).toHaveTextContent('Previous result')
+    expect(screen.queryByRole('heading', { name: /Today · Total Cost/ })).not.toBeInTheDocument()
     view.rerender(<LeaderboardPanel board="success" period="today" />)
     await waitFor(() => expect(pending.has('/v1/leaderboards/success/today')).toBe(true))
-    expect(pending.get('/v1/leaderboards/usage/today')!.signal.aborted).toBe(true)
+    expect(pending.get('/v1/leaderboards/cost/today')!.signal.aborted).toBe(true)
     pending.get('/v1/leaderboards/success/today')!.resolve(json(success))
-    expect(await screen.findByText('New Reliability')).toBeVisible()
-    pending.get('/v1/leaderboards/usage/today')!.resolve(json(data))
-    await waitFor(() => expect(screen.getByText('New Reliability')).toBeVisible())
+    expect(await screen.findByText('New Stability')).toBeVisible()
+    pending.get('/v1/leaderboards/cost/today')!.resolve(json({ ...data, board: 'cost', entries: [{ ...data.entries[0], metric: '99.99' }] }))
+    await waitFor(() => expect(screen.getByText('New Stability')).toBeVisible())
     expect(screen.queryByText('<script>alert(1)</script>')).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Reliability Score' })).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: 'Stability Score' })).toBeVisible()
     expect(screen.getByTitle('20.65 pts')).toHaveTextContent('20.65 pts')
     expect(document.querySelector('.metric-unit')).toHaveTextContent('pts')
   })
@@ -120,9 +121,9 @@ describe('live leaderboard', () => {
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       if (String(input).includes('avatars')) return Promise.resolve(json(catalog))
       calls++
-      return Promise.resolve(calls === 1 ? json({}, 503) : json({ ...data, board: 'overall', entries: [{ ...data.entries[0], metric: '42.50' }] }))
+      return Promise.resolve(calls === 1 ? json({}, 503) : json({ ...data, board: 'success', entries: [{ ...data.entries[0], metric: '42.50' }] }))
     }))
-    render(<LeaderboardPanel board="overall" period="today" />)
+    render(<LeaderboardPanel board="success" period="today" />)
     expect(await screen.findByText(/Leaderboard cache is not ready yet/)).toBeVisible()
     expect(screen.queryByText('Waiting for first usage report')).not.toBeInTheDocument()
     act(() => setLocale('zh'))
@@ -136,13 +137,15 @@ describe('live leaderboard', () => {
     expect(document.querySelector('.metric-unit')).toHaveTextContent('分')
   })
 
-  it('renders total cost board with formatted USD amounts, exact tooltip, and bilingual labels', async () => {
+  it('renders total cost board with formatted USD amounts, exact tooltip, BigInt ratios, and bilingual labels', async () => {
     const costData = {
       ...data,
       board: 'cost',
       entries: [
-        { rank: 1, client_id: '1', display_name: 'BigSpender', avatar_id: '1', metric: '1234567.89' },
-        { rank: 2, client_id: '2', display_name: 'NormalSpender', avatar_id: '2', metric: '1234.56' },
+        { rank: 1, client_id: '1', display_name: 'MegaSpender', avatar_id: '1', metric: '9007199254740994.00' },
+        { rank: 2, client_id: '2', display_name: 'HalfSpender', avatar_id: '2', metric: '4503599627370497.00' },
+        { rank: 3, client_id: '3', display_name: 'BigSpender', avatar_id: '1', metric: '1234567.89' },
+        { rank: 4, client_id: '4', display_name: 'NormalSpender', avatar_id: '2', metric: '1234.56' },
       ],
     }
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : costData))))
@@ -151,10 +154,359 @@ describe('live leaderboard', () => {
     expect(screen.getByRole('columnheader', { name: 'Total Cost' })).toBeVisible()
     expect(screen.getByTitle('$1,234,567.89 USD')).toHaveTextContent('$1.23 M')
     expect(screen.getByTitle('$1,234.56 USD')).toHaveTextContent('$1,234.56')
-    expect(Array.from(container.querySelectorAll('.metric-unit')).map((el) => el.textContent)).toEqual(['$', 'M', '$'])
+    const costCells = Array.from(container.querySelectorAll<HTMLElement>('td.metric-value'))
+    expect(costCells.map((cell) => cell.style.getPropertyValue('--metric-ratio'))).toEqual(['1.000', '0.500', '0.060', '0.060'])
+    const normalSpenderRow = screen.getByRole('row', { name: /NormalSpender/ })
+    expect(Array.from(normalSpenderRow.querySelectorAll('.metric-unit')).map((el) => el.textContent)).toEqual(['$'])
+    const bigSpenderRow = screen.getByRole('row', { name: /BigSpender/ })
+    expect(Array.from(bigSpenderRow.querySelectorAll('.metric-unit')).map((el) => el.textContent)).toEqual(['$', 'M'])
     act(() => setLocale('zh'))
-    expect(screen.getByRole('heading', { name: '今日 · 总价榜' })).toBeVisible()
-    expect(screen.getByRole('columnheader', { name: '总价' })).toBeVisible()
-    act(() => setLocale('en'))
+    expect(screen.getByRole('heading', { name: '今日 · 价格' })).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: '预估总价' })).toBeVisible()
+  })
+
+  it('renders Top-3 medals, BigInt-safe and TTFT-inverted telemetry ratios across boards', async () => {
+    const usageBoard = {
+      ...data,
+      board: 'usage',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Gold', avatar_id: '1', metric: '9007199254740994' },
+        { rank: 2, client_id: '2', display_name: 'Silver', avatar_id: '1', metric: '4503599627370497' },
+        { rank: 3, client_id: '3', display_name: 'Bronze', avatar_id: '1', metric: '0' },
+        { rank: 4, client_id: '4', display_name: 'Fourth', avatar_id: '1', metric: '1' },
+      ],
+    }
+    const ttftBoard = {
+      ...data,
+      board: 'ttft',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Fastest', avatar_id: '1', metric: '10.00' },
+        { rank: 2, client_id: '2', display_name: 'Slowest', avatar_id: '1', metric: '100.00' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('/ttft/')) return Promise.resolve(json(ttftBoard))
+      return Promise.resolve(json(usageBoard))
+    }))
+
+    const view = render(<LeaderboardPanel board="usage" period="today" />)
+    await screen.findByText('Gold')
+    expect(view.container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'usage')
+    const badges = Array.from(view.container.querySelectorAll('.rank-number'))
+    expect(badges[0]).toHaveClass('rank-leading', 'rank-1')
+    expect(badges[1]).toHaveClass('rank-leading', 'rank-2')
+    expect(badges[2]).toHaveClass('rank-leading', 'rank-3')
+    expect(badges[3]).not.toHaveClass('rank-leading')
+
+    const usageCells = Array.from(view.container.querySelectorAll<HTMLElement>('td.metric-value'))
+    expect(usageCells.map((cell) => cell.style.getPropertyValue('--metric-ratio'))).toEqual(['1.000', '0.500', '0', '0.060'])
+    expect(view.container.querySelectorAll('.metric-bar[aria-hidden="true"]')).toHaveLength(4)
+
+    view.rerender(<LeaderboardPanel board="ttft" period="today" />)
+    await screen.findByText('Fastest')
+    expect(view.container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'ttft')
+    const ttftRatios = Array.from(view.container.querySelectorAll<HTMLElement>('td.metric-value')).map((cell) => Number(cell.style.getPropertyValue('--metric-ratio')))
+    expect(ttftRatios[0]).toBe(1)
+    expect(ttftRatios[1]).toBeCloseTo(0.18, 2)
+    expect(ttftRatios[0]).toBeGreaterThan(ttftRatios[1])
+  })
+
+  it('opens Cross-Board 5-Axis SVG Radar inspector from any board and falls back to 3-bar benchmark if sibling fetches fail', async () => {
+    const crossBoardFixtures: Record<string, unknown> = {
+      usage: { ...data, board: 'usage', entries: [{ rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '9007199254740994' }, { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '4503599627370497' }] },
+      cost: { ...data, board: 'cost', entries: [{ rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '2400.50' }, { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '1200.25' }] },
+      cache: { ...data, board: 'cache', entries: [{ rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '82.50' }] },
+      success: { ...data, board: 'success', entries: [{ rank: 1, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '99.40' }, { rank: 2, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '96.10' }] },
+      ttft: { ...data, board: 'ttft', entries: [{ rank: 1, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '85.00' }, { rank: 2, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '140.00' }] },
+    }
+    let failSiblings = false
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'cost'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      if (failSiblings && board !== 'cost') return Promise.resolve(json({}, 503))
+      return Promise.resolve(json(crossBoardFixtures[board]))
+    }))
+
+    const user = userEvent.setup()
+    const view = render(<LeaderboardPanel board="cost" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    expect(screen.getByText('50.0% of #1')).toBeVisible()
+
+    // Inspect Beta (client_id '2'): ranked on 4 boards, absent on cache.
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 2 Beta telemetry' }))
+    const inspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(await within(inspector).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    const standingTiles = Array.from(inspector.querySelectorAll<HTMLElement>('[data-standing-board]'))
+    expect(standingTiles.map((el) => el.dataset.standingBoard)).toEqual(['usage', 'cost', 'cache', 'success', 'ttft'])
+    expect(within(standingTiles[1]).getByText('#2')).toBeVisible()
+    expect(within(standingTiles[1]).getByText('$1,200.25')).toBeVisible()
+    expect(within(standingTiles[2]).getByText('Unranked')).toBeVisible()
+    expect(within(standingTiles[2]).getByText('—')).toBeVisible()
+    expect(within(standingTiles[3]).getByText('#1')).toBeVisible()
+    expect(inspector.querySelector('.radar-leader-poly')).not.toBeNull()
+
+    // Fallback check when sibling boards fail to load.
+    failSiblings = true
+    view.unmount()
+    render(<LeaderboardPanel board="cost" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const fallbackInspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(await within(fallbackInspector).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
+    expect(within(fallbackInspector).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
+  })
+
+  it('opens the telemetry inspector via keyboard for filtered rank-4 participants in both Stream and Bento views', async () => {
+    const fourEntries = {
+      ...data,
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '900' },
+        { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '700' },
+        { rank: 3, client_id: '3', display_name: 'Gamma', avatar_id: '1', metric: '300' },
+        { rank: 4, client_id: '4', display_name: 'Delta', avatar_id: '2', metric: '100' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(fourEntries))
+    }))
+
+    const user = userEvent.setup()
+    render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+
+    await user.type(screen.getByRole('searchbox', { name: 'Filter participants by name' }), 'Delta')
+    expect(screen.queryByRole('region', { name: 'Top 3 podium' })).not.toBeInTheDocument()
+
+    const streamTrigger = screen.getByRole('button', { name: 'Delta' })
+    streamTrigger.focus()
+    await user.keyboard('{Enter}')
+    const streamDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(within(streamDialog).getByRole('heading', { name: 'Delta' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(streamTrigger).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Bento' }))
+    const bentoTrigger = screen.getByRole('button', { name: 'Delta' })
+    bentoTrigger.focus()
+    await user.keyboard('{Enter}')
+    expect(within(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).getByRole('heading', { name: 'Delta' })).toBeVisible()
+    await user.keyboard('{Escape}')
+
+    // Clicking the button directly must not double-toggle the dialog shut.
+    await user.click(bentoTrigger)
+    expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
+  })
+
+  it('falls back to single-board benchmark with true even-count median when sibling boards roll into a new UTC window', async () => {
+    const dayOneUsage = {
+      ...data,
+      board: 'usage',
+      start: '2026-12-03',
+      end: '2026-12-04',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '900' },
+        { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '700' },
+        { rank: 3, client_id: '3', display_name: 'Gamma', avatar_id: '1', metric: '300' },
+        { rank: 4, client_id: '4', display_name: 'Delta', avatar_id: '2', metric: '100' },
+      ],
+    }
+    const user = userEvent.setup()
+    // Sibling mismatch on either start alone or end alone must fall back to Field Benchmark.
+    for (const siblingWindow of [
+      { start: '2026-12-04', end: '2026-12-04' },
+      { start: '2026-12-03', end: '2026-12-05' },
+    ]) {
+      const fetcher = vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('avatars')) return Promise.resolve(json(catalog))
+        const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+        if (board === 'usage') return Promise.resolve(json(dayOneUsage))
+        return Promise.resolve(json({ ...dayOneUsage, board, ...siblingWindow }))
+      })
+      vi.stubGlobal('fetch', fetcher)
+
+      const view = render(<LeaderboardPanel board="usage" period="today" arena />)
+      await screen.findByRole('region', { name: 'Top 3 podium' })
+      await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+
+      const usageDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+      expect(await within(usageDialog).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
+      await waitFor(() => {
+        const boardCalls = fetcher.mock.calls.filter(([input]) => String(input).includes('leaderboards/'))
+        expect(boardCalls).toHaveLength(5)
+      })
+      await Promise.resolve()
+      expect(within(usageDialog).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
+      const usageMedianRow = within(usageDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
+      expect(within(usageMedianRow).getByText('500')).toBeVisible()
+      view.unmount()
+    }
+
+    // Same UTC window with a newer routine generated_at still keeps the 5-axis radar active.
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      if (board === 'usage') return Promise.resolve(json(dayOneUsage))
+      return Promise.resolve(json({ ...dayOneUsage, board, generated_at: '2026-12-03T12:05:00Z' }))
+    }))
+    const sameWindowView = render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const sameWindowDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(await within(sameWindowDialog).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    sameWindowView.unmount()
+
+    // Even-count cost fallback uses exact BigInt cents (half-up).
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('leaderboards/cost/')) {
+        return Promise.resolve(json({
+          ...data,
+          board: 'cost',
+          entries: [
+            { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '2400.50' },
+            { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '1200.25' },
+          ],
+        }))
+      }
+      return Promise.resolve(json({}, 503))
+    }))
+    const costView = render(<LeaderboardPanel board="cost" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const costDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const costMedianRow = within(costDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
+    expect(within(costMedianRow).getByText('$1,800.38')).toBeVisible()
+
+    // Even-count TTFT fallback averages the two middle durations.
+    costView.unmount()
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('leaderboards/ttft/')) {
+        return Promise.resolve(json({
+          ...data,
+          board: 'ttft',
+          entries: [
+            { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '100.00' },
+            { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '300.00' },
+          ],
+        }))
+      }
+      return Promise.resolve(json({}, 503))
+    }))
+    render(<LeaderboardPanel board="ttft" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const ttftDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const ttftMedianRow = within(ttftDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
+    expect(within(ttftMedianRow).getByText('200 ms')).toBeVisible()
+  })
+
+  it('rebinds view-mode sliding indicator resize listener once entries finish loading', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(data))
+    }))
+
+    const { container } = render(<LeaderboardPanel board="usage" period="today" arena />)
+    const streamBtn = await screen.findByRole('button', { name: 'Stream' })
+    let width = 60
+    Object.defineProperties(streamBtn, {
+      offsetLeft: { configurable: true, get: () => 4 },
+      offsetTop: { configurable: true, get: () => 4 },
+      offsetWidth: { configurable: true, get: () => width },
+      offsetHeight: { configurable: true, get: () => 30 },
+    })
+
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    const thumb = container.querySelector<HTMLElement>('.view-mode-thumb')!
+    expect(thumb.style.width).toBe('60px')
+
+    width = 93
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(thumb.style.width).toBe('93px')
+  })
+
+  it('computes exact percentile chips for 100-entry boards without floating-point overshoot', async () => {
+    const fullBoard = {
+      ...data,
+      entries: Array.from({ length: 100 }, (_, idx) => ({
+        rank: idx + 1,
+        client_id: String(idx + 1),
+        display_name: `Node ${idx + 1}`,
+        avatar_id: '1',
+        metric: String(1000 - idx),
+      })),
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(fullBoard))
+    }))
+
+    const user = userEvent.setup()
+    render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('region', { name: 'Top 3 podium' })
+
+    for (const rank of [7, 14, 28]) {
+      await user.click(screen.getByRole('button', { name: `Node ${rank}` }))
+      const dialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+      expect(within(dialog).getByText(`Top ${rank}%`)).toBeVisible()
+      await user.keyboard('{Escape}')
+    }
+  })
+
+  it('excludes the sliding thumb element from ResizeObserver so width transitions stay animated', async () => {
+    const observed = new Set<Element>()
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element) { observed.add(target) }
+      unobserve(target: Element) { observed.delete(target) }
+      disconnect() { observed.clear() }
+    })
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(data))
+    }))
+
+    const user = userEvent.setup()
+    const { container } = render(<LeaderboardPanel board="usage" period="today" arena />)
+    const streamBtn = await screen.findByRole('button', { name: 'Stream' })
+    const bentoBtn = screen.getByRole('button', { name: 'Bento' })
+    const switchGroup = container.querySelector('.view-mode-switch')!
+    const thumb = container.querySelector<HTMLElement>('.view-mode-thumb')!
+
+    expect(observed.has(switchGroup)).toBe(true)
+    expect(observed.has(streamBtn)).toBe(true)
+    expect(observed.has(bentoBtn)).toBe(true)
+    expect(observed.has(thumb)).toBe(false)
+
+    Object.defineProperties(streamBtn, {
+      offsetLeft: { configurable: true, get: () => 4 },
+      offsetTop: { configurable: true, get: () => 4 },
+      offsetWidth: { configurable: true, get: () => 60 },
+      offsetHeight: { configurable: true, get: () => 30 },
+    })
+    Object.defineProperties(bentoBtn, {
+      offsetLeft: { configurable: true, get: () => 64 },
+      offsetTop: { configurable: true, get: () => 4 },
+      offsetWidth: { configurable: true, get: () => 92 },
+      offsetHeight: { configurable: true, get: () => 30 },
+    })
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    await user.click(bentoBtn)
+    expect(thumb.style.width).toBe('92px')
+    expect(thumb.style.transition).not.toBe('none')
   })
 })

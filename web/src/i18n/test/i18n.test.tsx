@@ -10,6 +10,8 @@ function Probe() {
     <div>
       <LanguageSwitcher />
       <p data-testid="locale">{locale}</p>
+      <span data-testid="live-badge">{m.nav.liveBadge}</span>
+      <span data-testid="summary-page">{m.admin.usersSummaryPage}</span>
       <h1>{m.publicPage.title}</h1>
     </div>
   )
@@ -27,14 +29,18 @@ it('defaults to English, syncs html lang, and persists language toggles', async 
 
   expect(getLocale()).toBe('en')
   expect(document.documentElement.lang).toBe('en')
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA Usage')
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Usage')
+  expect(screen.getByTestId('live-badge')).toHaveTextContent('UTC LIVE')
+  expect(screen.getByTestId('summary-page')).toHaveTextContent('Current Page')
   expect(screen.getByRole('button', { name: 'Switch language to English' })).toHaveAttribute('aria-pressed', 'true')
 
   await user.click(screen.getByRole('button', { name: 'Switch language to Chinese' }))
   expect(getLocale()).toBe('zh')
   expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh')
   expect(document.documentElement.lang).toBe('zh-CN')
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA 用量榜')
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('用量榜')
+  expect(screen.getByTestId('live-badge')).toHaveTextContent('UTC 实时')
+  expect(screen.getByTestId('summary-page')).toHaveTextContent('当前页席位')
   expect(screen.getByRole('button', { name: '切换为中文' })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -63,7 +69,7 @@ it('preserves the in-memory locale when localStorage remains readable but setIte
     expect(getLocale()).toBe('zh')
     expect(document.documentElement.lang).toBe('zh-CN')
     expect(screen.getByTestId('locale')).toHaveTextContent('zh')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA 用量榜')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('用量榜')
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en')
 
     await user.click(screen.getByRole('button', { name: '切换为英文' }))
@@ -71,7 +77,7 @@ it('preserves the in-memory locale when localStorage remains readable but setIte
     expect(getLocale()).toBe('en')
     expect(document.documentElement.lang).toBe('en')
     expect(screen.getByTestId('locale')).toHaveTextContent('en')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CPA Usage')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Usage')
   } finally {
     setItemSpy.mockRestore()
   }
