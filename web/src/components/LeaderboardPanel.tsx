@@ -45,7 +45,9 @@ export function LeaderboardView({
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const viewModeRef = useRef<HTMLDivElement | null>(null)
   const viewModeThumbRef = useRef<HTMLSpanElement | null>(null)
-  const hasViewModeSwitch = isPublicArena && Boolean(data?.entries.length)
+  const deferredData = useDeferredValue(data)
+  const sheetData = deferredData ?? data
+  const hasViewModeSwitch = isPublicArena && Boolean(sheetData?.entries.length)
   useSlidingIndicator(
     viewModeRef,
     viewModeThumbRef,
@@ -53,14 +55,12 @@ export function LeaderboardView({
     `${locale}:${hasViewModeSwitch}`,
   )
 
-  const deferredData = useDeferredValue(data)
-  const tableData = deferredData ?? data
   const trimmedQuery = isPublicArena ? deferredFilterQuery.trim().toLowerCase() : ''
   const filteredEntries = useMemo(() => {
-    if (!tableData) return []
-    if (!trimmedQuery) return tableData.entries
-    return tableData.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
-  }, [tableData, trimmedQuery])
+    if (!sheetData) return []
+    if (!trimmedQuery) return sheetData.entries
+    return sheetData.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
+  }, [sheetData, trimmedQuery])
 
   const inspectedEntry = useMemo(() => {
     if (!isPublicArena || !data || !inspectedId) return null
@@ -104,8 +104,7 @@ export function LeaderboardView({
     setInspectedId(null)
   }, [])
 
-  const tableLagging = Boolean(data && tableData && tableData !== data)
-  const sheetData = tableData ?? data
+  const tableLagging = Boolean(data && sheetData && sheetData !== data)
   const previous = sheetData && (loading || error || tableLagging || sheetData.board !== board || sheetData.period !== period)
   const isPendingSwitch = Boolean(quietSwitch && loading && data && (data.board !== board || data.period !== period))
   const generatedAt = sheetData?.generated_at ?? ''

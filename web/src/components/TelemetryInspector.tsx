@@ -284,6 +284,7 @@ export function TelemetryInspector({
   const { locale, m } = useI18n()
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
+  const initialClientIdRef = useRef(entry.client_id)
   const currentIndex = data.entries.findIndex((item) => item.client_id === entry.client_id)
   const prevEntry = currentIndex > 0 ? data.entries[currentIndex - 1] : null
   const nextEntry = currentIndex >= 0 && currentIndex < data.entries.length - 1 ? data.entries[currentIndex + 1] : null
@@ -333,8 +334,9 @@ export function TelemetryInspector({
     if (!element) return
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const openedPodiumId = trigger?.dataset.podiumClientId ?? null
-    const openedListId = !openedPodiumId && trigger?.id.startsWith('participant-')
-      ? trigger.id.slice('participant-'.length)
+    // 点击整行非按钮区域时 activeElement 为 body，回退记录本次打开的选手 ID，关闭后可从该选手继续键盘导航。
+    const openedListId = !openedPodiumId
+      ? (trigger?.id.startsWith('participant-') ? trigger.id.slice('participant-'.length) : initialClientIdRef.current)
       : null
     if (!element.open) element.showModal()
     closeBtnRef.current?.focus({ preventScroll: true })

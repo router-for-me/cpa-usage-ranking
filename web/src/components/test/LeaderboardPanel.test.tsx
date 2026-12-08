@@ -566,4 +566,43 @@ describe('live leaderboard', () => {
     expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus()
     expect(screen.getByRole('button', { name: 'Beta' })).not.toHaveFocus()
   })
+
+  it('rebinds view-mode slider from an empty board and restores focus to the row button after clicking a non-button cell', async () => {
+    const observed = new Set<Element>()
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element) { observed.add(target) }
+      unobserve(target: Element) { observed.delete(target) }
+      disconnect() { observed.clear() }
+    })
+
+    let populated = false
+    const alpha = { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '900' }
+    const beta = { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '800' }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      return Promise.resolve(json({ ...data, board, entries: populated ? [alpha, beta] : [] }))
+    }))
+
+    const user = userEvent.setup()
+    const view = render(<LeaderboardPanel board="usage" period="today" selectionVersion={0} arena />)
+    await screen.findByRole('heading', { name: 'Waiting for first usage report' })
+    expect(view.container.querySelector('.view-mode-switch')).toBeNull()
+
+    populated = true
+    clearLeaderboardCache()
+    view.rerender(<LeaderboardPanel board="cost" period="today" selectionVersion={1} arena />)
+    const streamBtn = await screen.findByRole('button', { name: 'Stream' })
+    const switchGroup = view.container.querySelector('.view-mode-switch')!
+    expect(observed.has(switchGroup)).toBe(true)
+    expect(observed.has(streamBtn)).toBe(true)
+
+    // Clicking a non-button cell in Beta's row restores focus to Beta's button on Escape.
+    const betaRow = screen.getByRole('button', { name: 'Beta' }).closest('tr')!
+    await user.click(betaRow.querySelector('.rank-cell') as HTMLElement)
+    expect(within(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).getByRole('heading', { name: 'Beta' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'Beta' })).toHaveFocus()
+  })
 })
