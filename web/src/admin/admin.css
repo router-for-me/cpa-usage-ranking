@@ -1,55 +1,56 @@
 /* Kinetic Glass Console & Spotlight Bento Stylesheet */
 
 .admin-shell {
-  --admin-spring: var(--ease-spring, linear(0, 0.45 12%, 0.82 26%, 1.02 42%, 1.04 54%, 1.01 72%, 1));
+  --admin-spring: var(--ease-spring, cubic-bezier(0.22, 1.18, 0.36, 1));
   --admin-snappy: var(--ease-snappy, cubic-bezier(0.22, 1, 0.36, 1));
   position: relative;
   isolation: isolate;
   display: flex;
   flex-direction: column;
   background-color: var(--surface, #f6f8fb);
-  background-image: radial-gradient(rgba(15, 23, 42, 0.065) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-/* Living Aurora Ambient Canvas (zero flow layout impact) */
+/* Living Aurora Ambient Canvas (top-scoped, contain: strict, zero fixed-viewport scroll cost) */
 .admin-aurora-canvas {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 460px;
+  z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
 }
 
 .admin-aurora-orb {
   position: absolute;
   border-radius: 50%;
-  opacity: 0.92;
-  will-change: transform;
+  opacity: 0.9;
 }
 
 .admin-aurora-orb--1 {
-  width: 620px;
-  height: 480px;
-  top: -210px;
-  left: calc(12% - 90px);
+  width: 520px;
+  height: 380px;
+  top: -170px;
+  left: calc(12% - 80px);
   background: radial-gradient(closest-side, rgba(240, 82, 40, 0.13) 0%, transparent 100%);
 }
 
 .admin-aurora-orb--2 {
-  width: 600px;
-  height: 460px;
-  top: -190px;
-  right: calc(10% - 90px);
-  background: radial-gradient(closest-side, rgba(139, 92, 246, 0.15) 0%, transparent 100%);
+  width: 500px;
+  height: 360px;
+  top: -150px;
+  right: calc(10% - 80px);
+  background: radial-gradient(closest-side, rgba(139, 92, 246, 0.14) 0%, transparent 100%);
 }
 
 .admin-aurora-orb--3 {
-  width: 560px;
-  height: 440px;
-  bottom: -220px;
-  left: calc(38% - 90px);
-  background: radial-gradient(closest-side, rgba(6, 182, 212, 0.11) 0%, transparent 100%);
+  width: 460px;
+  height: 340px;
+  bottom: -180px;
+  left: calc(38% - 80px);
+  background: radial-gradient(closest-side, rgba(6, 182, 212, 0.1) 0%, transparent 100%);
 }
 
 .admin-shell[data-admin-view="users"] {
@@ -141,37 +142,31 @@
   --spot-rgb: 59, 130, 246;
 }
 
-/* Cursor-Tracking Spotlight Radial Sheen & Rim Mask (zero extra DOM nodes) */
+/* Cursor-Tracking GPU Spotlight Sheen (pure transform translate3d, zero mask-composite / zero repaint) */
 .admin-spotlight {
   --spot-rgb: 99, 56, 202;
+  --spot-x: 160px;
+  --spot-y: 80px;
   position: relative;
+  overflow: hidden;
+  contain: layout style paint;
 }
 
-.admin-spotlight::before,
 .admin-spotlight::after {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  top: -160px;
+  left: -160px;
+  width: 320px;
+  height: 320px;
+  z-index: 1;
+  border-radius: 50%;
   pointer-events: none;
   opacity: 0;
+  background: radial-gradient(circle, rgba(var(--spot-rgb), 0.1) 0%, transparent 68%);
+  transform: translate3d(var(--spot-x), var(--spot-y), 0);
 }
 
-.admin-spotlight::after {
-  z-index: 1;
-  background: radial-gradient(380px circle at var(--spot-x, 50%) var(--spot-y, 0%), rgba(var(--spot-rgb), 0.075), transparent 65%);
-}
-
-.admin-spotlight::before {
-  z-index: 2;
-  padding: 1px;
-  background: radial-gradient(240px circle at var(--spot-x, 50%) var(--spot-y, 0%), rgba(var(--spot-rgb), 0.52), transparent 72%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-
-.admin-spotlight[data-spot-active="true"]::before,
 .admin-spotlight[data-spot-active="true"]::after {
   opacity: 1;
 }
@@ -571,7 +566,7 @@
   font-size: 14px;
 }
 
-/* Floating Glassmorphic Spring-Sliding Console Dock */
+/* Floating Translucent Spring-Sliding Console Dock (zero backdrop-filter readback) */
 .admin-nav-wrap {
   --dock-border: var(--prism-coral-border, #fbd2c4);
   --dock-glow: rgba(240, 82, 40, 0.14);
@@ -583,15 +578,13 @@
   gap: 10px 16px;
   margin-bottom: 26px;
   padding: 6px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.94);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
-  backdrop-filter: blur(12px) saturate(1.5);
+  background: rgba(255, 255, 255, 0.94);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
     0 0 0 1px rgba(15, 23, 42, 0.065),
-    0 14px 32px -14px rgba(15, 23, 42, 0.11);
+    0 12px 24px -14px rgba(15, 23, 42, 0.11);
 }
 
 .admin-nav-wrap[data-active-tab="users"] {
@@ -629,6 +622,8 @@
     0 1px 2px rgba(15, 23, 42, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
   pointer-events: none;
+  opacity: 0;
+  transform-origin: top left;
   will-change: transform;
 }
 
@@ -834,6 +829,8 @@
   background: var(--surface-raised, #ffffff);
   box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.04);
   pointer-events: none;
+  opacity: 0;
+  transform-origin: top left;
   will-change: transform;
 }
 
@@ -924,6 +921,8 @@
   background: var(--board-soft, #fff1ec);
   box-shadow: 0 4px 12px -3px rgba(var(--spot-rgb, 240, 82, 40), 0.18);
   pointer-events: none;
+  opacity: 0;
+  transform-origin: top left;
   will-change: transform;
 }
 
@@ -1007,6 +1006,8 @@
   background: #ffffff;
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
   pointer-events: none;
+  opacity: 0;
+  transform-origin: top left;
   will-change: transform;
 }
 
@@ -1093,8 +1094,8 @@
 }
 
 @media (max-width: 760px) {
-  .leaderboard-table .leaderboard-group .leaderboard-row td.admin-row-action,
-  .leaderboard-table .leaderboard-group .leaderboard-row td.admin-row-action:last-child {
+  .leaderboard-table .leaderboard-row.leaderboard-group td.admin-row-action,
+  .leaderboard-table .leaderboard-row.leaderboard-group td.admin-row-action:last-child {
     grid-column: 2 / -1;
     grid-row: 3;
     padding-inline: 0;
@@ -1623,38 +1624,31 @@
 /* Kinetic Spring Physics & Reduced-Motion Discipline */
 @media (prefers-reduced-motion: no-preference) {
   .admin-aurora-orb {
-    transition: transform 680ms var(--admin-snappy);
+    transition: transform 420ms var(--admin-snappy);
   }
-  .admin-spotlight::before,
   .admin-spotlight::after {
-    transition: opacity 240ms var(--admin-snappy);
+    transition: opacity 180ms var(--admin-snappy);
   }
   .admin-nav-glider,
   .admin-view-glider,
   .admin-board-glider,
   .admin-period-glider {
     transition:
-      transform 340ms var(--admin-spring),
-      width 300ms var(--admin-spring),
-      height 260ms var(--admin-snappy),
-      background-color 200ms ease,
-      border-color 200ms ease,
-      box-shadow 200ms ease,
-      opacity 150ms ease;
+      transform 280ms var(--admin-spring),
+      opacity 120ms ease;
   }
   .admin-bento-meter > span {
-    transition: transform 340ms var(--admin-spring);
+    transition: transform 260ms var(--admin-snappy);
   }
   .admin-bento-tile {
-    transition: transform 240ms var(--admin-snappy), box-shadow 240ms var(--admin-snappy), border-color 240ms ease;
+    transition: transform 200ms var(--admin-snappy), border-color 180ms ease;
   }
   .admin-bento-tile:hover {
-    transform: translateY(-2px);
+    transform: translate3d(0, -2px, 0);
     border-color: var(--tile-border);
-    box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.12), var(--shadow-sm);
   }
   .confirm-dialog[open] {
-    animation: dialog-spring-in 380ms var(--admin-spring);
+    animation: dialog-spring-in 260ms var(--admin-snappy);
   }
   .admin-main input:not([type="checkbox"]),
   .admin-main select,
@@ -1663,7 +1657,7 @@
   .admin-shell .admin-view-control button,
   .admin-board-stage .board-control button[data-board-option],
   .admin-board-stage .admin-period-pills button {
-    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms var(--admin-snappy);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms var(--admin-snappy);
   }
   .admin-button--primary:hover:not(:disabled),
   .admin-button--danger-solid:hover:not(:disabled) {

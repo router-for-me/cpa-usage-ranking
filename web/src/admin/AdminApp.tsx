@@ -88,10 +88,12 @@ export default function AdminApp() {
     : ''
   const main = useRef<HTMLElement>(null)
   const navRef = useRef<HTMLElement>(null)
-  const navGliderStyle = useSlidingIndicator(
+  const navGliderRef = useRef<HTMLSpanElement>(null)
+  useSlidingIndicator(
     navRef,
-    `${activeTab}:${locale}`,
-    `${Boolean(session?.authenticated && !login)}:${Boolean(session?.user?.owner)}`,
+    navGliderRef,
+    activeTab,
+    `${locale}:${Boolean(session?.authenticated && !login)}:${Boolean(session?.user?.owner)}`,
   )
   useEffect(() => { main.current?.focus({ preventScroll: true }) }, [path])
   useEffect(() => {
@@ -122,9 +124,9 @@ export default function AdminApp() {
         <div className="admin-nav-wrap" data-active-tab={activeTab}>
           <nav className="admin-nav" ref={navRef} aria-label={m.admin.navAria}>
             <span
+              ref={navGliderRef}
               className="admin-nav-glider"
               aria-hidden="true"
-              style={navGliderStyle}
             />
             <Link href="/admin/leaderboards" data-admin-tab="leaderboards" aria-current={!accounts && !users ? 'page' : undefined}>
               <span className="admin-nav-dot" aria-hidden="true" />

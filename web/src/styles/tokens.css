@@ -9,7 +9,7 @@
   -webkit-font-smoothing: antialiased;
 
   /* Kinetic Spring & Snappy Motion Curves */
-  --ease-spring: linear(0, 0.45 12%, 0.82 26%, 1.02 42%, 1.04 54%, 1.01 72%, 1);
+  --ease-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
   --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Sunlit Alabaster & Frosted Glass Surfaces (~88%+ neutral clarity) */
@@ -80,112 +80,121 @@
 
   --prism-gradient: linear-gradient(90deg, #8b5cf6 0%, #f05228 28%, #06b6d4 55%, #10b981 78%, #3b82f6 100%);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 1px rgba(15, 23, 42, 0.02);
-  --shadow-card: 0 2px 4px rgba(15, 23, 42, 0.03), 0 18px 40px -16px rgba(15, 23, 42, 0.08);
-  --shadow-island: 0 12px 32px -10px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --shadow-dialog: 0 28px 64px -16px rgba(15, 23, 42, 0.24), 0 6px 20px rgba(15, 23, 42, 0.08);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 12px 26px -14px rgba(15, 23, 42, 0.08);
+  --shadow-island: 0 10px 24px -10px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-dialog: 0 22px 48px -16px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.08);
   --radius-panel: 22px;
   --radius-control: 12px;
 
-  /* Default active board scope & Aurora coordinates (Token Usage · Violet) */
+  /* Default active board scope (Token Usage · Violet) */
   --board-accent: var(--prism-violet);
   --board-soft: var(--prism-violet-soft);
   --board-border: var(--prism-violet-border);
   --board-dot: var(--prism-violet-dot);
   --board-wash: var(--prism-violet-wash);
-  --orb-1: rgba(139, 92, 246, 0.18);
-  --orb-2: rgba(59, 130, 246, 0.12);
-  --orb-3: rgba(240, 82, 40, 0.09);
-  --orb-1-x: 8%;
-  --orb-1-y: -14%;
-  --orb-2-x: 72%;
-  --orb-2-y: 4%;
-  --orb-3-x: 22%;
-  --orb-3-y: 34%;
 }
 
-[data-board="usage"] {
+/* 将五榜主题色 CSS 变量限定到真正使用它们的独立局部容器，避免切榜时在根级 .app-shell 引发整棵 DOM 树全量样式重算。 */
+:is(.header-wrap, .arena-rail, .podium-bento, .leaderboard-result, .telemetry-inspector-dialog, .ranking-empty--standalone, .site-footer, .admin-shell)[data-board="usage"] {
   --board-accent: var(--prism-violet);
   --board-soft: var(--prism-violet-soft);
   --board-border: var(--prism-violet-border);
   --board-dot: var(--prism-violet-dot);
   --board-wash: var(--prism-violet-wash);
-  --orb-1: rgba(139, 92, 246, 0.18);
-  --orb-2: rgba(59, 130, 246, 0.12);
-  --orb-3: rgba(240, 82, 40, 0.09);
-  --orb-1-x: 8%;
-  --orb-1-y: -14%;
-  --orb-2-x: 72%;
-  --orb-2-y: 4%;
-  --orb-3-x: 22%;
-  --orb-3-y: 34%;
 }
 
-[data-board="cost"] {
+:is(.header-wrap, .arena-rail, .podium-bento, .leaderboard-result, .telemetry-inspector-dialog, .ranking-empty--standalone, .site-footer, .admin-shell)[data-board="cost"] {
   --board-accent: var(--prism-coral);
   --board-soft: var(--prism-coral-soft);
   --board-border: var(--prism-coral-border);
   --board-dot: var(--prism-coral-dot);
   --board-wash: var(--prism-coral-wash);
-  --orb-1: rgba(240, 82, 40, 0.17);
-  --orb-2: rgba(245, 158, 11, 0.12);
-  --orb-3: rgba(139, 92, 246, 0.10);
-  --orb-1-x: -6%;
-  --orb-1-y: -12%;
-  --orb-2-x: 66%;
-  --orb-2-y: -8%;
-  --orb-3-x: 36%;
-  --orb-3-y: 26%;
 }
 
-[data-board="cache"] {
+:is(.header-wrap, .arena-rail, .podium-bento, .leaderboard-result, .telemetry-inspector-dialog, .ranking-empty--standalone, .site-footer, .admin-shell)[data-board="cache"] {
   --board-accent: var(--prism-teal);
   --board-soft: var(--prism-teal-soft);
   --board-border: var(--prism-teal-border);
   --board-dot: var(--prism-teal-dot);
   --board-wash: var(--prism-teal-wash);
-  --orb-1: rgba(6, 182, 212, 0.18);
-  --orb-2: rgba(16, 185, 129, 0.12);
-  --orb-3: rgba(59, 130, 246, 0.10);
-  --orb-1-x: 18%;
-  --orb-1-y: -10%;
-  --orb-2-x: 62%;
-  --orb-2-y: -14%;
-  --orb-3-x: 48%;
-  --orb-3-y: 30%;
 }
 
-[data-board="success"] {
+:is(.header-wrap, .arena-rail, .podium-bento, .leaderboard-result, .telemetry-inspector-dialog, .ranking-empty--standalone, .site-footer, .admin-shell)[data-board="success"] {
   --board-accent: var(--prism-emerald);
   --board-soft: var(--prism-emerald-soft);
   --board-border: var(--prism-emerald-border);
   --board-dot: var(--prism-emerald-dot);
   --board-wash: var(--prism-emerald-wash);
-  --orb-1: rgba(16, 185, 129, 0.17);
-  --orb-2: rgba(6, 182, 212, 0.12);
-  --orb-3: rgba(245, 158, 11, 0.09);
-  --orb-1-x: -2%;
-  --orb-1-y: -8%;
-  --orb-2-x: 58%;
-  --orb-2-y: -12%;
-  --orb-3-x: 30%;
-  --orb-3-y: 32%;
 }
 
-[data-board="ttft"] {
+:is(.header-wrap, .arena-rail, .podium-bento, .leaderboard-result, .telemetry-inspector-dialog, .ranking-empty--standalone, .site-footer, .admin-shell)[data-board="ttft"] {
   --board-accent: var(--prism-sapphire);
   --board-soft: var(--prism-sapphire-soft);
   --board-border: var(--prism-sapphire-border);
   --board-dot: var(--prism-sapphire-dot);
   --board-wash: var(--prism-sapphire-wash);
-  --orb-1: rgba(59, 130, 246, 0.18);
-  --orb-2: rgba(6, 182, 212, 0.13);
-  --orb-3: rgba(139, 92, 246, 0.10);
-  --orb-1-x: 12%;
-  --orb-1-y: -12%;
-  --orb-2-x: 68%;
-  --orb-2-y: -6%;
-  --orb-3-x: 42%;
+}
+
+/* 极光球保持固定预光栅化渐变，仅通过纯 GPU transform + opacity 在五榜间平滑渐变滑移，零重绘零重新光栅化。 */
+.aurora-canvas,
+.aurora-canvas[data-board="usage"] {
+  --orb-1-x: 8%;
+  --orb-1-y: -14%;
+  --orb-1-o: 1;
+  --orb-2-x: 72%;
+  --orb-2-y: 4%;
+  --orb-2-o: 0.72;
+  --orb-3-x: 26%;
   --orb-3-y: 26%;
+  --orb-3-o: 0.45;
+}
+
+.aurora-canvas[data-board="cost"] {
+  --orb-1-x: 42%;
+  --orb-1-y: -16%;
+  --orb-1-o: 0.48;
+  --orb-2-x: 76%;
+  --orb-2-y: 12%;
+  --orb-2-o: 0.42;
+  --orb-3-x: 2%;
+  --orb-3-y: -8%;
+  --orb-3-o: 1;
+}
+
+.aurora-canvas[data-board="cache"] {
+  --orb-1-x: 64%;
+  --orb-1-y: -14%;
+  --orb-1-o: 0.42;
+  --orb-2-x: 16%;
+  --orb-2-y: -10%;
+  --orb-2-o: 1;
+  --orb-3-x: 56%;
+  --orb-3-y: 24%;
+  --orb-3-o: 0.35;
+}
+
+.aurora-canvas[data-board="success"] {
+  --orb-1-x: 58%;
+  --orb-1-y: -12%;
+  --orb-1-o: 0.36;
+  --orb-2-x: 4%;
+  --orb-2-y: -8%;
+  --orb-2-o: 0.96;
+  --orb-3-x: 46%;
+  --orb-3-y: 22%;
+  --orb-3-o: 0.52;
+}
+
+.aurora-canvas[data-board="ttft"] {
+  --orb-1-x: 22%;
+  --orb-1-y: -12%;
+  --orb-1-o: 0.78;
+  --orb-2-x: 62%;
+  --orb-2-y: -6%;
+  --orb-2-o: 0.95;
+  --orb-3-x: 34%;
+  --orb-3-y: 24%;
+  --orb-3-o: 0.32;
 }
 
 @theme inline {

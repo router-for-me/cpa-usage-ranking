@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BentoGridIcon, BoardIcon, CloseIcon, SearchIcon, StreamViewIcon } from './BoardIcons'
 import { BrandMark } from './Brand'
 import { LeaderboardBentoGrid, LeaderboardTable } from './LeaderboardTable'
@@ -39,23 +39,28 @@ export function LeaderboardView({
   const { locale, m } = useI18n()
   const isPublicArena = arena && !renderAction && !headingAction
   const [filterQuery, setFilterQuery] = useState('')
+  const deferredFilterQuery = useDeferredValue(filterQuery)
   const [viewMode, setViewMode] = useState<ViewMode>('stream')
   const [inspectedId, setInspectedId] = useState<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const viewModeRef = useRef<HTMLDivElement | null>(null)
+  const viewModeThumbRef = useRef<HTMLSpanElement | null>(null)
   const hasViewModeSwitch = isPublicArena && Boolean(data?.entries.length)
-  const viewModeThumbStyle = useSlidingIndicator(
+  useSlidingIndicator(
     viewModeRef,
-    `${viewMode}:${locale}:${data?.entries.length ?? 0}`,
-    hasViewModeSwitch,
+    viewModeThumbRef,
+    viewMode,
+    `${locale}:${hasViewModeSwitch}`,
   )
 
-  const trimmedQuery = isPublicArena ? filterQuery.trim().toLowerCase() : ''
+  const deferredData = useDeferredValue(data)
+  const tableData = deferredData ?? data
+  const trimmedQuery = isPublicArena ? deferredFilterQuery.trim().toLowerCase() : ''
   const filteredEntries = useMemo(() => {
-    if (!data) return []
-    if (!trimmedQuery) return data.entries
-    return data.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
-  }, [data, trimmedQuery])
+    if (!tableData) return []
+    if (!trimmedQuery) return tableData.entries
+    return tableData.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
+  }, [tableData, trimmedQuery])
 
   const inspectedEntry = useMemo(() => {
     if (!isPublicArena || !data || !inspectedId) return null
@@ -95,7 +100,12 @@ export function LeaderboardView({
     setInspectedId((current) => (current === clientId ? null : clientId))
   }, [])
 
+  const closeInspector = useCallback(() => {
+    setInspectedId(null)
+  }, [])
+
   const previous = data && (loading || error || data.board !== board || data.period !== period)
+  const isPendingSwitch = Boolean(quietSwitch && loading && data && (data.board !== board || data.period !== period))
   const generatedAt = data?.generated_at ?? ''
   const isPrevious = Boolean(previous)
   const renderRowAction = useMemo(
@@ -105,7 +115,7 @@ export function LeaderboardView({
   const cachedLabel = data ? m.panel.cachedAt(data.generated_at.slice(0, 19).replace('T', ' ')) : ''
 
   return (
-    <div className="board-content" aria-busy={loading}>
+    <div className="board-content" aria-busy={loading} data-switching={isPendingSwitch ? 'true' : undefined}>
       <div className="board-message" role="status" aria-live="polite" aria-atomic="true">
         {loading && !compactLoading && !quietSwitch && (
           <p>{m.panel.loadingStatus(m.periods[period], m.boards[board].label, !!previous)}</p>
@@ -141,7 +151,7 @@ export function LeaderboardView({
             />
           )}
 
-          <div className="leaderboard-result" data-board={data.board}>
+          <div className="leaderboard-result" data-board={tableData?.board ?? data.board}>
             <div className="board-heading">
               <div className="board-heading-main">
                 <span className="board-heading-tile" aria-hidden="true">
@@ -201,7 +211,7 @@ export function LeaderboardView({
                         role="group"
                         aria-label={m.panel.viewModeLegend}
                       >
-                        <span className="sliding-thumb view-mode-thumb" style={viewModeThumbStyle} aria-hidden="true" />
+                        <span ref={viewModeThumbRef} className="sliding-thumb view-mode-thumb" aria-hidden="true" />
                         <button
                           type="button"
                           aria-pressed={viewMode === 'stream'}
@@ -245,7 +255,7 @@ export function LeaderboardView({
               </div>
             ) : isPublicArena && viewMode === 'bento' ? (
               <LeaderboardBentoGrid
-                data={data}
+                data={tableData!}
                 entries={filteredEntries}
                 avatars={avatars}
                 inspectedId={inspectedEntry?.client_id ?? null}
@@ -253,7 +263,7 @@ export function LeaderboardView({
               />
             ) : (
               <LeaderboardTable
-                data={data}
+                data={tableData!}
                 entries={filteredEntries}
                 avatars={avatars}
                 inspectedId={isPublicArena ? (inspectedEntry?.client_id ?? null) : null}
@@ -282,7 +292,7 @@ export function LeaderboardView({
               entry={inspectedEntry}
               avatars={avatars}
               onSelect={setInspectedId}
-              onClose={() => setInspectedId(null)}
+              onClose={closeInspector}
             />
           )}
         </>

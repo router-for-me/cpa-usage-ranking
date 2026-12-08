@@ -18,7 +18,7 @@ it('places a compact refresh action before the cache time in the same header', a
   expect(button.closest('.board-heading')).not.toBeNull()
 })
 
-it('keeps the matching board and its disabled action until a requested board arrives', async () => {
+it('highlights the requested board immediately while keeping the loaded sheet and disabled action until it arrives', async () => {
   let finish!: (response: Response) => void
   const row = { client_id: '1', display_name: 'Old Participant', avatar_id: '1', rank: 1, metric: '90000' }
   const base = { board: 'usage', period: 'today', start: '2026-11-16', end: '2026-11-17', generated_at: '2026-11-16T01:00:00Z', entries: [row] }
@@ -42,9 +42,10 @@ it('keeps the matching board and its disabled action until a requested board arr
   expect(screen.queryByRole('button', { name: /Overall|综合总榜/ })).not.toBeInTheDocument()
   await events.click(screen.getByRole('button', { name: 'Total Cost' }))
   await waitFor(() => expect(finish).toBeDefined())
-  expect(stage).toHaveAttribute('data-board', 'usage')
+  expect(stage).toHaveAttribute('data-board', 'cost')
+  expect(stage.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'usage')
   expect(screen.getByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Token Usage' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'Total Cost' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('button', { name: 'Exclude' })).toBeDisabled()
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   expect(screen.queryByText(/Loading|Previous result/)).not.toBeInTheDocument()

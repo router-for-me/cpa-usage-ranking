@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { AvatarCatalog, Board, Entry, Leaderboard } from '../api/leaderboards'
 import { exactMetric, parseCurrencyCents } from '../formatMetrics'
 import { useI18n } from '../i18n'
@@ -33,7 +34,7 @@ function computePaceChip(board: Board, entry: Entry, leader: Entry, m: Messages)
   return m.podium.ofLeader(pct)
 }
 
-export function PodiumBento({
+export const PodiumBento = memo(function PodiumBento({
   data,
   avatars,
   inspectedId,
@@ -61,9 +62,10 @@ export function PodiumBento({
         const medalRank = Math.min(3, Math.max(1, entry.rank))
         const badgeLabel = entry.rank === 1 ? m.podium.rank1Badge : entry.rank === 2 ? m.podium.rank2Badge : m.podium.rank3Badge
         const selected = inspectedId === entry.client_id
+        // 按固定领奖台槽位复用 DOM，切榜时原地更新内容，杜绝 Top1 卸载重播动画和高度跳动。
         return (
           <SpotlightCard
-            key={entry.client_id}
+            key={`slot-${slot}`}
             className={`podium-card podium-card--slot-${slot}${selected ? ' podium-card--selected' : ''}`}
             aria-label={m.podium.inspectCardAria(entry.rank, entry.display_name)}
             aria-pressed={selected}
@@ -82,7 +84,7 @@ export function PodiumBento({
                 <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
               </div>
               <div className="podium-name-wrap">
-                <span className="podium-name">{entry.display_name}</span>
+                <span className="podium-name" title={entry.display_name}>{entry.display_name}</span>
                 <span className="podium-metric-caption">{m.boards[data.board].metric}</span>
               </div>
             </div>
@@ -107,4 +109,4 @@ export function PodiumBento({
       })}
     </section>
   )
-}
+})
