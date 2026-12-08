@@ -1140,9 +1140,9 @@
       ],
       "prices": {
         "default": {
-          "input": null,
-          "output": null,
-          "cache_read": null,
+          "input": "1.4",
+          "output": "4.4",
+          "cache_read": "0.26",
           "cache_write": null
         }
       }
