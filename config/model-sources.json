@@ -21,15 +21,16 @@
     "2026-11-27: enforce official non-promotional list USD prices, shorter cache_write TTLs (Anthropic/Kimi 5m, OpenAI 30m), and explicit Gemini thinking-intensity aliases.",
     "2026-12-02: add the separate Codex and Antigravity safety-review IDs. Record zero for Codex Auto-review with ChatGPT sign-in and leave Sonar pricing unknown.",
     "2026-12-02: add selected Cohere, MiMo, StepFun and Qwen models plus the Gemini Custom Tools and Sonar aliases. Record the published limited-time MiMo cache-write rate as zero.",
-    "2026-12-04: add MiniMax-M4 (released 2026-12-03) at the first-party MiniMax standard USD rate of $0.80 input / $3.10 output / $0.05 prompt-caching read per 1M tokens with a 1M context window. OpenRouter ($0.80/$3.10/$0.05), pi.dev/models ($0.80/$3.10/$0.05) and models.dev minimax provider agree with the vendor page; LiteLLM has no MiniMax-M4 record yet. CN-region and reseller rates (e.g. models.dev minimax-cn $0.7491/$2.9963) stay excluded. No other shipped model was re-priced in this change."
+    "2026-12-04: add MiniMax-M4 (released 2026-12-03) at the first-party MiniMax standard USD rate of $0.80 input / $3.10 output / $0.05 prompt-caching read per 1M tokens with a 1M context window. OpenRouter ($0.80/$3.10/$0.05), pi.dev/models ($0.80/$3.10/$0.05) and models.dev minimax provider agree with the vendor page; LiteLLM has no MiniMax-M4 record yet. CN-region and reseller rates (e.g. models.dev minimax-cn $0.7491/$2.9963) stay excluded. No other shipped model was re-priced in this change.",
+    "2026-12-08: price GLM-5.4 after Z.ai opened its pay-as-you-go Model API on 2026-12-02. The official Z.ai pricing page lists $1.40 input / $0.26 cached input / $4.40 output per 1M tokens, the same as GLM-5.3; the limited-time free cached-input storage is promotional and stays excluded, so cache_write remains unknown as for the other GLM models. No other shipped model was re-priced in this change."
   ],
   "counts": {
     "models": 141,
     "aliases": 414,
-    "models_with_official_prices": 136,
+    "models_with_official_prices": 137,
     "models_with_reference_fallback_prices": 4,
-    "models_with_all_prices_unknown": 1,
-    "non_null_price_fields": 683,
+    "models_with_all_prices_unknown": 0,
+    "non_null_price_fields": 686,
     "groups": {
       "anthropic": 15,
       "cohere": 1,
@@ -2301,32 +2302,33 @@
       }
     },
     "glm-5.4": {
-      "price_source_key": "official:https://docs.z.ai/guides/llm/glm-5.4",
+      "price_source_key": "official:https://docs.z.ai/guides/overview/pricing",
       "source_keys": [
         "glm-5.4",
         "GLM-5.4",
         "glm-5-4"
       ],
-      "official_url": "https://docs.z.ai/guides/llm/glm-5.4",
+      "official_url": "https://docs.z.ai/guides/overview/pricing",
       "reference_url": null,
       "official_id_urls": [
+        "https://docs.z.ai/guides/overview/pricing",
         "https://docs.z.ai/guides/llm/glm-5.4"
       ],
       "source_prices": {
         "default": {
-          "input": null,
-          "output": null,
-          "cache_read": null,
+          "input": "1.4",
+          "output": "4.4",
+          "cache_read": "0.26",
           "cache_write": null
         }
       },
-      "detail": "Released 2026-11-23 on GLM Coding Plan; standalone pay-as-you-go Model API pricing pending security assessment.",
+      "detail": "Released 2026-11-23 on GLM Coding Plan; the pay-as-you-go Model API opened on 2026-12-02 at the same official list rate as GLM-5.3. Cached-input storage is limited-time free (promotional), so cache_write stays unknown.",
       "source_group": "glm",
       "accepted_prices": {
         "default": {
-          "input": null,
-          "output": null,
-          "cache_read": null,
+          "input": "1.4",
+          "output": "4.4",
+          "cache_read": "0.26",
           "cache_write": null
         }
       }
