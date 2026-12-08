@@ -1,4 +1,5 @@
 import { LocalizedError } from '../i18n'
+import { prefetchLeaderboardWith, setCachedAvatarCatalog, setCachedLeaderboard } from './leaderboardCache'
 
 export type Board = 'usage' | 'cost' | 'cache' | 'success' | 'ttft'
 export type Period = 'today' | 'yesterday' | 'week' | 'month'
@@ -106,7 +107,9 @@ export async function fetchLeaderboard(board: Board, period: Period, signal: Abo
       throw new LocalizedError((m) => m.leaderboardErrors.invalidResponse)
     }
     const entries = data.entries.filter(hasEntryShape)
-    return { board, period, start: data.start, end: data.end, generated_at: data.generated_at, entries }
+    const leaderboard: Leaderboard = { board, period, start: data.start, end: data.end, generated_at: data.generated_at, entries }
+    setCachedLeaderboard(leaderboard)
+    return leaderboard
   } catch (error) {
     if (signal.aborted) throw signal.reason
     if (controller.signal.aborted) throw new LocalizedError((m) => m.leaderboardErrors.timeout)
@@ -132,5 +135,11 @@ export async function fetchAvatarCatalog(signal: AbortSignal): Promise<AvatarCat
   }
   const defaultPath = paths.get(String(value.default_avatar_id))
   if (!defaultPath) throw new Error('invalid default avatar')
-  return { defaultPath, paths }
+  const catalog = { defaultPath, paths }
+  setCachedAvatarCatalog(catalog)
+  return catalog
+}
+
+export function prefetchLeaderboard(board: Board, period: Period): void {
+  void prefetchLeaderboardWith(board, period, fetchLeaderboard)
 }

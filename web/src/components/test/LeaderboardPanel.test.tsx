@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { clearLeaderboardCache } from '../../api/leaderboardCache'
 import { setLocale } from '../../i18n'
 import { LeaderboardPanel } from '../LeaderboardPanel'
 
@@ -248,8 +249,17 @@ describe('live leaderboard', () => {
     expect(within(standingTiles[3]).getByText('#1')).toBeVisible()
     expect(inspector.querySelector('.radar-leader-poly')).not.toBeNull()
 
-    // Fallback check when sibling boards fail to load.
+    // Reopening inspector with warm sibling cache renders the 5-axis radar immediately with zero extra sibling fetches.
+    await user.keyboard('{Escape}')
+    const fetchesBeforeReopen = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const reopenedInspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(within(reopenedInspector).getByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(fetchesBeforeReopen)
+
+    // Fallback check when sibling boards fail to load on a cold cache.
     failSiblings = true
+    clearLeaderboardCache()
     view.unmount()
     render(<LeaderboardPanel board="cost" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
