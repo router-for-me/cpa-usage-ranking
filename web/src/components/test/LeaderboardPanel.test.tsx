@@ -519,4 +519,51 @@ describe('live leaderboard', () => {
     expect(thumb.style.width).toBe('92px')
     expect(thumb.style.transition).not.toBe('none')
   })
+
+  it('restores keyboard focus to the same participant identity after ranks swap while inspector is open and replaces img on avatar change', async () => {
+    let swapped = false
+    const alpha = { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4', metric: '900' }
+    const beta = { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', avatar_url: 'https://avatars.githubusercontent.com/u/2?v=4', metric: '800' }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      const entries = swapped
+        ? [{ ...beta, rank: 1, metric: '950' }, { ...alpha, rank: 2, metric: '900' }]
+        : [alpha, beta]
+      return Promise.resolve(json({
+        ...data,
+        board,
+        generated_at: swapped ? '2026-12-31T12:01:00Z' : '2026-12-31T12:00:00Z',
+        entries,
+      }))
+    }))
+
+    const user = userEvent.setup()
+    const view = render(<LeaderboardPanel board="usage" period="today" selectionVersion={0} arena />)
+    const alphaListBtn = await screen.findByRole('button', { name: 'Alpha' })
+    const initialHeroImg = view.container.querySelector('.podium-card--slot-1 .avatar img')!
+    expect(initialHeroImg.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/1?v=4')
+
+    // Open inspector from Alpha in the list, then swap #1/#2 while open.
+    alphaListBtn.focus()
+    await user.keyboard('{Enter}')
+    const dialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(within(dialog).getByRole('heading', { name: 'Alpha' })).toBeVisible()
+
+    swapped = true
+    clearLeaderboardCache()
+    view.rerender(<LeaderboardPanel board="usage" period="today" selectionVersion={1} arena />)
+    await waitFor(() => {
+      expect(view.container.querySelector('.podium-card--slot-1 .avatar img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/2?v=4')
+    })
+    // Changing to a new avatar src replaces the <img> element so the previous user's image never lingers under the new name.
+    expect(view.container.querySelector('.podium-card--slot-1 .avatar img')).not.toBe(initialHeroImg)
+
+    // Closing the inspector must focus Alpha (now at rank #2), not the reused slot #1 button (now Beta).
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Beta' })).not.toHaveFocus()
+  })
 })

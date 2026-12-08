@@ -1,5 +1,11 @@
 import { LocalizedError } from '../i18n'
-import { prefetchLeaderboardWith, setCachedAvatarCatalog, setCachedLeaderboard } from './leaderboardCache'
+import {
+  getLeaderboardCacheEpoch,
+  loadSharedLeaderboardWith,
+  prefetchLeaderboardWith,
+  setCachedAvatarCatalog,
+  setCachedLeaderboard,
+} from './leaderboardCache'
 
 export type Board = 'usage' | 'cost' | 'cache' | 'success' | 'ttft'
 export type Period = 'today' | 'yesterday' | 'week' | 'month'
@@ -89,6 +95,7 @@ function hasEntryShape(value: unknown): value is Entry {
 }
 
 export async function fetchLeaderboard(board: Board, period: Period, signal: AbortSignal): Promise<Leaderboard> {
+  const requestEpoch = getLeaderboardCacheEpoch()
   const controller = new AbortController()
   const cancel = () => controller.abort()
   signal.addEventListener('abort', cancel, { once: true })
@@ -108,7 +115,7 @@ export async function fetchLeaderboard(board: Board, period: Period, signal: Abo
     }
     const entries = data.entries.filter(hasEntryShape)
     const leaderboard: Leaderboard = { board, period, start: data.start, end: data.end, generated_at: data.generated_at, entries }
-    setCachedLeaderboard(leaderboard)
+    setCachedLeaderboard(leaderboard, Date.now(), requestEpoch)
     return leaderboard
   } catch (error) {
     if (signal.aborted) throw signal.reason
@@ -142,4 +149,8 @@ export async function fetchAvatarCatalog(signal: AbortSignal): Promise<AvatarCat
 
 export function prefetchLeaderboard(board: Board, period: Period): void {
   void prefetchLeaderboardWith(board, period, fetchLeaderboard)
+}
+
+export function fetchSharedLeaderboard(board: Board, period: Period, signal: AbortSignal): Promise<Leaderboard> {
+  return loadSharedLeaderboardWith(board, period, signal, fetchLeaderboard)
 }

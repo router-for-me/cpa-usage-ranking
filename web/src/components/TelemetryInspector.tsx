@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { getCachedLeaderboard, joinInFlightPrefetch } from '../api/leaderboardCache'
-import { fetchLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
+import { getCachedLeaderboard } from '../api/leaderboardCache'
+import { fetchSharedLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents } from '../formatMetrics'
 import { useI18n } from '../i18n'
 import { BOARD_METRIC_KINDS, BOARD_ORDER } from '../leaderboardLabels'
@@ -302,11 +302,9 @@ export function TelemetryInspector({
     const controller = new AbortController()
     let active = true
     void Promise.allSettled(
-      missingOrStale.map((boardKey) => {
-        const req = joinInFlightPrefetch(boardKey, data.period, controller.signal)
-          ?? fetchLeaderboard(boardKey, data.period, controller.signal)
-        return req.then((lb) => [boardKey, lb] as const)
-      }),
+      missingOrStale.map((boardKey) =>
+        fetchSharedLeaderboard(boardKey, data.period, controller.signal).then((lb) => [boardKey, lb] as const),
+      ),
     ).then((results) => {
       if (!active) return
       const merged: Partial<Record<Board, Leaderboard>> = { ...initialLoaded }
@@ -328,16 +326,40 @@ export function TelemetryInspector({
     }
   }, [data, snapshotKey])
 
-  // 在绘制前同步调用 showModal() 进入 top-layer，与遮罩/弹窗淡入动画同帧启动，杜绝打开瞬间背景突闪黑屏。
+  // 在绘制前同步调用 showModal() 进入 top-layer，与遮罩/弹窗淡入动画同帧启动，杜绝打开瞬间背景突闪黑屏；
+  // 关闭时优先按打开时的选手 client_id 核对目标按钮，防止 SWR 刷新名次互换后因槽位复用把焦点交错给他人。
   useLayoutEffect(() => {
     const element = dialogRef.current
     if (!element) return
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const openedPodiumId = trigger?.dataset.podiumClientId ?? null
+    const openedListId = !openedPodiumId && trigger?.id.startsWith('participant-')
+      ? trigger.id.slice('participant-'.length)
+      : null
     if (!element.open) element.showModal()
     closeBtnRef.current?.focus({ preventScroll: true })
     return () => {
       if (element.open) element.close()
-      if (trigger && trigger !== document.body && trigger.isConnected) trigger.focus({ preventScroll: true })
+      let focusTarget: HTMLElement | null = null
+      if (openedPodiumId) {
+        const podiumCards = document.querySelectorAll<HTMLElement>('.podium-card[data-podium-client-id]')
+        for (const card of podiumCards) {
+          if (card.dataset.podiumClientId === openedPodiumId) {
+            focusTarget = card
+            break
+          }
+        }
+        if (!focusTarget) {
+          focusTarget = document.getElementById(`participant-${openedPodiumId}`)
+        }
+      } else if (openedListId) {
+        focusTarget = document.getElementById(`participant-${openedListId}`)
+      } else if (trigger && trigger !== document.body && trigger.isConnected) {
+        focusTarget = trigger
+      }
+      if (focusTarget && focusTarget !== document.body && focusTarget.isConnected) {
+        focusTarget.focus({ preventScroll: true })
+      }
     }
   }, [])
 

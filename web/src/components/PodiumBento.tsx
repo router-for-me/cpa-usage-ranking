@@ -67,6 +67,7 @@ export const PodiumBento = memo(function PodiumBento({
           <SpotlightCard
             key={`slot-${slot}`}
             className={`podium-card podium-card--slot-${slot}${selected ? ' podium-card--selected' : ''}`}
+            data-podium-client-id={entry.client_id}
             aria-label={m.podium.inspectCardAria(entry.rank, entry.display_name)}
             aria-pressed={selected}
             onActivate={() => onInspect(entry.client_id)}

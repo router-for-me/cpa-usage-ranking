@@ -81,6 +81,7 @@ export const Avatar = memo(function Avatar({ id, url, catalog }: { id: string; u
     <span className="avatar" aria-hidden="true">
       {src ? (
         <img
+          key={src}
           src={src}
           alt=""
           width="44"

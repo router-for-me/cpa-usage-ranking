@@ -14,11 +14,13 @@ type InFlightEntry = {
   promise: Promise<Leaderboard>
   controller: AbortController
   waiters: number
+  epoch: number
 }
 
 const boardCache = new Map<string, CachedBoardEntry>()
 const inFlightPrefetches = new Map<string, InFlightEntry>()
 
+let cacheEpoch = 0
 let cachedAvatarCatalog: AvatarCatalog | null = null
 let inFlightAvatarCatalog: Promise<AvatarCatalog> | null = null
 let observedFetchRef: typeof globalThis.fetch | undefined = typeof globalThis !== 'undefined' ? globalThis.fetch : undefined
@@ -28,6 +30,7 @@ function syncFetchScope(): void {
   if (typeof globalThis === 'undefined') return
   if (observedFetchRef !== globalThis.fetch) {
     observedFetchRef = globalThis.fetch
+    cacheEpoch += 1
     boardCache.clear()
     for (const entry of inFlightPrefetches.values()) {
       entry.controller.abort()
@@ -36,6 +39,11 @@ function syncFetchScope(): void {
     cachedAvatarCatalog = null
     inFlightAvatarCatalog = null
   }
+}
+
+export function getLeaderboardCacheEpoch(): number {
+  syncFetchScope()
+  return cacheEpoch
 }
 
 export function leaderboardCacheKey(board: Board, period: Period): string {
@@ -59,10 +67,25 @@ export function getCachedLeaderboard(
   return { data: entry.data, fresh: age <= BOARD_FRESH_MS }
 }
 
-export function setCachedLeaderboard(data: Leaderboard, now = Date.now()): void {
+export function setCachedLeaderboard(data: Leaderboard, now = Date.now(), expectedEpoch?: number): void {
   syncFetchScope()
+  // 忽略在缓存失效前发出的过期响应，避免管理员下榜/手动刷新后旧数据重新污染缓存。
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return
   const key = leaderboardCacheKey(data.board, data.period)
-  if (boardCache.has(key)) boardCache.delete(key)
+  const existing = boardCache.get(key)
+  if (
+    existing
+    && existing.data.start === data.start
+    && (existing.data.end ?? null) === (data.end ?? null)
+  ) {
+    const existingTs = Date.parse(existing.data.generated_at)
+    const incomingTs = Date.parse(data.generated_at)
+    // 同一 UTC 周期窗口内不让更旧的迟到响应覆盖较新快照。
+    if (Number.isFinite(existingTs) && Number.isFinite(incomingTs) && incomingTs < existingTs) {
+      return
+    }
+  }
+  if (existing) boardCache.delete(key)
   boardCache.set(key, { data, cachedAt: now })
   while (boardCache.size > MAX_CACHED_BOARDS) {
     const oldestKey = boardCache.keys().next().value
@@ -101,15 +124,26 @@ export function isSameLeaderboardSnapshot(a: Leaderboard | null, b: Leaderboard)
 }
 
 export function invalidateLeaderboardCache(): void {
+  syncFetchScope()
+  cacheEpoch += 1
+  boardCache.clear()
+  for (const [key, entry] of Array.from(inFlightPrefetches.entries())) {
+    inFlightPrefetches.delete(key)
+    // 仅中止无人等待的纯后台预取；已有前台页面复用的在途请求放行完成（且因 epoch 已推进不会回写过期缓存）。
+    if (entry.waiters === 0) {
+      entry.controller.abort()
+    }
+  }
+}
+
+export function clearLeaderboardCache(): void {
+  syncFetchScope()
+  cacheEpoch += 1
   boardCache.clear()
   for (const entry of inFlightPrefetches.values()) {
     entry.controller.abort()
   }
   inFlightPrefetches.clear()
-}
-
-export function clearLeaderboardCache(): void {
-  invalidateLeaderboardCache()
   cachedAvatarCatalog = null
   inFlightAvatarCatalog = null
 }
@@ -160,27 +194,23 @@ export function loadSharedAvatarCatalog(
   })
 }
 
-// 悬停或空闲预取：自动去重并在所有等待方取消时中止底层请求，避免浪费带宽。
-export function prefetchLeaderboardWith(
+function createInFlightEntry(
   board: Board,
   period: Period,
   fetcher: (board: Board, period: Period, signal: AbortSignal) => Promise<Leaderboard>,
-): Promise<Leaderboard> | null {
-  syncFetchScope()
-  const cached = getCachedLeaderboard(board, period)
-  if (cached?.fresh) return null
+): InFlightEntry {
   const key = leaderboardCacheKey(board, period)
-  const existing = inFlightPrefetches.get(key)
-  if (existing) return existing.promise
   const controller = new AbortController()
+  const requestEpoch = cacheEpoch
   const entry: InFlightEntry = {
     controller,
     waiters: 0,
+    epoch: requestEpoch,
     promise: Promise.resolve() as unknown as Promise<Leaderboard>,
   }
   const promise = fetcher(board, period, controller.signal)
     .then((data) => {
-      setCachedLeaderboard(data)
+      setCachedLeaderboard(data, Date.now(), requestEpoch)
       return data
     })
     .finally(() => {
@@ -190,21 +220,12 @@ export function prefetchLeaderboardWith(
     })
   entry.promise = promise
   inFlightPrefetches.set(key, entry)
-  // 静默吞掉后台预取的取消/网络异常，避免未捕获 Promise rejection。
+  // 静默吞掉纯后台预取被取消/失败的未捕获异常；有前台等待者时由等待者独立接收 rejection。
   promise.catch(() => {})
-  return promise
+  return entry
 }
 
-// 如果目标榜单已有在途预取，直接复用该请求并绑定调用方的 AbortSignal。
-export function joinInFlightPrefetch(
-  board: Board,
-  period: Period,
-  signal: AbortSignal,
-): Promise<Leaderboard> | null {
-  syncFetchScope()
-  const key = leaderboardCacheKey(board, period)
-  const entry = inFlightPrefetches.get(key)
-  if (!entry) return null
+function attachWaiter(key: string, entry: InFlightEntry, signal: AbortSignal): Promise<Leaderboard> {
   if (signal.aborted) return Promise.reject(signal.reason)
   entry.waiters += 1
   return new Promise<Leaderboard>((resolve, reject) => {
@@ -233,4 +254,46 @@ export function joinInFlightPrefetch(
       },
     )
   })
+}
+
+// 悬停或空闲预取：自动去重并在所有等待方取消时中止底层请求，避免浪费带宽。
+export function prefetchLeaderboardWith(
+  board: Board,
+  period: Period,
+  fetcher: (board: Board, period: Period, signal: AbortSignal) => Promise<Leaderboard>,
+): Promise<Leaderboard> | null {
+  syncFetchScope()
+  const cached = getCachedLeaderboard(board, period)
+  if (cached?.fresh) return null
+  const key = leaderboardCacheKey(board, period)
+  const existing = inFlightPrefetches.get(key)
+  if (existing) return existing.promise
+  return createInFlightEntry(board, period, fetcher).promise
+}
+
+// 如果目标榜单已有在途预取，直接复用该请求并绑定调用方的 AbortSignal。
+export function joinInFlightPrefetch(
+  board: Board,
+  period: Period,
+  signal: AbortSignal,
+): Promise<Leaderboard> | null {
+  syncFetchScope()
+  const key = leaderboardCacheKey(board, period)
+  const entry = inFlightPrefetches.get(key)
+  if (!entry) return null
+  return attachWaiter(key, entry, signal)
+}
+
+// 前台共享加载（用于雷达分榜等场景）：优先复用在途请求，否则登记到同一张去重表，避免与空闲预取重复拉取。
+export function loadSharedLeaderboardWith(
+  board: Board,
+  period: Period,
+  signal: AbortSignal,
+  fetcher: (board: Board, period: Period, signal: AbortSignal) => Promise<Leaderboard>,
+): Promise<Leaderboard> {
+  syncFetchScope()
+  if (signal.aborted) return Promise.reject(signal.reason)
+  const key = leaderboardCacheKey(board, period)
+  const entry = inFlightPrefetches.get(key) ?? createInFlightEntry(board, period, fetcher)
+  return attachWaiter(key, entry, signal)
 }

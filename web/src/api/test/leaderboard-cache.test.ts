@@ -8,6 +8,7 @@ import {
   isSameLeaderboardSnapshot,
   joinInFlightPrefetch,
   loadSharedAvatarCatalog,
+  loadSharedLeaderboardWith,
   prefetchLeaderboardWith,
   setCachedLeaderboard,
 } from '../leaderboardCache'
@@ -102,5 +103,64 @@ describe('leaderboard in-memory SWR cache', () => {
     expect(first).toBe(catalog)
     expect(second).toBe(catalog)
     expect(okLoader).toHaveBeenCalledTimes(1)
+  })
+
+  it('prevents older delayed responses from overwriting a newer snapshot in the same UTC window', () => {
+    const newer = makeBoard('cost', 'today', '2026-12-08T10:05:00Z', '200.00')
+    const older = makeBoard('cost', 'today', '2026-12-08T10:00:00Z', '100.00')
+    setCachedLeaderboard(newer)
+    setCachedLeaderboard(older)
+    expect(getCachedLeaderboard('cost', 'today')?.data).toEqual(newer)
+  })
+
+  it('lets active foreground waiters finish across cache invalidation without repopulating stale data', async () => {
+    let resolveBg!: (lb: Leaderboard) => void
+    let bgSignal!: AbortSignal
+    let resolveWaiter!: (lb: Leaderboard) => void
+    let waiterSignal!: AbortSignal
+    const fetcher = vi.fn((board: Board, _period: Period, signal: AbortSignal) => new Promise<Leaderboard>((resolve, reject) => {
+      if (board === 'usage') {
+        bgSignal = signal
+        resolveBg = resolve
+      } else {
+        waiterSignal = signal
+        resolveWaiter = resolve
+      }
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+
+    // Pure background prefetch (waiters === 0) vs foreground-joined prefetch (waiters === 1).
+    prefetchLeaderboardWith('usage', 'today', fetcher)
+    prefetchLeaderboardWith('cost', 'today', fetcher)
+    const foreground = joinInFlightPrefetch('cost', 'today', new AbortController().signal)!
+
+    invalidateLeaderboardCache()
+    expect(bgSignal.aborted).toBe(true)
+    expect(waiterSignal.aborted).toBe(false)
+
+    const staleCost = makeBoard('cost', 'today', '2026-12-08T10:00:00Z', '50.00')
+    resolveWaiter(staleCost)
+    await expect(foreground).resolves.toEqual(staleCost)
+    // Pre-invalidation response must not poison the invalidated cache.
+    expect(getCachedLeaderboard('cost', 'today')).toBeNull()
+    resolveBg(makeBoard('usage', 'today'))
+  })
+
+  it('deduplicates shared foreground loads (radar siblings) with idle prefetches', async () => {
+    let resolveShared!: (lb: Leaderboard) => void
+    const fetcher = vi.fn((_b: Board, _p: Period, signal: AbortSignal) => new Promise<Leaderboard>((resolve, reject) => {
+      resolveShared = resolve
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+
+    const radarReq = loadSharedLeaderboardWith('ttft', 'today', new AbortController().signal, fetcher)
+    const idleReq = prefetchLeaderboardWith('ttft', 'today', fetcher)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(idleReq).not.toBeNull()
+
+    const payload = makeBoard('ttft', 'today', '2026-12-08T10:00:00Z', '90.00')
+    resolveShared(payload)
+    await expect(radarReq).resolves.toEqual(payload)
+    expect(getCachedLeaderboard('ttft', 'today')?.data).toEqual(payload)
   })
 })

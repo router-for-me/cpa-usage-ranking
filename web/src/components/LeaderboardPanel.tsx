@@ -104,15 +104,17 @@ export function LeaderboardView({
     setInspectedId(null)
   }, [])
 
-  const previous = data && (loading || error || data.board !== board || data.period !== period)
+  const tableLagging = Boolean(data && tableData && tableData !== data)
+  const sheetData = tableData ?? data
+  const previous = sheetData && (loading || error || tableLagging || sheetData.board !== board || sheetData.period !== period)
   const isPendingSwitch = Boolean(quietSwitch && loading && data && (data.board !== board || data.period !== period))
-  const generatedAt = data?.generated_at ?? ''
+  const generatedAt = sheetData?.generated_at ?? ''
   const isPrevious = Boolean(previous)
   const renderRowAction = useMemo(
     () => (renderAction ? (entry: Entry) => renderAction(entry, generatedAt, isPrevious) : undefined),
     [renderAction, generatedAt, isPrevious],
   )
-  const cachedLabel = data ? m.panel.cachedAt(data.generated_at.slice(0, 19).replace('T', ' ')) : ''
+  const cachedLabel = sheetData ? m.panel.cachedAt(sheetData.generated_at.slice(0, 19).replace('T', ' ')) : ''
 
   return (
     <div className="board-content" aria-busy={loading} data-switching={isPendingSwitch ? 'true' : undefined}>
@@ -151,18 +153,19 @@ export function LeaderboardView({
             />
           )}
 
-          <div className="leaderboard-result" data-board={tableData?.board ?? data.board}>
+          {sheetData && (
+          <div className="leaderboard-result" data-board={sheetData.board}>
             <div className="board-heading">
               <div className="board-heading-main">
                 <span className="board-heading-tile" aria-hidden="true">
-                  <BoardIcon board={data.board} />
+                  <BoardIcon board={sheetData.board} />
                 </span>
                 <div className="board-heading-copy">
                   <h2>
-                    {m.panel.heading(m.periods[data.period], m.boards[data.board].label)}
-                    {previous && !(quietSwitch && loading) && <span className="previous-label">{m.panel.previousBadge}</span>}
+                    {m.panel.heading(m.periods[sheetData.period], m.boards[sheetData.board].label)}
+                    {previous && !(quietSwitch && (loading || tableLagging)) && <span className="previous-label">{m.panel.previousBadge}</span>}
                   </h2>
-                  <p>{m.panel.utcRange(data.start, data.end)}</p>
+                  <p>{m.panel.utcRange(sheetData.start, sheetData.end)}</p>
                 </div>
               </div>
 
@@ -173,7 +176,7 @@ export function LeaderboardView({
                 </div>
               ) : (
                 <div className="sheet-command-cluster">
-                  {isPublicArena && data.entries.length > 0 && (
+                  {isPublicArena && sheetData.entries.length > 0 && (
                     <>
                       <div className="contender-search">
                         <SearchIcon className="contender-search-icon" />
@@ -236,7 +239,7 @@ export function LeaderboardView({
               )}
             </div>
 
-            {data.entries.length === 0 ? (
+            {sheetData.entries.length === 0 ? (
               <div className="ranking-empty">
                 <div className="empty-symbol" aria-hidden="true">
                   <BrandMark />
@@ -255,7 +258,7 @@ export function LeaderboardView({
               </div>
             ) : isPublicArena && viewMode === 'bento' ? (
               <LeaderboardBentoGrid
-                data={tableData!}
+                data={sheetData}
                 entries={filteredEntries}
                 avatars={avatars}
                 inspectedId={inspectedEntry?.client_id ?? null}
@@ -263,7 +266,7 @@ export function LeaderboardView({
               />
             ) : (
               <LeaderboardTable
-                data={tableData!}
+                data={sheetData}
                 entries={filteredEntries}
                 avatars={avatars}
                 inspectedId={isPublicArena ? (inspectedEntry?.client_id ?? null) : null}
@@ -275,16 +278,17 @@ export function LeaderboardView({
             <div className="ranking-bottom">
               {trimmedQuery ? (
                 <span className="ranking-bottom-filter">
-                  {m.panel.filteredCount(filteredEntries.length, data.entries.length)}
+                  {m.panel.filteredCount(filteredEntries.length, sheetData.entries.length)}
                 </span>
               ) : (
                 <span className="ranking-bottom-count">
                   <span className="ranking-bottom-dot" aria-hidden="true" />
-                  {m.panel.showingCount(data.entries.length)}
+                  {m.panel.showingCount(sheetData.entries.length)}
                 </span>
               )}
             </div>
           </div>
+          )}
 
           {inspectedEntry && (
             <TelemetryInspector

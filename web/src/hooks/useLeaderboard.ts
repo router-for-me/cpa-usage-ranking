@@ -44,7 +44,8 @@ export function useLeaderboard(board: Board, period: Period, selectionVersion: n
 
     const controller = new AbortController()
     let active = true
-    const inFlight = !cached && canUseCache ? joinInFlightPrefetch(board, period, controller.signal) : null
+    // 冷切换与 SWR 过期静默校验均复用同榜同周期在途预取，避免重复 GET 及迟到旧响应覆盖缓存。
+    const inFlight = canUseCache ? joinInFlightPrefetch(board, period, controller.signal) : null
     const request = inFlight ?? fetchLeaderboard(board, period, controller.signal)
     // 选择变化、重试和卸载都取消旧请求；即使服务忽略取消也不接纳旧响应。
     request.then((data) => {

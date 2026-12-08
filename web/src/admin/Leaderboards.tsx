@@ -37,6 +37,7 @@ export function Leaderboards({
   const [syncError, setSyncError] = useState<{ csrf?: string; error: unknown } | null>(null)
   const feedbackTimer = useRef<number | null>(null)
   const hoverPrefetchTimerRef = useRef<number | null>(null)
+  const mountedRef = useRef(true)
   const syncViewSeq = useRef(0)
   const viewControlRef = useRef<HTMLFieldSetElement>(null)
   const viewThumbRef = useRef<HTMLSpanElement>(null)
@@ -82,9 +83,13 @@ export function Leaderboards({
       feedbackTimer.current = null
     }
   }
-  useEffect(() => () => {
-    clearFeedbackTimer()
-    cancelHoverPrefetch()
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      clearFeedbackTimer()
+      cancelHoverPrefetch()
+    }
   }, [cancelHoverPrefetch])
   useEffect(() => {
     if (!active || hiddenView) return
@@ -120,7 +125,9 @@ export function Leaderboards({
       invalidateLeaderboardCache()
       void waitForExclusion(board, period, generatedAt, entry.client_id).then(() => {
         invalidateLeaderboardCache()
-        setSelection((old) => ({ ...old, version: old.version + 1 })); setBusy('')
+        if (!mountedRef.current) return
+        setSelection((old) => ({ ...old, version: old.version + 1 }))
+        setBusy('')
       })
     } catch (error) { setBusy(''); if (error instanceof AdminError && error.status === 401) onExpired(); throw error }
   }
