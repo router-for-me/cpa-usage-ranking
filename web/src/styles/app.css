@@ -102,8 +102,12 @@
     animation-delay: calc(var(--row-index, 0) * 16ms);
   }
 
+  .telemetry-inspector-dialog[open]::backdrop {
+    animation: backdrop-fade-in 180ms ease-out;
+  }
+
   .telemetry-inspector {
-    animation: inspector-spring-in 260ms var(--ease-snappy);
+    animation: inspector-spring-in 180ms var(--ease-snappy);
   }
 }
 
@@ -117,8 +121,13 @@
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
+@keyframes backdrop-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @keyframes inspector-spring-in {
-  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 

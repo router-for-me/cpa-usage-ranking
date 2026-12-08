@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { getCachedLeaderboard, joinInFlightPrefetch } from '../api/leaderboardCache'
 import { fetchLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents } from '../formatMetrics'
@@ -328,16 +328,16 @@ export function TelemetryInspector({
     }
   }, [data, snapshotKey])
 
-  // 使用原生模态 <dialog> 进入浏览器 top-layer，避免被页脚等兄弟层叠上下文遮挡，并在开关时接管/还原焦点。
-  useEffect(() => {
+  // 在绘制前同步调用 showModal() 进入 top-layer，与遮罩/弹窗淡入动画同帧启动，杜绝打开瞬间背景突闪黑屏。
+  useLayoutEffect(() => {
     const element = dialogRef.current
     if (!element) return
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!element.open) element.showModal()
-    closeBtnRef.current?.focus()
+    closeBtnRef.current?.focus({ preventScroll: true })
     return () => {
       if (element.open) element.close()
-      if (trigger && trigger !== document.body && trigger.isConnected) trigger.focus()
+      if (trigger && trigger !== document.body && trigger.isConnected) trigger.focus({ preventScroll: true })
     }
   }, [])
 

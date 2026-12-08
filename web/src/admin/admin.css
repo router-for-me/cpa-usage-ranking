@@ -1648,7 +1648,10 @@
     border-color: var(--tile-border);
   }
   .confirm-dialog[open] {
-    animation: dialog-spring-in 260ms var(--admin-snappy);
+    animation: dialog-spring-in 180ms var(--admin-snappy);
+  }
+  .confirm-dialog[open]::backdrop {
+    animation: backdrop-fade-in 180ms ease-out;
   }
   .admin-main input:not([type="checkbox"]),
   .admin-main select,
