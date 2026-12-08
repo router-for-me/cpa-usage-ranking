@@ -431,6 +431,7 @@ export function TelemetryInspector({
       }}
     >
       <SpotlightCard className="telemetry-inspector">
+        <div className="telemetry-inspector-scroll">
         <div className="inspector-topbar">
           <div className="inspector-eyebrow">
             <RadarSparkIcon className="inspector-eyebrow-icon" />
@@ -649,6 +650,7 @@ export function TelemetryInspector({
             </div>
           </div>
         )}
+        </div>
       </SpotlightCard>
     </dialog>
   )
