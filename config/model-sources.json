@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-04",
+  "as_of": "2026-12-09",
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
@@ -22,15 +22,16 @@
     "2026-12-02: add the separate Codex and Antigravity safety-review IDs. Record zero for Codex Auto-review with ChatGPT sign-in and leave Sonar pricing unknown.",
     "2026-12-02: add selected Cohere, MiMo, StepFun and Qwen models plus the Gemini Custom Tools and Sonar aliases. Record the published limited-time MiMo cache-write rate as zero.",
     "2026-12-04: add MiniMax-M4 (released 2026-12-03) at the first-party MiniMax standard USD rate of $0.80 input / $3.10 output / $0.05 prompt-caching read per 1M tokens with a 1M context window. OpenRouter ($0.80/$3.10/$0.05), pi.dev/models ($0.80/$3.10/$0.05) and models.dev minimax provider agree with the vendor page; LiteLLM has no MiniMax-M4 record yet. CN-region and reseller rates (e.g. models.dev minimax-cn $0.7491/$2.9963) stay excluded. No other shipped model was re-priced in this change.",
-    "2026-12-08: price GLM-5.4 after Z.ai opened its pay-as-you-go Model API on 2026-12-02. The official Z.ai pricing page lists $1.40 input / $0.26 cached input / $4.40 output per 1M tokens, the same as GLM-5.3; the limited-time free cached-input storage is promotional and stays excluded, so cache_write remains unknown as for the other GLM models. No other shipped model was re-priced in this change."
+    "2026-12-08: price GLM-5.4 after Z.ai opened its pay-as-you-go Model API on 2026-12-02. The official Z.ai pricing page lists $1.40 input / $0.26 cached input / $4.40 output per 1M tokens, the same as GLM-5.3; the limited-time free cached-input storage is promotional and stays excluded, so cache_write remains unknown as for the other GLM models. No other shipped model was re-priced in this change.",
+    "2026-12-09: add StepFun Step 5 at the official international rate of $1.00 input / $0.10 cached input / $2.70 output per 1M tokens. The uncached input rate includes cache writes, matching the published Step 5 and Step 5 Preview pricing table."
   ],
   "counts": {
-    "models": 141,
+    "models": 142,
     "aliases": 414,
-    "models_with_official_prices": 137,
+    "models_with_official_prices": 138,
     "models_with_reference_fallback_prices": 4,
     "models_with_all_prices_unknown": 0,
-    "non_null_price_fields": 686,
+    "non_null_price_fields": 690,
     "groups": {
       "anthropic": 15,
       "cohere": 1,
@@ -45,7 +46,7 @@
       "mistral": 8,
       "openai": 21,
       "qwen": 27,
-      "stepfun": 2,
+      "stepfun": 3,
       "xai": 8,
       "xiaomi": 2
     }
@@ -5397,6 +5398,35 @@
           "output": "1.15",
           "cache_read": "0.04",
           "cache_write": null
+        }
+      }
+    },
+    "step-5": {
+      "price_source_key": "official:https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "source_keys": [
+        "step-5"
+      ],
+      "official_url": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://platform.stepfun.ai/docs/en/guides/models/step-5"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "1",
+          "output": "2.7",
+          "cache_read": "0.1",
+          "cache_write": "1"
+        }
+      },
+      "detail": "International real-time rates. The uncached input rate includes cache writes.",
+      "source_group": "stepfun",
+      "accepted_prices": {
+        "default": {
+          "input": "1",
+          "output": "2.7",
+          "cache_read": "0.1",
+          "cache_write": "1"
         }
       }
     },

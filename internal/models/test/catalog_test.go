@@ -56,6 +56,25 @@ func TestPricesPreserveUnknownFreeAndPrecision(t *testing.T) {
 	}
 }
 
+func TestShippedCatalogIncludesStep5(t *testing.T) {
+	catalog, err := models.Load(filepath.Join("..", "..", "..", "config", "models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range catalog.List() {
+		if entry.Name != "step-5" {
+			continue
+		}
+		price, ok := entry.Prices[models.Default]
+		if !ok || price.Input == nil || *price.Input != "1" || price.Output == nil || *price.Output != "2.7" ||
+			price.CacheRead == nil || *price.CacheRead != "0.1" || price.CacheWrite == nil || *price.CacheWrite != "1" {
+			t.Fatalf("unexpected Step 5 prices: %+v", price)
+		}
+		return
+	}
+	t.Fatal("shipped catalog does not include step-5")
+}
+
 func TestInvalidCatalogsFail(t *testing.T) {
 	valid := item("alpha", []string{}, `{}`)
 	cases := map[string]string{
