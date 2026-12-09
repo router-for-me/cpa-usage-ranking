@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { clearSpotlight, primeSpotlight, trackSpotlight } from '../hooks/useKineticMotion'
 import { formatLocalizedError, useI18n } from '../i18n'
 
@@ -23,12 +23,12 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const errorMessage = error == null ? '' : formatLocalizedError(error, (msg) => msg.admin.errors.network, locale)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current!
     const trigger = document.activeElement as HTMLElement | null
-    element.showModal()
-    element.querySelector<HTMLButtonElement>('button')?.focus()
-    return () => { element.close(); if (trigger?.isConnected) trigger.focus() }
+    if (!element.open) element.showModal()
+    element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+    return () => { if (element.open) element.close(); if (trigger?.isConnected) trigger.focus({ preventScroll: true }) }
   }, [])
   async function confirm() {
     if (running.current) return

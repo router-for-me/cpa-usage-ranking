@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { clearLeaderboardCache } from '../../api/leaderboardCache'
 import { setLocale } from '../../i18n'
 import { LeaderboardPanel } from '../LeaderboardPanel'
 
@@ -248,8 +249,17 @@ describe('live leaderboard', () => {
     expect(within(standingTiles[3]).getByText('#1')).toBeVisible()
     expect(inspector.querySelector('.radar-leader-poly')).not.toBeNull()
 
-    // Fallback check when sibling boards fail to load.
+    // Reopening inspector with warm sibling cache renders the 5-axis radar immediately with zero extra sibling fetches.
+    await user.keyboard('{Escape}')
+    const fetchesBeforeReopen = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+    const reopenedInspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(within(reopenedInspector).getByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(fetchesBeforeReopen)
+
+    // Fallback check when sibling boards fail to load on a cold cache.
     failSiblings = true
+    clearLeaderboardCache()
     view.unmount()
     render(<LeaderboardPanel board="cost" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
@@ -508,5 +518,91 @@ describe('live leaderboard', () => {
     await user.click(bentoBtn)
     expect(thumb.style.width).toBe('92px')
     expect(thumb.style.transition).not.toBe('none')
+  })
+
+  it('restores keyboard focus to the same participant identity after ranks swap while inspector is open and replaces img on avatar change', async () => {
+    let swapped = false
+    const alpha = { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4', metric: '900' }
+    const beta = { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', avatar_url: 'https://avatars.githubusercontent.com/u/2?v=4', metric: '800' }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      const entries = swapped
+        ? [{ ...beta, rank: 1, metric: '950' }, { ...alpha, rank: 2, metric: '900' }]
+        : [alpha, beta]
+      return Promise.resolve(json({
+        ...data,
+        board,
+        generated_at: swapped ? '2026-12-31T12:01:00Z' : '2026-12-31T12:00:00Z',
+        entries,
+      }))
+    }))
+
+    const user = userEvent.setup()
+    const view = render(<LeaderboardPanel board="usage" period="today" selectionVersion={0} arena />)
+    const alphaListBtn = await screen.findByRole('button', { name: 'Alpha' })
+    const initialHeroImg = view.container.querySelector('.podium-card--slot-1 .avatar img')!
+    expect(initialHeroImg.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/1?v=4')
+
+    // Open inspector from Alpha in the list, then swap #1/#2 while open.
+    alphaListBtn.focus()
+    await user.keyboard('{Enter}')
+    const dialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    expect(within(dialog).getByRole('heading', { name: 'Alpha' })).toBeVisible()
+
+    swapped = true
+    clearLeaderboardCache()
+    view.rerender(<LeaderboardPanel board="usage" period="today" selectionVersion={1} arena />)
+    await waitFor(() => {
+      expect(view.container.querySelector('.podium-card--slot-1 .avatar img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/2?v=4')
+    })
+    // Changing to a new avatar src replaces the <img> element so the previous user's image never lingers under the new name.
+    expect(view.container.querySelector('.podium-card--slot-1 .avatar img')).not.toBe(initialHeroImg)
+
+    // Closing the inspector must focus Alpha (now at rank #2), not the reused slot #1 button (now Beta).
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Beta' })).not.toHaveFocus()
+  })
+
+  it('rebinds view-mode slider from an empty board and restores focus to the row button after clicking a non-button cell', async () => {
+    const observed = new Set<Element>()
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element) { observed.add(target) }
+      unobserve(target: Element) { observed.delete(target) }
+      disconnect() { observed.clear() }
+    })
+
+    let populated = false
+    const alpha = { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '900' }
+    const beta = { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '800' }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const [, board = 'usage'] = url.match(/leaderboards\/([^/]+)\//) ?? []
+      return Promise.resolve(json({ ...data, board, entries: populated ? [alpha, beta] : [] }))
+    }))
+
+    const user = userEvent.setup()
+    const view = render(<LeaderboardPanel board="usage" period="today" selectionVersion={0} arena />)
+    await screen.findByRole('heading', { name: 'Waiting for first usage report' })
+    expect(view.container.querySelector('.view-mode-switch')).toBeNull()
+
+    populated = true
+    clearLeaderboardCache()
+    view.rerender(<LeaderboardPanel board="cost" period="today" selectionVersion={1} arena />)
+    const streamBtn = await screen.findByRole('button', { name: 'Stream' })
+    const switchGroup = view.container.querySelector('.view-mode-switch')!
+    expect(observed.has(switchGroup)).toBe(true)
+    expect(observed.has(streamBtn)).toBe(true)
+
+    // Clicking a non-button cell in Beta's row restores focus to Beta's button on Escape.
+    const betaRow = screen.getByRole('button', { name: 'Beta' }).closest('tr')!
+    await user.click(betaRow.querySelector('.rank-cell') as HTMLElement)
+    expect(within(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).getByRole('heading', { name: 'Beta' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'Beta' })).toHaveFocus()
   })
 })

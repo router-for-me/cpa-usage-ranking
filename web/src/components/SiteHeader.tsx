@@ -1,9 +1,10 @@
+import type { Board } from '../api/leaderboards'
 import { AdminEntry } from '../admin/AdminEntry'
 import { useI18n } from '../i18n'
 import { Link } from '../Link'
 import { LanguageSwitcher } from './LanguageSwitcher'
 
-export function SiteHeader({ admin = false }: { admin?: boolean }) {
+export function SiteHeader({ admin = false, board }: { admin?: boolean; board?: Board }) {
   const { m } = useI18n()
   const brand = (
     <>
@@ -14,7 +15,7 @@ export function SiteHeader({ admin = false }: { admin?: boolean }) {
     </>
   )
   return (
-    <header className="header-wrap">
+    <header className="header-wrap" data-board={board}>
       <div className="site-header page-width">
         <div className="island-brand-cluster">
           {admin ? (

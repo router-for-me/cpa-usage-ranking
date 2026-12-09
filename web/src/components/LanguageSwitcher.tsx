@@ -10,10 +10,11 @@ const options: ReadonlyArray<{ value: Locale; label: string }> = [
 export function LanguageSwitcher() {
   const { locale, setLocale, m } = useI18n()
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const thumbStyle = useSlidingIndicator(containerRef, locale)
+  const thumbRef = useRef<HTMLSpanElement | null>(null)
+  useSlidingIndicator(containerRef, thumbRef, locale)
   return (
     <div ref={containerRef} className="lang-switch" role="group" aria-label={m.nav.languageGroup}>
-      <span className="sliding-thumb lang-switch-thumb" style={thumbStyle} aria-hidden="true" />
+      <span ref={thumbRef} className="sliding-thumb lang-switch-thumb" aria-hidden="true" />
       {options.map((option) => (
         <button
           key={option.value}

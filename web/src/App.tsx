@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import type { Board, Period } from './api/leaderboards'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { invalidateLeaderboardCache } from './api/leaderboardCache'
+import { prefetchLeaderboard, type Board, type Period } from './api/leaderboards'
 import { BOARD_METRIC_KINDS, BOARD_ORDER, PERIOD_ORDER } from './leaderboardLabels'
 import { BoardIcon } from './components/BoardIcons'
 import { SpotlightCard } from './components/KineticPrimitives'
@@ -13,6 +14,9 @@ import { useLeaderboard } from './hooks/useLeaderboard'
 import { useI18n } from './i18n'
 import './styles/app.css'
 
+const HOVER_PREFETCH_DELAY_MS = 45
+const IDLE_SIBLING_PREFETCH_DELAY_MS = 1_000
+
 export default function App({ active = true }: { active?: boolean }) {
   const { locale, m } = useI18n()
   const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({
@@ -22,19 +26,72 @@ export default function App({ active = true }: { active?: boolean }) {
   })
   const { board, period } = selection
   const result = useLeaderboard(board, period, selection.version, active)
-  const shown = result.data ?? selection
+  // 点击侧边 Tab 与周期按钮立即高亮并移动滑块（0ms 触觉反馈）；仅当请求失败时回退到当前仍展示的榜单状态。
+  const activeSelection = result.error && result.data ? result.data : selection
+  const dataBoard = result.data?.board ?? activeSelection.board
 
   const boardRef = useRef<HTMLFieldSetElement | null>(null)
+  const boardThumbRef = useRef<HTMLSpanElement | null>(null)
   const periodRef = useRef<HTMLFieldSetElement | null>(null)
-  const boardThumbStyle = useSlidingIndicator(boardRef, `${shown.board}:${locale}`)
-  const periodThumbStyle = useSlidingIndicator(periodRef, `${shown.period}:${locale}`)
+  const periodThumbRef = useRef<HTMLSpanElement | null>(null)
+  const hoverPrefetchTimerRef = useRef<number | null>(null)
+
+  useSlidingIndicator(boardRef, boardThumbRef, activeSelection.board, locale)
+  useSlidingIndicator(periodRef, periodThumbRef, activeSelection.period, locale)
+
+  const cancelHoverPrefetch = useCallback(() => {
+    if (hoverPrefetchTimerRef.current !== null) {
+      window.clearTimeout(hoverPrefetchTimerRef.current)
+      hoverPrefetchTimerRef.current = null
+    }
+  }, [])
+
+  const schedulePrefetch = useCallback((targetBoard: Board, targetPeriod: Period) => {
+    cancelHoverPrefetch()
+    if (!active) return
+    hoverPrefetchTimerRef.current = window.setTimeout(() => {
+      hoverPrefetchTimerRef.current = null
+      prefetchLeaderboard(targetBoard, targetPeriod)
+    }, HOVER_PREFETCH_DELAY_MS)
+  }, [active, cancelHoverPrefetch])
+
+  useEffect(() => cancelHoverPrefetch, [cancelHoverPrefetch])
 
   useEffect(() => {
     if (!active) return
-    return () => setSelection((old) => ({ ...old, version: old.version + 1 }))
+    return () => {
+      invalidateLeaderboardCache()
+      setSelection((old) => ({ ...old, version: old.version + 1 }))
+    }
   }, [active])
 
+  // 当前周期首屏数据稳定后，利用空闲时间静默预热同周期其余 4 榜，实现 0ms 切榜与首帧直出五维雷达。
+  const hasLoadedActivePeriod = Boolean(active && result.data && result.data.period === period && !result.loading)
+  useEffect(() => {
+    if (!hasLoadedActivePeriod) return
+    let idleId: number | null = null
+    const timer = window.setTimeout(() => {
+      const warmSiblings = () => {
+        for (const sibling of BOARD_ORDER) {
+          if (sibling !== board) prefetchLeaderboard(sibling, period)
+        }
+      }
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(warmSiblings, { timeout: 1_500 })
+      } else {
+        warmSiblings()
+      }
+    }, IDLE_SIBLING_PREFETCH_DELAY_MS)
+    return () => {
+      window.clearTimeout(timer)
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId)
+      }
+    }
+  }, [hasLoadedActivePeriod, board, period])
+
   function select(change: Partial<{ board: Board; period: Period }>) {
+    cancelHoverPrefetch()
     setSelection((current) => {
       const base = result.error && result.data ? result.data : current
       const next = { board: change.board ?? base.board, period: change.period ?? base.period }
@@ -44,26 +101,26 @@ export default function App({ active = true }: { active?: boolean }) {
     })
   }
 
-  const activeBoardMeta = m.boards[shown.board]
+  const activeBoardMeta = m.boards[dataBoard]
   const metricTag = !activeBoardMeta.unit || activeBoardMeta.metric.toLowerCase() === activeBoardMeta.unit.toLowerCase()
     ? activeBoardMeta.metric
     : `${activeBoardMeta.metric} · ${activeBoardMeta.unit}`
   const leader = result.data?.entries[0] ?? null
 
   return (
-    <div className="app-shell" data-board={shown.board}>
-      <div className="aurora-canvas" aria-hidden="true">
+    <div className="app-shell" data-board={activeSelection.board}>
+      <div className="aurora-canvas" data-board={activeSelection.board} aria-hidden="true">
         <span className="aurora-orb aurora-orb--1" />
         <span className="aurora-orb aurora-orb--2" />
         <span className="aurora-orb aurora-orb--3" />
         <span className="aurora-grid" />
       </div>
 
-      <SiteHeader />
+      <SiteHeader board={activeSelection.board} />
 
       <main id="main" className="page-width arena-main">
         <div className="arena-layout">
-          <aside className="arena-rail">
+          <aside className="arena-rail" data-board={activeSelection.board}>
             <section id="overview" className="overview" aria-labelledby="page-title">
               <div className="overview-lead">
                 <div className="eyebrow-row">
@@ -71,7 +128,7 @@ export default function App({ active = true }: { active?: boolean }) {
                     {BOARD_ORDER.map((item) => (
                       <span
                         key={item}
-                        className={`prism-dot prism-dot--${item}${shown.board === item ? ' prism-dot--active' : ''}`}
+                        className={`prism-dot prism-dot--${item}${activeSelection.board === item ? ' prism-dot--active' : ''}`}
                       />
                     ))}
                   </span>
@@ -84,16 +141,26 @@ export default function App({ active = true }: { active?: boolean }) {
             <div className="ranking-toolbar arena-switchboard">
               <fieldset ref={boardRef} className="board-control">
                 <legend className="sr-only">{m.publicPage.boardLegend}</legend>
-                <span className="sliding-thumb board-sliding-thumb" style={boardThumbStyle} aria-hidden="true" />
+                <span ref={boardThumbRef} className="sliding-thumb board-sliding-thumb" aria-hidden="true" />
                 {BOARD_ORDER.map((item) => (
                   <button
                     key={item}
                     type="button"
                     data-board-option={item}
-                    aria-pressed={shown.board === item}
-                    onPointerEnter={primeSpotlight}
+                    aria-pressed={activeSelection.board === item}
+                    onPointerEnter={(event) => {
+                      primeSpotlight(event)
+                      if (item !== activeSelection.board) schedulePrefetch(item, activeSelection.period)
+                    }}
                     onPointerMove={updateSpotlightCoords}
-                    onPointerLeave={clearSpotlight}
+                    onPointerLeave={(event) => {
+                      clearSpotlight(event)
+                      cancelHoverPrefetch()
+                    }}
+                    onFocus={() => {
+                      if (item !== activeSelection.board) schedulePrefetch(item, activeSelection.period)
+                    }}
+                    onBlur={cancelHoverPrefetch}
                     onClick={() => select({ board: item })}
                   >
                     <span className="board-icon-badge" aria-hidden="true">
@@ -107,12 +174,20 @@ export default function App({ active = true }: { active?: boolean }) {
 
               <fieldset ref={periodRef} className="period-control">
                 <legend className="sr-only">{m.publicPage.periodLegend}</legend>
-                <span className="sliding-thumb period-sliding-thumb" style={periodThumbStyle} aria-hidden="true" />
+                <span ref={periodThumbRef} className="sliding-thumb period-sliding-thumb" aria-hidden="true" />
                 {PERIOD_ORDER.map((item) => (
                   <button
                     key={item}
                     type="button"
-                    aria-pressed={shown.period === item}
+                    aria-pressed={activeSelection.period === item}
+                    onPointerEnter={() => {
+                      if (item !== activeSelection.period) schedulePrefetch(activeSelection.board, item)
+                    }}
+                    onPointerLeave={cancelHoverPrefetch}
+                    onFocus={() => {
+                      if (item !== activeSelection.period) schedulePrefetch(activeSelection.board, item)
+                    }}
+                    onBlur={cancelHoverPrefetch}
                     onClick={() => select({ period: item })}
                   >
                     {m.periods[item]}
@@ -137,7 +212,7 @@ export default function App({ active = true }: { active?: boolean }) {
                     <strong className="rail-pulse-leader-name">{leader.display_name}</strong>
                   </div>
                   <span className="rail-pulse-leader-score">
-                    {formatMetric(leader.metric, BOARD_METRIC_KINDS[shown.board], locale)}
+                    {formatMetric(leader.metric, BOARD_METRIC_KINDS[dataBoard], locale)}
                   </span>
                 </div>
               ) : (
@@ -158,7 +233,7 @@ export default function App({ active = true }: { active?: boolean }) {
         </div>
       </main>
 
-      <SiteFooter />
+      <SiteFooter board={activeSelection.board} />
     </div>
   )
 }

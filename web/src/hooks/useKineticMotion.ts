@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type PointerEvent, type RefObject } from 'react'
 
 type CachedRect = {
   rect: DOMRect
@@ -13,11 +13,20 @@ type PendingSpotlight = {
   markActive: boolean
 }
 
+type ItemGeometry = {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 const RECT_CACHE_TTL_MS = 150
 const rectCache = new WeakMap<HTMLElement, CachedRect>()
 const pendingSpotlights = new WeakMap<HTMLElement, PendingSpotlight>()
 let layoutEpoch = 0
 let layoutListenersBound = false
+let cachedMatchMediaFn: typeof window.matchMedia | null = null
+let cachedReducedMotionQuery: MediaQueryList | null = null
 
 // 监听滚动与窗口尺寸变化，使缓存的 DOMRect 失效，避免鼠标移动期间高频同步触发布局回流。
 function ensureLayoutListeners() {
@@ -39,11 +48,12 @@ function getCachedRect(element: HTMLElement, now: number): DOMRect {
 }
 
 function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  if (cachedMatchMediaFn !== window.matchMedia) {
+    cachedMatchMediaFn = window.matchMedia
+    cachedReducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  }
+  return Boolean(cachedReducedMotionQuery?.matches)
 }
 
 function scheduleSpotlight(event: PointerEvent<HTMLElement>, markActive: boolean) {
@@ -77,7 +87,7 @@ function scheduleSpotlight(event: PointerEvent<HTMLElement>, markActive: boolean
   pendingSpotlights.set(element, pending)
 }
 
-// 指针进入时预热并刷新元素边界缓存，后续高频 pointermove 在单帧 rAF 内合批写入 CSS 变量。
+// 指针进入时预热并刷新元素边界缓存，后续高频 pointermove 在单帧 rAF 内合批写入坐标，由纯 GPU transform 移动光斑。
 export function primeSpotlight(event: PointerEvent<HTMLElement>) {
   if ((event.pointerType && event.pointerType !== 'mouse') || prefersReducedMotion()) return
   ensureLayoutListeners()
@@ -111,85 +121,133 @@ export function clearSpotlight(event: PointerEvent<HTMLElement>) {
   delete element.dataset.spotActive
 }
 
-export type SlidingThumbGeometry = {
-  x: number
-  y: number
-  width: number
-  height: number
-  ready: boolean
-  animate: boolean
-}
-
-// 在绘制前同步测量容器内激活项（[aria-pressed="true"] 或 [aria-current="page"]）的真实几何位置：
-// - 切换激活项时同帧启用弹簧过渡（animate: true），消除点击到滑块启动的 1–2 帧延迟；
-// - 首次挂载与视口缩放重排时瞬时对齐（transition: 'none'），杜绝跨断点缩放残影与溢出。
+// 零 React 重渲染、零 width/height 布局过渡的物理滑块：
+// - 直接写入 thumb DOM 样式，避免切 Tab 时引发整棵组件树同步二次渲染；
+// - 缓存选项几何并在尺寸变化时以纯 GPU FLIP（Web Animations API transform）过渡，杜绝强制同步回流与每帧布局重排。
 export function useSlidingIndicator(
-  ref: RefObject<HTMLElement | null>,
+  containerRef: RefObject<HTMLElement | null>,
+  thumbRef: RefObject<HTMLElement | null>,
   activeKey: string,
-  structureKey: string | number | boolean = '',
-): CSSProperties {
-  const [thumb, setThumb] = useState<SlidingThumbGeometry>({
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
-    ready: false,
-    animate: false,
-  })
+  layoutKey: string | number | boolean = '',
+): void {
   const prevKeyRef = useRef<string | null>(null)
-  const wasReadyRef = useRef(false)
+  const prevLayoutRef = useRef<string | number | boolean | null>(null)
+  const prevRectRef = useRef<ItemGeometry | null>(null)
+  const geometryCacheRef = useRef<Map<HTMLElement, ItemGeometry>>(new Map())
+  const activeAnimRef = useRef<Animation | null>(null)
 
   const measure = useCallback(
-    (animate: boolean) => {
-      const container = ref.current
-      if (!container) return
+    (animate: boolean, forceMeasure: boolean) => {
+      const container = containerRef.current
+      const thumb = thumbRef.current
+      if (!container || !thumb) return
+
+      if (forceMeasure || geometryCacheRef.current.size === 0) {
+        geometryCacheRef.current.clear()
+        // 首次挂载或尺寸变化时批量缓存容器内所有选项的几何坐标，后续切 Tab 零同步回流读取。
+        for (const child of Array.from(container.children)) {
+          if (child instanceof HTMLElement && child.matches('button, a')) {
+            const w = child.offsetWidth
+            const h = child.offsetHeight
+            if (w > 0 && h > 0) {
+              geometryCacheRef.current.set(child, {
+                x: child.offsetLeft,
+                y: child.offsetTop,
+                width: w,
+                height: h,
+              })
+            }
+          }
+        }
+      }
+
       const target = container.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current="page"]')
-      if (!target || target.offsetWidth <= 0 || target.offsetHeight <= 0) {
-        wasReadyRef.current = false
+      if (!target) {
+        prevRectRef.current = null
         delete container.dataset.gliderReady
-        setThumb((prev) => (prev.ready ? { ...prev, ready: false, animate: false } : prev))
+        activeAnimRef.current?.cancel()
+        activeAnimRef.current = null
+        thumb.style.transition = 'none'
+        thumb.style.opacity = '0'
         return
       }
-      const canAnimate = animate && wasReadyRef.current
-      wasReadyRef.current = true
-      container.dataset.gliderReady = 'true'
-      const next: SlidingThumbGeometry = {
-        x: target.offsetLeft,
-        y: target.offsetTop,
-        width: target.offsetWidth,
-        height: target.offsetHeight,
-        ready: true,
-        animate: canAnimate,
+
+      let next = geometryCacheRef.current.get(target)
+      if (!next) {
+        const width = target.offsetWidth
+        const height = target.offsetHeight
+        if (width <= 0 || height <= 0) {
+          prevRectRef.current = null
+          delete container.dataset.gliderReady
+          activeAnimRef.current?.cancel()
+          activeAnimRef.current = null
+          thumb.style.transition = 'none'
+          thumb.style.opacity = '0'
+          return
+        }
+        next = { x: target.offsetLeft, y: target.offsetTop, width, height }
+        geometryCacheRef.current.set(target, next)
       }
-      setThumb((prev) =>
-        prev.ready === next.ready
-        && prev.animate === next.animate
-        && prev.x === next.x
-        && prev.y === next.y
-        && prev.width === next.width
-        && prev.height === next.height
-          ? prev
-          : next,
-      )
+
+      const prev = prevRectRef.current
+      const canAnimate = animate && prev !== null && !prefersReducedMotion()
+      prevRectRef.current = next
+      container.dataset.gliderReady = 'true'
+
+      const widthChanged = prev !== null && (prev.width !== next.width || prev.height !== next.height)
+      const moved = prev !== null && (prev.x !== next.x || prev.y !== next.y || widthChanged)
+
+      activeAnimRef.current?.cancel()
+      activeAnimRef.current = null
+
+      thumb.style.width = `${next.width}px`
+      thumb.style.height = `${next.height}px`
+      thumb.style.opacity = '1'
+
+      if (!canAnimate || !moved) {
+        thumb.style.transition = 'none'
+        thumb.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`
+        return
+      }
+
+      thumb.style.transition = ''
+      thumb.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`
+
+      // 当选项宽度/高度不同（如 EN/中文、列表/卡片、后台导航）时，用纯 GPU FLIP scale 过渡，不触发布局动画。
+      if (widthChanged && prev && typeof thumb.animate === 'function') {
+        const sx = prev.width / next.width
+        const sy = prev.height / next.height
+        activeAnimRef.current = thumb.animate(
+          [
+            { transform: `translate3d(${prev.x}px, ${prev.y}px, 0) scale(${sx}, ${sy})` },
+            { transform: `translate3d(${next.x}px, ${next.y}px, 0) scale(1, 1)` },
+          ],
+          { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        )
+      }
     },
-    [ref],
+    [containerRef, thumbRef],
   )
 
   useLayoutEffect(() => {
-    const shouldAnimate = prevKeyRef.current !== null && prevKeyRef.current !== activeKey
+    const prevKey = prevKeyRef.current
+    const layoutChanged = prevLayoutRef.current !== null && prevLayoutRef.current !== layoutKey
+    const shouldAnimate = prevKey !== null && !layoutChanged && prevKey !== activeKey
+    const forceMeasure = prevKey === null || layoutChanged
     prevKeyRef.current = activeKey
-    measure(shouldAnimate)
-  }, [activeKey, structureKey, measure])
+    prevLayoutRef.current = layoutKey
+    measure(shouldAnimate, forceMeasure)
+  }, [activeKey, layoutKey, measure])
 
   useEffect(() => {
-    const container = ref.current
+    const container = containerRef.current
     if (!container) return
-    const snap = () => measure(false)
+    const snap = () => measure(false, true)
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(snap) : null
     if (observer) {
       observer.observe(container)
       for (const child of Array.from(container.children)) {
-        // 仅监听交互选项按钮/链接，排除滑块自身以免过渡变宽时触发 ResizeObserver 中断动画。
+        // 仅监听交互选项按钮/链接，排除滑块自身以免测量干扰动画。
         if (child instanceof HTMLElement && child.matches('button, a')) {
           observer.observe(child)
         }
@@ -199,15 +257,8 @@ export function useSlidingIndicator(
     return () => {
       observer?.disconnect()
       window.removeEventListener('resize', snap)
+      activeAnimRef.current?.cancel()
+      activeAnimRef.current = null
     }
-  }, [structureKey, measure, ref])
-
-  if (!thumb.ready) return { opacity: 0, transition: 'none' }
-  return {
-    transform: `translate3d(${thumb.x}px, ${thumb.y}px, 0)`,
-    width: `${thumb.width}px`,
-    height: `${thumb.height}px`,
-    opacity: 1,
-    ...(thumb.animate ? {} : { transition: 'none' }),
-  }
+  }, [layoutKey, measure, containerRef])
 }

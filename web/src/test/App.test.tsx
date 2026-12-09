@@ -103,7 +103,7 @@ describe('application shell', () => {
     expect(screen.getByRole('button', { name: 'Yesterday' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('keeps the displayed selection and rows until the latest board and period are ready', async () => {
+  it('highlights the clicked selection immediately while keeping visible rows until the latest board and period are ready', async () => {
     const pending = new Map<string, { resolve: (response: Response) => void; signal: AbortSignal }>()
     const row = { rank: 1, client_id: '1', display_name: 'Old Usage', avatar_id: '1', metric: '123456' }
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -123,7 +123,8 @@ describe('application shell', () => {
     expect(screen.getByRole('columnheader', { name: 'Tokens' })).toBeVisible()
     expect(screen.getByRole('row', { name: /Old Usage/ })).toBe(oldRow)
     expect(oldRow.closest('.leaderboard-result')).toBe(oldResult)
-    expect(screen.getByRole('button', { name: 'Token Usage' })).toHaveAttribute('aria-pressed', 'true')
+    expect(oldResult).toHaveAttribute('data-board', 'usage')
+    expect(screen.getByRole('button', { name: 'Total Cost' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByText(/Loading|Previous result/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Yesterday' }))
@@ -253,7 +254,7 @@ describe('application shell', () => {
     await waitFor(() => expect(screen.getByRole('cell', { name: 'Participant A' }).querySelector('img')).toHaveAttribute('src', '/avatars/images/001.webp'))
   })
 
-  it('syncs 5-board prism data-board scope across shell, buttons, and sheet only after each board loads', async () => {
+  it('updates shell prism scope immediately on click while keeping sheet data-board matched to loaded data', async () => {
     const pending = new Map<string, (response: Response) => void>()
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
@@ -267,8 +268,10 @@ describe('application shell', () => {
     await screen.findByRole('heading', { name: 'Today · Token Usage' })
 
     const shell = container.querySelector('.app-shell')!
+    const aurora = container.querySelector('.aurora-canvas')!
     expect(shell).toHaveAttribute('data-board', 'usage')
-    expect(container.querySelector('.aurora-canvas')).toHaveAttribute('aria-hidden', 'true')
+    expect(aurora).toHaveAttribute('data-board', 'usage')
+    expect(aurora).toHaveAttribute('aria-hidden', 'true')
     expect(container.querySelector('.rail-pulse-card')).toHaveAttribute('aria-hidden', 'true')
     expect(container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', 'usage')
     expect(container.querySelector('.prism-dots')).toHaveAttribute('aria-hidden', 'true')
@@ -284,15 +287,67 @@ describe('application shell', () => {
       ['success', 'Stability'],
       ['ttft', 'First-Token Latency'],
     ] as const) {
-      const previousBoard = shell.getAttribute('data-board')
+      const previousSheetBoard = container.querySelector('.leaderboard-result')!.getAttribute('data-board')
       await user.click(screen.getByRole('button', { name: label }))
       const url = `/v1/leaderboards/${boardKey}/today`
       await waitFor(() => expect(pending.has(url)).toBe(true))
-      expect(shell).toHaveAttribute('data-board', previousBoard!)
+      expect(shell).toHaveAttribute('data-board', boardKey)
+      expect(aurora).toHaveAttribute('data-board', boardKey)
+      expect(container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', previousSheetBoard!)
       await act(async () => pending.get(url)!(json({ ...empty, board: boardKey })))
       expect(shell).toHaveAttribute('data-board', boardKey)
       expect(container.querySelector('.leaderboard-result')).toHaveAttribute('data-board', boardKey)
     }
+  })
+
+  it('reuses stable podium slot DOM nodes and warm in-memory cache across rapid board switches without Top-1 remounts', async () => {
+    const usageBoard = {
+      ...empty,
+      board: 'usage',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Usage King', avatar_id: '1', metric: '900000' },
+        { rank: 2, client_id: '2', display_name: 'Runner Two', avatar_id: '1', metric: '500000' },
+        { rank: 3, client_id: '3', display_name: 'Runner Three', avatar_id: '1', metric: '200000' },
+      ],
+    }
+    const costBoard = {
+      ...empty,
+      board: 'cost',
+      entries: [
+        { rank: 1, client_id: '9', display_name: 'Cost Queen', avatar_id: '1', metric: '1800.00' },
+        { rank: 2, client_id: '1', display_name: 'Usage King', avatar_id: '1', metric: '900.00' },
+        { rank: 3, client_id: '2', display_name: 'Runner Two', avatar_id: '1', metric: '450.00' },
+      ],
+    }
+    const fetcher = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('/cost/')) return Promise.resolve(json(costBoard))
+      return Promise.resolve(json(usageBoard))
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const user = userEvent.setup()
+    const { container } = render(<App />)
+    await screen.findByRole('button', { name: 'Inspect rank 1 Usage King telemetry' })
+
+    const top1CardBefore = container.querySelector('.podium-card--slot-1')!
+    const boardFetchesAfterInit = fetcher.mock.calls.filter(([u]) => String(u).includes('/v1/leaderboards/')).length
+    expect(boardFetchesAfterInit).toBe(1)
+
+    await user.click(screen.getByRole('button', { name: 'Total Cost' }))
+    await screen.findByRole('button', { name: 'Inspect rank 1 Cost Queen telemetry' })
+    // 切换榜首为不同 client_id 时复用同一槽位 DOM 节点，彻底避免卸载重建导致 Top1 跳动。
+    expect(container.querySelector('.podium-card--slot-1')).toBe(top1CardBefore)
+    const boardFetchesAfterCost = fetcher.mock.calls.filter(([u]) => String(u).includes('/v1/leaderboards/')).length
+    expect(boardFetchesAfterCost).toBe(2)
+
+    // 切回刚访问过的 Token Usage 应直接命中内存缓存，零额外网络请求且同步切换。
+    await user.click(screen.getByRole('button', { name: 'Token Usage' }))
+    expect(screen.getByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
+    expect(container.querySelector('.podium-card--slot-1')).toBe(top1CardBefore)
+    const boardFetchesAfterReturn = fetcher.mock.calls.filter(([u]) => String(u).includes('/v1/leaderboards/')).length
+    expect(boardFetchesAfterReturn).toBe(2)
   })
 
   it('renders stepped podium, filters contenders in place, toggles Bento view, and opens cross-board 5-axis SVG radar inspector', async () => {

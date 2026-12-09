@@ -1,7 +1,5 @@
 import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { RadarSparkIcon } from './BoardIcons'
 import { BrandMark } from './Brand'
-import { SpotlightCard } from './KineticPrimitives'
 import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents, type MetricKind } from '../formatMetrics'
 import { useI18n, type Locale } from '../i18n'
@@ -81,14 +79,14 @@ export const Avatar = memo(function Avatar({ id, url, catalog }: { id: string; u
   const src = candidates.find((candidate) => !failed.includes(candidate)) ?? null
   return (
     <span className="avatar" aria-hidden="true">
-      <BrandMark />
-      {src && (
+      {src ? (
         <img
           key={src}
           src={src}
           alt=""
           width="44"
           height="44"
+          loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => {
@@ -98,6 +96,8 @@ export const Avatar = memo(function Avatar({ id, url, catalog }: { id: string; u
             })
           }}
         />
+      ) : (
+        <BrandMark />
       )}
     </span>
   )
@@ -105,11 +105,15 @@ export const Avatar = memo(function Avatar({ id, url, catalog }: { id: string; u
 
 const Amount = memo(function Amount({ value, kind, locale }: { value: string | null | undefined; kind: MetricKind; locale: Locale }) {
   const text = formatMetric(value, kind, locale)
+  const parts = text.split(unitSplitPattern)
   return (
     <span className={`metric-number${value == null ? ' metric-missing' : ''}`} title={exactMetric(value, kind, locale)}>
-      {text.split(unitSplitPattern).filter(Boolean).map((part, index) => (
-        <span key={index} className={unitTokenPattern.test(part) ? 'metric-unit' : undefined}>{part}</span>
-      ))}
+      {parts.map((part, index) => {
+        if (!part) return null
+        return unitTokenPattern.test(part)
+          ? <span key={index} className="metric-unit">{part}</span>
+          : part
+      })}
     </span>
   )
 })
@@ -139,57 +143,52 @@ const LeaderboardTableRow = memo(function LeaderboardTableRow({
 }) {
   const topClass = entry.rank <= 3 ? ` leaderboard-group--top leaderboard-group--rank-${entry.rank}` : ''
   return (
-    <tbody
-      role="rowgroup"
-      className={`leaderboard-group${topClass}${isInspected ? ' leaderboard-group--inspected' : ''}`}
+    <tr
+      role="row"
+      className={`leaderboard-row leaderboard-group${topClass}${isInspected ? ' leaderboard-group--inspected' : ''}`}
       data-inspected={isInspected ? 'true' : undefined}
+      onClick={interactive && onInspect ? () => onInspect(entry.client_id) : undefined}
     >
-      <tr
-        role="row"
-        className="leaderboard-row"
-        onClick={interactive && onInspect ? () => onInspect(entry.client_id) : undefined}
+      <td role="cell" className="rank-cell">
+        <span className={`rank-number${entry.rank <= 3 ? ` rank-leading rank-${entry.rank}` : ''}`}>{entry.rank}</span>
+      </td>
+      <td role="cell" className="participant-cell">
+        <div className="participant">
+          <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
+          {interactive && <span className="row-inspect-spark" aria-hidden="true" />}
+          {interactive && onInspect ? (
+            <button
+              id={`participant-${entry.client_id}`}
+              type="button"
+              className="participant-inspect-btn"
+              aria-pressed={isInspected}
+              onClick={(event) => {
+                event.stopPropagation()
+                onInspect(entry.client_id)
+              }}
+            >
+              {entry.display_name}
+            </button>
+          ) : (
+            <span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span>
+          )}
+        </div>
+      </td>
+      <td
+        role="cell"
+        className="metric-value"
+        data-label={metricLabel}
+        style={{ '--metric-ratio': ratio } as CSSProperties}
       >
-        <td role="cell" className="rank-cell">
-          <span className={`rank-number${entry.rank <= 3 ? ` rank-leading rank-${entry.rank}` : ''}`}>{entry.rank}</span>
-        </td>
-        <td role="cell" className="participant-cell">
-          <div className="participant">
-            <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
-            {interactive && <RadarSparkIcon className="row-inspect-spark" />}
-            {interactive && onInspect ? (
-              <button
-                id={`participant-${entry.client_id}`}
-                type="button"
-                className="participant-inspect-btn"
-                aria-pressed={isInspected}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onInspect(entry.client_id)
-                }}
-              >
-                {entry.display_name}
-              </button>
-            ) : (
-              <span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span>
-            )}
-          </div>
-        </td>
-        <td
-          role="cell"
-          className="metric-value"
-          data-label={metricLabel}
-          style={{ '--metric-ratio': ratio } as CSSProperties}
-        >
-          <div className="metric-value-stack">
-            <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[board]} locale={locale} />
-            <span className="metric-bar" aria-hidden="true">
-              <span className="metric-bar-fill" />
-            </span>
-          </div>
-        </td>
-        {renderAction && <td role="cell" className="admin-row-action">{renderAction(entry)}</td>}
-      </tr>
-    </tbody>
+        <div className="metric-value-stack">
+          <Amount value={entry.metric} kind={BOARD_METRIC_KINDS[board]} locale={locale} />
+          <span className="metric-bar" aria-hidden="true">
+            <span className="metric-bar-fill" />
+          </span>
+        </div>
+      </td>
+      {renderAction && <td role="cell" className="admin-row-action">{renderAction(entry)}</td>}
+    </tr>
   )
 })
 
@@ -217,10 +216,10 @@ const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
   const ratio = Number.parseFloat(ratioStr)
   const strokeOffset = BENTO_RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, ratio)))
   return (
-    <SpotlightCard
+    <div
       role="listitem"
-      className={`bento-contender-card${entry.rank <= 3 ? ` bento-contender-card--rank-${entry.rank}` : ''}${selected ? ' bento-contender-card--selected' : ''}`}
-      style={{ '--row-index': Math.min(index, 14) } as CSSProperties}
+      className={`bento-contender-card${entry.rank <= 3 ? ` bento-contender-card--rank-${entry.rank}` : ''}${selected ? ' bento-contender-card--selected' : ''}${index < 8 ? ' bento-contender-card--stagger' : ''}`}
+      style={index < 8 ? ({ '--row-index': index } as CSSProperties) : undefined}
       onClick={() => onInspect(entry.client_id)}
     >
       <div className="bento-card-header">
@@ -269,11 +268,11 @@ const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
           <span className="metric-bar-fill" />
         </span>
       </div>
-    </SpotlightCard>
+    </div>
   )
 })
 
-export function LeaderboardTable({
+export const LeaderboardTable = memo(function LeaderboardTable({
   data,
   entries,
   avatars,
@@ -300,40 +299,37 @@ export function LeaderboardTable({
       role="table"
     >
       <caption className="table-caption">{m.panel.heading(m.periods[data.period], m.boards[data.board].label)}</caption>
-      <colgroup>
-        <col className="rank-column" />
-        <col className="participant-column" />
-        <col className="primary-column" />
-        {renderAction && <col className="admin-action-column" />}
-      </colgroup>
       <thead role="rowgroup">
-        <tr role="row">
+        <tr role="row" className="leaderboard-head-row">
           <th scope="col" role="columnheader">{m.table.rank}</th>
           <th scope="col" role="columnheader">{m.table.participant}</th>
           <th scope="col" role="columnheader" className="numeric-heading">{metricLabel}</th>
           {renderAction && <th scope="col" role="columnheader" className="admin-row-action">{m.table.action}</th>}
         </tr>
       </thead>
-      {visibleEntries.map((entry) => (
-        <LeaderboardTableRow
-          key={entry.client_id}
-          entry={entry}
-          board={data.board}
-          metricLabel={metricLabel}
-          locale={locale}
-          ratio={ratioMap.get(entry.client_id) ?? '0'}
-          avatars={avatars}
-          isInspected={inspectedId === entry.client_id}
-          interactive={interactive}
-          onInspect={onInspect}
-          renderAction={renderAction}
-        />
-      ))}
+      {/* 单一 tbody + 槽位稳定 key：切榜原地更新 100 行，避免 100 个 tbody 重排并启用 content-visibility: auto 跳绘离屏行。 */}
+      <tbody role="rowgroup" className="leaderboard-body">
+        {visibleEntries.map((entry, index) => (
+          <LeaderboardTableRow
+            key={index}
+            entry={entry}
+            board={data.board}
+            metricLabel={metricLabel}
+            locale={locale}
+            ratio={ratioMap.get(entry.client_id) ?? '0'}
+            avatars={avatars}
+            isInspected={inspectedId === entry.client_id}
+            interactive={interactive}
+            onInspect={onInspect}
+            renderAction={renderAction}
+          />
+        ))}
+      </tbody>
     </table>
   )
-}
+})
 
-export function LeaderboardBentoGrid({
+export const LeaderboardBentoGrid = memo(function LeaderboardBentoGrid({
   data,
   entries,
   avatars,
@@ -354,7 +350,7 @@ export function LeaderboardBentoGrid({
     <div className="bento-standings-grid" role="list">
       {entries.map((entry, index) => (
         <LeaderboardBentoCard
-          key={entry.client_id}
+          key={index}
           entry={entry}
           board={data.board}
           metricLabel={metricLabel}
@@ -368,4 +364,4 @@ export function LeaderboardBentoGrid({
       ))}
     </div>
   )
-}
+})

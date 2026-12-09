@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { fetchLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { getCachedLeaderboard } from '../api/leaderboardCache'
+import { fetchSharedLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents } from '../formatMetrics'
 import { useI18n } from '../i18n'
 import { BOARD_METRIC_KINDS, BOARD_ORDER } from '../leaderboardLabels'
@@ -79,6 +80,16 @@ type BoardScoreIndex = {
   scoreFor: (clientId: string) => number
 }
 
+const scoreIndexCache = new WeakMap<Leaderboard, BoardScoreIndex>()
+
+function getBoardScoreIndex(board: Board, leaderboard: Leaderboard): BoardScoreIndex {
+  const cached = scoreIndexCache.get(leaderboard)
+  if (cached) return cached
+  const index = buildBoardScoreIndex(board, leaderboard)
+  scoreIndexCache.set(leaderboard, index)
+  return index
+}
+
 function buildBoardScoreIndex(board: Board, leaderboard: Leaderboard): BoardScoreIndex {
   const entriesById = new Map<string, Entry>()
   for (const candidate of leaderboard.entries) {
@@ -155,6 +166,26 @@ function buildBoardScoreIndex(board: Board, leaderboard: Leaderboard): BoardScor
       return Math.max(0.14, Math.min(1, raw / 100))
     },
   }
+}
+
+function readCachedSiblings(data: Leaderboard): {
+  loaded: Partial<Record<Board, Leaderboard>>
+  missingOrStale: Board[]
+} {
+  const loaded: Partial<Record<Board, Leaderboard>> = {}
+  const missingOrStale: Board[] = []
+  const expectedEnd = data.end ?? null
+  for (const boardKey of BOARD_ORDER) {
+    if (boardKey === data.board) continue
+    const cached = getCachedLeaderboard(boardKey, data.period)
+    if (cached && cached.data.start === data.start && (cached.data.end ?? null) === expectedEnd) {
+      loaded[boardKey] = cached.data
+      if (!cached.fresh) missingOrStale.push(boardKey)
+    } else {
+      missingOrStale.push(boardKey)
+    }
+  }
+  return { loaded, missingOrStale }
 }
 
 function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[]): {
@@ -253,53 +284,84 @@ export function TelemetryInspector({
   const { locale, m } = useI18n()
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
+  const initialClientIdRef = useRef(entry.client_id)
   const currentIndex = data.entries.findIndex((item) => item.client_id === entry.client_id)
   const prevEntry = currentIndex > 0 ? data.entries[currentIndex - 1] : null
   const nextEntry = currentIndex >= 0 && currentIndex < data.entries.length - 1 ? data.entries[currentIndex + 1] : null
 
   const snapshotKey = `${data.board}/${data.period}/${data.generated_at}`
-  const [siblings, setSiblings] = useState<{ key: string; boards: Partial<Record<Board, Leaderboard>> } | null>(null)
+  const [siblings, setSiblings] = useState<{ key: string; boards: Partial<Record<Board, Leaderboard>> }>(() => ({
+    key: snapshotKey,
+    boards: readCachedSiblings(data).loaded,
+  }))
 
-  // 打开透视面板时按周期懒加载其余 4 榜快照，切换榜单/周期或关闭时通过 AbortController 取消在途请求。
+  // 优先直接复用同周期已缓存的其余 4 榜快照（首帧即出五维雷达、零弹窗跳变），仅按需补拉缺失或过期榜单。
   useEffect(() => {
+    const { loaded: initialLoaded, missingOrStale } = readCachedSiblings(data)
+    if (missingOrStale.length === 0) return
+
     const controller = new AbortController()
     let active = true
-    const otherBoards = BOARD_ORDER.filter((boardKey) => boardKey !== data.board)
     void Promise.allSettled(
-      otherBoards.map((boardKey) =>
-        fetchLeaderboard(boardKey, data.period, controller.signal).then((lb) => [boardKey, lb] as const),
+      missingOrStale.map((boardKey) =>
+        fetchSharedLeaderboard(boardKey, data.period, controller.signal).then((lb) => [boardKey, lb] as const),
       ),
     ).then((results) => {
       if (!active) return
-      const loaded: Partial<Record<Board, Leaderboard>> = {}
+      const merged: Partial<Record<Board, Leaderboard>> = { ...initialLoaded }
       const expectedEnd = data.end ?? null
       for (const item of results) {
         if (item.status === 'fulfilled') {
           const [boardKey, lb] = item.value
           // 仅合并与主榜处于同一 UTC 周期窗口的快照，避免跨日/跨周期数据混绘进同一张雷达图。
           if (lb.start === data.start && (lb.end ?? null) === expectedEnd) {
-            loaded[boardKey] = lb
+            merged[boardKey] = lb
           }
         }
       }
-      setSiblings({ key: snapshotKey, boards: loaded })
+      setSiblings({ key: snapshotKey, boards: merged })
     })
     return () => {
       active = false
       controller.abort()
     }
-  }, [data.board, data.end, data.period, data.start, snapshotKey])
+  }, [data, snapshotKey])
 
-  // 使用原生模态 <dialog> 进入浏览器 top-layer，避免被页脚等兄弟层叠上下文遮挡，并在开关时接管/还原焦点。
-  useEffect(() => {
+  // 在绘制前同步调用 showModal() 进入 top-layer，与遮罩/弹窗淡入动画同帧启动，杜绝打开瞬间背景突闪黑屏；
+  // 关闭时优先按打开时的选手 client_id 核对目标按钮，防止 SWR 刷新名次互换后因槽位复用把焦点交错给他人。
+  useLayoutEffect(() => {
     const element = dialogRef.current
     if (!element) return
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const openedPodiumId = trigger?.dataset.podiumClientId ?? null
+    // 点击整行非按钮区域时 activeElement 为 body，回退记录本次打开的选手 ID，关闭后可从该选手继续键盘导航。
+    const openedListId = !openedPodiumId
+      ? (trigger?.id.startsWith('participant-') ? trigger.id.slice('participant-'.length) : initialClientIdRef.current)
+      : null
     if (!element.open) element.showModal()
-    closeBtnRef.current?.focus()
+    closeBtnRef.current?.focus({ preventScroll: true })
     return () => {
       if (element.open) element.close()
-      if (trigger && trigger !== document.body && trigger.isConnected) trigger.focus()
+      let focusTarget: HTMLElement | null = null
+      if (openedPodiumId) {
+        const podiumCards = document.querySelectorAll<HTMLElement>('.podium-card[data-podium-client-id]')
+        for (const card of podiumCards) {
+          if (card.dataset.podiumClientId === openedPodiumId) {
+            focusTarget = card
+            break
+          }
+        }
+        if (!focusTarget) {
+          focusTarget = document.getElementById(`participant-${openedPodiumId}`)
+        }
+      } else if (openedListId) {
+        focusTarget = document.getElementById(`participant-${openedListId}`)
+      } else if (trigger && trigger !== document.body && trigger.isConnected) {
+        focusTarget = trigger
+      }
+      if (focusTarget && focusTarget !== document.body && focusTarget.isConnected) {
+        focusTarget.focus({ preventScroll: true })
+      }
     }
   }, [])
 
@@ -328,19 +390,21 @@ export function TelemetryInspector({
   const leader = data.entries[0] ?? entry
 
   const boardIndices = useMemo<Record<Board, BoardScoreIndex> | null>(() => {
-    const loadedSiblings = siblings?.key === snapshotKey ? siblings.boards : null
+    const cachedNow = readCachedSiblings(data).loaded
+    const fetchedNow = siblings.key === snapshotKey ? siblings.boards : null
     const combined: Partial<Record<Board, Leaderboard>> = {
-      ...loadedSiblings,
+      ...cachedNow,
+      ...fetchedNow,
       [data.board]: data,
     }
     if (!BOARD_ORDER.every((boardKey) => Boolean(combined[boardKey]))) return null
     const full = combined as Record<Board, Leaderboard>
     return {
-      usage: buildBoardScoreIndex('usage', full.usage),
-      cost: buildBoardScoreIndex('cost', full.cost),
-      cache: buildBoardScoreIndex('cache', full.cache),
-      success: buildBoardScoreIndex('success', full.success),
-      ttft: buildBoardScoreIndex('ttft', full.ttft),
+      usage: getBoardScoreIndex('usage', full.usage),
+      cost: getBoardScoreIndex('cost', full.cost),
+      cache: getBoardScoreIndex('cache', full.cache),
+      success: getBoardScoreIndex('success', full.success),
+      ttft: getBoardScoreIndex('ttft', full.ttft),
     }
   }, [data, siblings, snapshotKey])
 
@@ -391,6 +455,7 @@ export function TelemetryInspector({
       }}
     >
       <SpotlightCard className="telemetry-inspector">
+        <div className="telemetry-inspector-scroll">
         <div className="inspector-topbar">
           <div className="inspector-eyebrow">
             <RadarSparkIcon className="inspector-eyebrow-icon" />
@@ -609,6 +674,7 @@ export function TelemetryInspector({
             </div>
           </div>
         )}
+        </div>
       </SpotlightCard>
     </dialog>
   )

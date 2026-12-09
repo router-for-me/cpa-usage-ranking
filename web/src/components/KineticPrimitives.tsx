@@ -77,14 +77,22 @@ export function SpotlightCard({
 }
 
 const formattedPartsPattern = /^([<>$]?)(\d[\d,]*(?:\.\d+)?)(.*)$/
+const numberFormatCache = new Map<number, Intl.NumberFormat>()
 
 function formatInterpolatedValue(value: number, useGrouping: boolean, decimals: number): string {
-  return useGrouping
-    ? value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-    : value.toFixed(decimals)
+  if (!useGrouping) return value.toFixed(decimals)
+  let formatter = numberFormatCache.get(decimals)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })
+    numberFormatCache.set(decimals, formatter)
+  }
+  return formatter.format(value)
 }
 
-// 领奖台数值零重渲染过渡：在 340ms 内直接更新 DOM textContent，不触发任何 React 状态重渲染，落点严格写入 BigInt 安全的 formatMetric 结果。
+// 领奖台数值零重渲染过渡：在 220ms 内直接更新 DOM textContent，不触发任何 React 状态重渲染，落点严格写入 BigInt 安全的 formatMetric 结果。
 export function AnimatedMetric({
   value,
   kind,
@@ -130,25 +138,30 @@ export function AnimatedMetric({
     }
 
     const startNum = prev.prefix === prefix && prev.suffix === suffix ? prev.num : targetNum * 0.76
-    const duration = 320
+    const duration = 220
     const startedAt = performance.now()
     let frameId = 0
 
     // 在绘制前立即从当前实际显示值无缝衔接插值，连续快速切榜也不会跳变。
+    let lastRendered = `${prefix}${formatInterpolatedValue(startNum, useGrouping, decimals)}${suffix}`
     displayedRef.current = { prefix, num: startNum, suffix }
-    node.textContent = `${prefix}${formatInterpolatedValue(startNum, useGrouping, decimals)}${suffix}`
+    node.textContent = lastRendered
 
     const tick = (now: number) => {
       const elapsed = Math.max(0, Math.min(1, (now - startedAt) / duration))
       if (elapsed >= 1) {
         displayedRef.current = { prefix, num: targetNum, suffix }
-        node.textContent = finalFormatted
+        if (lastRendered !== finalFormatted) node.textContent = finalFormatted
         return
       }
       const eased = 1 - (1 - elapsed) ** 3
       const current = startNum + (targetNum - startNum) * eased
       displayedRef.current = { prefix, num: current, suffix }
-      node.textContent = `${prefix}${formatInterpolatedValue(current, useGrouping, decimals)}${suffix}`
+      const nextText = `${prefix}${formatInterpolatedValue(current, useGrouping, decimals)}${suffix}`
+      if (nextText !== lastRendered) {
+        lastRendered = nextText
+        node.textContent = nextText
+      }
       frameId = window.requestAnimationFrame(tick)
     }
 

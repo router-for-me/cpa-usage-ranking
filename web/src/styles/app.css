@@ -21,56 +21,60 @@
   padding-bottom: 32px;
 }
 
-/* Living Aurora Orbs + Architectural Micro-Dot Matrix */
+/* Living Aurora Orbs + Architectural Micro-Dot Matrix (top-scoped, contain: strict, zero mask compositing) */
 .aurora-canvas {
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 540px;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
 }
 
 .aurora-grid {
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(circle, rgba(100, 116, 139, 0.17) 1px, transparent 1.2px);
-  background-size: 22px 22px;
-  mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000000 32%, transparent 92%);
-  -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000000 32%, transparent 92%);
+  background-image:
+    linear-gradient(to bottom, transparent 42%, var(--surface) 100%),
+    radial-gradient(circle, rgba(100, 116, 139, 0.14) 1px, transparent 1.2px);
+  background-size: 100% 100%, 24px 24px;
 }
 
 .aurora-orb {
   position: absolute;
   border-radius: 50%;
-  will-change: transform;
-  transition: transform 720ms var(--ease-snappy);
+  transition: transform 420ms var(--ease-snappy), opacity 420ms ease;
 }
 
 .aurora-orb--1 {
-  width: min(72vw, 880px);
-  height: min(60vw, 700px);
-  left: -80px;
-  top: -80px;
-  background: radial-gradient(closest-side, var(--orb-1) 0%, transparent 100%);
+  width: min(56vw, 620px);
+  height: min(44vw, 460px);
+  left: -60px;
+  top: -70px;
+  background: radial-gradient(closest-side, rgba(139, 92, 246, 0.17) 0%, transparent 100%);
   transform: translate3d(var(--orb-1-x), var(--orb-1-y), 0);
+  opacity: var(--orb-1-o, 1);
 }
 
 .aurora-orb--2 {
-  width: min(64vw, 760px);
-  height: min(56vw, 660px);
-  left: -80px;
-  top: -80px;
-  background: radial-gradient(closest-side, var(--orb-2) 0%, transparent 100%);
+  width: min(50vw, 540px);
+  height: min(40vw, 420px);
+  left: -60px;
+  top: -70px;
+  background: radial-gradient(closest-side, rgba(6, 182, 212, 0.16) 0%, transparent 100%);
   transform: translate3d(var(--orb-2-x), var(--orb-2-y), 0);
+  opacity: var(--orb-2-o, 0.72);
 }
 
 .aurora-orb--3 {
-  width: min(58vw, 700px);
-  height: min(50vw, 620px);
-  left: -80px;
-  top: -80px;
-  background: radial-gradient(closest-side, var(--orb-3) 0%, transparent 100%);
+  width: min(44vw, 480px);
+  height: min(36vw, 380px);
+  left: -60px;
+  top: -70px;
+  background: radial-gradient(closest-side, rgba(240, 82, 40, 0.16) 0%, transparent 100%);
   transform: translate3d(var(--orb-3-x), var(--orb-3-y), 0);
+  opacity: var(--orb-3-o, 0.45);
 }
 
 /* Never tick decorative animations inside hidden route or tab containers */
@@ -82,25 +86,28 @@
 /* View & Staggered Spring Motion */
 @media (prefers-reduced-motion: no-preference) {
   .route-view > .app-shell > main,
-  .tab-view,
-  .leaderboard-result {
+  .tab-view {
     animation: view-enter 160ms ease-out;
   }
 
   .podium-card {
-    animation: spring-card-in 420ms var(--ease-spring) backwards;
+    animation: spring-card-in 320ms var(--ease-snappy) backwards;
   }
-  .podium-card--slot-1 { animation-delay: 20ms; }
-  .podium-card--slot-2 { animation-delay: 65ms; }
-  .podium-card--slot-3 { animation-delay: 110ms; }
+  .podium-card--slot-1 { animation-delay: 15ms; }
+  .podium-card--slot-2 { animation-delay: 45ms; }
+  .podium-card--slot-3 { animation-delay: 75ms; }
 
-  .bento-contender-card {
-    animation: spring-card-in 360ms var(--ease-spring) backwards;
-    animation-delay: calc(var(--row-index, 0) * 20ms);
+  .bento-contender-card--stagger {
+    animation: spring-card-in 260ms var(--ease-snappy) backwards;
+    animation-delay: calc(var(--row-index, 0) * 16ms);
+  }
+
+  .telemetry-inspector-dialog[open]::backdrop {
+    animation: backdrop-fade-in 180ms ease-out;
   }
 
   .telemetry-inspector {
-    animation: inspector-spring-in 380ms var(--ease-spring);
+    animation: inspector-spring-in 180ms var(--ease-snappy);
   }
 }
 
@@ -114,8 +121,13 @@
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
+@keyframes backdrop-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @keyframes inspector-spring-in {
-  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
@@ -130,27 +142,33 @@
   margin-inline: auto;
 }
 
-/* Shared Spotlight Card Surface & Physical Spring Sliding Thumb */
+/* Shared Spotlight Card Surface (GPU-composited transform sheen, zero per-frame repaint) & Pure-Transform Sliding Thumb */
 .spotlight-card {
   position: relative;
   overflow: hidden;
-  --spot-x: 50%;
-  --spot-y: 50%;
+  contain: layout style paint;
+  --spot-x: 140px;
+  --spot-y: 140px;
 }
 
 .spotlight-card::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: -140px;
+  left: -140px;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(240px circle at var(--spot-x) var(--spot-y), var(--board-wash), transparent 72%);
-  transition: opacity 220ms ease;
+  background: radial-gradient(circle, var(--board-wash) 0%, transparent 70%);
+  transform: translate3d(var(--spot-x), var(--spot-y), 0);
+  transition: opacity 180ms ease;
 }
 
 @media (hover: hover) {
   .spotlight-card:hover::after {
-    opacity: 0.65;
+    opacity: 0.72;
   }
 }
 
@@ -160,12 +178,12 @@
   left: 0;
   z-index: 0;
   pointer-events: none;
+  opacity: 0;
+  transform-origin: top left;
   will-change: transform;
   transition:
-    transform 340ms var(--ease-spring),
-    width 260ms var(--ease-snappy),
-    height 260ms var(--ease-snappy),
-    opacity 150ms ease;
+    transform 280ms var(--ease-spring),
+    opacity 120ms ease;
 }
 
 /* ==========================================================================
@@ -256,10 +274,12 @@
   height: 6px;
   border-radius: 50%;
   background: var(--board-dot);
+  contain: strict;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .island-live-dot {
+    will-change: transform, opacity;
     animation: live-pulse-ring 2.4s ease-in-out infinite;
   }
 }
@@ -369,6 +389,7 @@
   color: var(--board-accent, var(--accent));
   background: var(--board-soft, var(--accent-soft));
   border-color: var(--board-border, var(--accent-border));
+  transition: none;
 }
 
 .admin-identity .logout-link:disabled {
@@ -397,10 +418,12 @@
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  contain: layout style;
 }
 
 .arena-stage {
   min-width: 0;
+  contain: layout style;
 }
 
 /* Editorial Masthead directly on Canvas inside Rail */
@@ -535,11 +558,6 @@
   text-align: left;
   --spot-x: 50%;
   --spot-y: 50%;
-  transition:
-    color 160ms ease,
-    background-color 160ms ease,
-    border-color 160ms ease,
-    transform 180ms var(--ease-snappy);
 }
 
 .arena-rail .board-control button {
@@ -547,16 +565,23 @@
   min-height: 44px;
   padding: 8px 11px;
   border-radius: 13px;
+  --spot-x: 90px;
+  --spot-y: 22px;
 }
 
 .arena-rail .board-control button::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: -90px;
+  left: -90px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(150px circle at var(--spot-x) var(--spot-y), var(--option-soft, var(--accent-soft)), transparent 75%);
-  transition: opacity 180ms ease;
+  background: radial-gradient(circle, var(--option-soft, var(--accent-soft)) 0%, transparent 72%);
+  transform: translate3d(var(--spot-x), var(--spot-y), 0);
+  transition: opacity 150ms ease;
 }
 
 @media (hover: hover) {
@@ -611,7 +636,7 @@
   background: var(--surface-subtle);
   border: 1px solid var(--line-subtle);
   flex-shrink: 0;
-  transition: background-color 160ms ease, border-color 160ms ease, transform 240ms var(--ease-spring);
+  transition: transform 220ms var(--ease-spring);
 }
 
 .board-option-icon {
@@ -619,7 +644,6 @@
   height: 14px;
   flex-shrink: 0;
   color: var(--option-dot, currentColor);
-  transition: color 140ms ease;
 }
 
 .board-active-pip {
@@ -709,7 +733,6 @@
   padding: 6px 10px;
   font-size: 12.5px;
   font-weight: 560;
-  transition: color 140ms ease, background-color 140ms ease;
 }
 
 .arena-rail .period-control button {
@@ -850,7 +873,7 @@
   gap: 14px;
   align-items: end;
   margin-bottom: 18px;
-  padding-top: 10px;
+  padding-top: 4px;
 }
 
 .podium-bento--count-1 {
@@ -874,18 +897,16 @@
   box-shadow: var(--shadow-card);
   cursor: pointer;
   user-select: none;
-  transition:
-    transform 340ms var(--ease-spring),
-    border-color 200ms ease,
-    box-shadow 240ms ease;
+  transition: transform 220ms var(--ease-snappy);
 }
 
 @media (min-width: 860px) {
   .podium-bento--count-3 .podium-card--slot-2 { order: 1; }
+  /* 使用静态 margin-bottom 抬高冠军卡位，保持静态 transform 为 none，彻底根除入场/切换结束时的 10px 跳动。 */
   .podium-bento--count-3 .podium-card--slot-1 {
     order: 2;
     padding: 22px 20px 19px;
-    transform: translateY(-10px);
+    margin-bottom: 10px;
   }
   .podium-bento--count-3 .podium-card--slot-3 { order: 3; }
 }
@@ -895,7 +916,7 @@
   background:
     radial-gradient(ellipse 80% 65% at 50% -10%, rgba(254, 243, 199, 0.85), transparent 72%),
     #ffffff;
-  box-shadow: 0 20px 44px -18px rgba(180, 83, 9, 0.22), 0 2px 6px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 16px 34px -16px rgba(180, 83, 9, 0.2), 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
 .podium-card--slot-2 {
@@ -914,12 +935,10 @@
 
 @media (hover: hover) {
   .podium-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 22px 44px -16px rgba(15, 23, 42, 0.14);
+    transform: translate3d(0, -4px, 0);
   }
   .podium-bento--count-3 .podium-card--slot-1:hover {
-    transform: translateY(-14px);
-    box-shadow: 0 26px 52px -16px rgba(180, 83, 9, 0.28);
+    transform: translate3d(0, -4px, 0);
   }
 }
 
@@ -1022,7 +1041,9 @@
   font-weight: 780;
   color: var(--ink);
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .podium-card--slot-1 .podium-name {
@@ -1036,13 +1057,20 @@
 }
 
 .podium-score-block {
-  padding: 10px 13px;
+  height: 54px;
+  padding: 0 13px;
   border-radius: 14px;
   background: var(--board-soft);
   border: 1px solid var(--board-border);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  /* 隔离领奖台数字滚动插值的布局边界，避免每帧 textContent 更新向上冒泡触发布局重算。 */
+  contain: strict;
+}
+
+.podium-card--slot-1 .podium-score-block {
+  height: 60px;
 }
 
 .podium-score-value {
@@ -1051,6 +1079,8 @@
   letter-spacing: -0.7px;
   color: var(--board-accent);
   font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .podium-card--slot-1 .podium-score-value {
@@ -1140,6 +1170,13 @@
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-card);
   overflow: hidden;
+  contain: layout style;
+  transition: opacity 160ms ease;
+}
+
+.board-content[data-switching="true"] .leaderboard-result {
+  opacity: 0.78;
+  transition-delay: 120ms;
 }
 
 .board-heading {
@@ -1363,15 +1400,19 @@
 }
 
 /* ==========================================================================
-   Stream Mode: Semantic Standings Table
+   Stream Mode: Semantic Standings Table (CSS Grid Rows + content-visibility)
    ========================================================================== */
 
 .leaderboard-table {
-  border-collapse: separate;
-  border-spacing: 0;
+  display: block;
   width: 100%;
-  table-layout: fixed;
   font-size: 13.5px;
+}
+
+.leaderboard-table thead,
+.leaderboard-table .leaderboard-body {
+  display: block;
+  width: 100%;
 }
 
 .table-caption {
@@ -1383,26 +1424,41 @@
   white-space: nowrap;
 }
 
-.rank-column {
-  width: 54px;
+.leaderboard-table .leaderboard-head-row,
+.leaderboard-table .leaderboard-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 30%;
+  align-items: center;
+  width: 100%;
 }
 
-.primary-column {
-  width: 30%;
+.leaderboard-table--managed .leaderboard-head-row,
+.leaderboard-table--managed .leaderboard-row {
+  grid-template-columns: 64px minmax(0, 1fr) 26% 116px;
+}
+
+.leaderboard-table .leaderboard-head-row {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.leaderboard-table .leaderboard-row {
+  border-bottom: 1px solid var(--line-subtle);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 61px;
+  contain: layout style paint;
 }
 
 .leaderboard-table th,
 .leaderboard-table td {
+  display: block;
   padding: 12px 8px;
-  border-bottom: 1px solid var(--line-subtle);
   text-align: left;
-  vertical-align: middle;
+  min-width: 0;
 }
 
 .leaderboard-table th {
   padding-block: 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-subtle);
   color: var(--muted);
   font-size: 11px;
   font-weight: 650;
@@ -1419,7 +1475,7 @@
   padding-right: 18px;
 }
 
-.leaderboard-group:last-of-type td {
+.leaderboard-group:last-child {
   border-bottom: 0;
 }
 
@@ -1447,33 +1503,30 @@
 .col-dot--ttft { background: var(--prism-sapphire-dot); }
 
 /* Top-3 & Inspected Row Highlights */
-.leaderboard-group--rank-1 td { background: #fffdf7; }
-.leaderboard-group--rank-2 td { background: #fcfdff; }
-.leaderboard-group--rank-3 td { background: #fffcfa; }
+.leaderboard-group--rank-1 { background: #fffdf7; box-shadow: inset 3px 0 0 #f59e0b; }
+.leaderboard-group--rank-2 { background: #fcfdff; box-shadow: inset 3px 0 0 #94a3b8; }
+.leaderboard-group--rank-3 { background: #fffcfa; box-shadow: inset 3px 0 0 #fb923c; }
 
-.leaderboard-group--rank-1 td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
-.leaderboard-group--rank-2 td:first-child { box-shadow: inset 3px 0 0 #94a3b8; }
-.leaderboard-group--rank-3 td:first-child { box-shadow: inset 3px 0 0 #fb923c; }
-
-.leaderboard-group--inspected td {
+.leaderboard-group--inspected {
   background: var(--board-soft);
-}
-.leaderboard-group--inspected td:first-child {
   box-shadow: inset 3px 0 0 var(--board-dot);
 }
 
 @media (hover: hover) {
-  .leaderboard-group:hover td {
+  .leaderboard-group:hover {
     background: var(--surface-subtle);
   }
-  .leaderboard-group--rank-1:hover td {
+  .leaderboard-group--rank-1:hover {
     background: #fef9eb;
   }
-  .leaderboard-group--rank-2:hover td {
+  .leaderboard-group--rank-2:hover {
     background: #f4f7fb;
   }
-  .leaderboard-group--rank-3:hover td {
+  .leaderboard-group--rank-3:hover {
     background: #fff5ed;
+  }
+  .leaderboard-group--inspected:hover {
+    background: var(--board-soft);
   }
 }
 
@@ -1526,25 +1579,26 @@
 .row-inspect-spark {
   order: 3;
   margin-left: auto;
-  width: 13px;
-  height: 13px;
-  color: var(--board-accent);
+  width: 7px;
+  height: 7px;
+  border-top: 1.8px solid var(--board-accent);
+  border-right: 1.8px solid var(--board-accent);
   opacity: 0;
-  transform: scale(0.85);
+  transform: rotate(45deg) translate3d(-3px, 0, 0);
   flex-shrink: 0;
-  transition: opacity 160ms ease, transform 220ms var(--ease-spring);
+  transition: opacity 140ms ease, transform 180ms var(--ease-snappy);
 }
 
 @media (hover: hover) {
   .leaderboard-table--interactive .leaderboard-group:hover .row-inspect-spark {
-    opacity: 0.75;
-    transform: scale(1);
+    opacity: 0.78;
+    transform: rotate(45deg) translate3d(0, 0, 0);
   }
 }
 
 .leaderboard-table--interactive .leaderboard-group:focus-within .row-inspect-spark {
-  opacity: 0.75;
-  transform: scale(1);
+  opacity: 0.78;
+  transform: rotate(45deg) translate3d(0, 0, 0);
 }
 
 .participant > span:last-child,
@@ -1630,8 +1684,8 @@
   height: 100%;
   border-radius: inherit;
   background: var(--board-dot);
-  transform: translate3d(calc(var(--bar-dir, 1) * (1 - var(--metric-ratio, 0)) * 100%), 0, 0);
-  transition: transform 320ms var(--ease-snappy);
+  transform-origin: right center;
+  transform: scaleX(var(--metric-ratio, 0));
 }
 
 .metric-number {
@@ -1663,6 +1717,7 @@
 }
 
 .bento-contender-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1672,7 +1727,10 @@
   border: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition: transform 280ms var(--ease-spring), border-color 180ms ease, box-shadow 200ms ease;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 186px;
+  contain: layout style paint;
+  transition: transform 200ms var(--ease-snappy);
 }
 
 .bento-contender-card--rank-1 { border-color: #fcd34d; }
@@ -1682,8 +1740,8 @@
 
 @media (hover: hover) {
   .bento-contender-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 16px 32px -14px rgba(15, 23, 42, 0.12);
+    transform: translate3d(0, -3px, 0);
+    border-color: var(--board-border);
   }
 }
 
@@ -1737,7 +1795,7 @@
 }
 
 .bento-card-metric .metric-bar-fill {
-  --bar-dir: -1;
+  transform-origin: left center;
 }
 
 /* ==========================================================================
@@ -1768,12 +1826,22 @@
   width: 100%;
   max-height: calc(100vh - 40px);
   max-height: calc(100dvh - 40px);
-  overflow-y: auto;
-  padding: 22px;
+  overflow: hidden;
+  padding: 0;
   border-radius: 24px;
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-dialog);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 滚动容器独立于 SpotlightCard 之外，避免 GPU 聚光灯伪元素随指针移动撑大 scrollHeight 引发右侧滚动条闪烁。 */
+.telemetry-inspector-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -2536,10 +2604,6 @@
     padding: 0;
   }
 
-  .leaderboard-table colgroup {
-    display: none;
-  }
-
   .leaderboard-table thead {
     position: absolute;
     width: 1px;
@@ -2549,47 +2613,30 @@
     white-space: nowrap;
   }
 
-  .leaderboard-table .leaderboard-group {
-    display: block;
-    padding: 13px 16px;
-    border-bottom: 1px solid var(--line-subtle);
-  }
-
-  .leaderboard-table .leaderboard-group--rank-1 {
-    background: #fffdf7;
-    box-shadow: inset 3px 0 0 #f59e0b;
-  }
-
-  .leaderboard-table .leaderboard-group--rank-2 {
-    background: #fcfdff;
-    box-shadow: inset 3px 0 0 #94a3b8;
-  }
-
-  .leaderboard-table .leaderboard-group--rank-3 {
-    background: #fffcfa;
-    box-shadow: inset 3px 0 0 #fb923c;
-  }
-
-  .leaderboard-table .leaderboard-group:last-of-type {
-    border-bottom: 0;
-  }
-
-  .leaderboard-table .leaderboard-row {
+  .leaderboard-table .leaderboard-row.leaderboard-group,
+  .leaderboard-table--managed .leaderboard-row.leaderboard-group {
     display: grid;
     grid-template-columns: 41px minmax(0, 1fr);
     align-items: center;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--line-subtle);
+    contain-intrinsic-size: auto 92px;
   }
 
-  .leaderboard-table .leaderboard-group .leaderboard-row td,
-  .leaderboard-table .leaderboard-group .leaderboard-row td:first-child,
-  .leaderboard-table .leaderboard-group .leaderboard-row td:last-child {
+  .leaderboard-table .leaderboard-group:last-child {
+    border-bottom: 0;
+  }
+
+  .leaderboard-table .leaderboard-row td,
+  .leaderboard-table .leaderboard-row td:first-child,
+  .leaderboard-table .leaderboard-row td:last-child {
     border: 0;
     padding: 4px 0;
     background: transparent;
     box-shadow: none;
   }
 
-  .leaderboard-table .leaderboard-group .leaderboard-row td.rank-cell {
+  .leaderboard-table .leaderboard-row td.rank-cell {
     grid-column: 1;
     grid-row: 1;
     padding: 0;
@@ -2597,12 +2644,12 @@
     z-index: 1;
   }
 
-  .leaderboard-table .leaderboard-group .leaderboard-row td.participant-cell {
+  .leaderboard-table .leaderboard-row td.participant-cell {
     grid-column: 2;
     grid-row: 1;
   }
 
-  .leaderboard-table .leaderboard-group .leaderboard-row td.metric-value {
+  .leaderboard-table .leaderboard-row td.metric-value {
     grid-column: 2 / -1;
     grid-row: 2;
     text-align: left;
@@ -2619,7 +2666,7 @@
   }
 
   .leaderboard-table .metric-bar-fill {
-    --bar-dir: -1;
+    transform-origin: left center;
   }
 
   .leaderboard-table .metric-value::before {
@@ -2643,9 +2690,12 @@
   }
 
   .telemetry-inspector {
-    padding: 16px;
     max-height: calc(100vh - 24px);
     max-height: calc(100dvh - 24px);
+  }
+
+  .telemetry-inspector-scroll {
+    padding: 16px;
   }
 
   .ranking-bottom {

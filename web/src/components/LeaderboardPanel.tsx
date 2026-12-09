@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BentoGridIcon, BoardIcon, CloseIcon, SearchIcon, StreamViewIcon } from './BoardIcons'
 import { BrandMark } from './Brand'
 import { LeaderboardBentoGrid, LeaderboardTable } from './LeaderboardTable'
@@ -39,23 +39,28 @@ export function LeaderboardView({
   const { locale, m } = useI18n()
   const isPublicArena = arena && !renderAction && !headingAction
   const [filterQuery, setFilterQuery] = useState('')
+  const deferredFilterQuery = useDeferredValue(filterQuery)
   const [viewMode, setViewMode] = useState<ViewMode>('stream')
   const [inspectedId, setInspectedId] = useState<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const viewModeRef = useRef<HTMLDivElement | null>(null)
-  const hasViewModeSwitch = isPublicArena && Boolean(data?.entries.length)
-  const viewModeThumbStyle = useSlidingIndicator(
+  const viewModeThumbRef = useRef<HTMLSpanElement | null>(null)
+  const deferredData = useDeferredValue(data)
+  const sheetData = deferredData ?? data
+  const hasViewModeSwitch = isPublicArena && Boolean(sheetData?.entries.length)
+  useSlidingIndicator(
     viewModeRef,
-    `${viewMode}:${locale}:${data?.entries.length ?? 0}`,
-    hasViewModeSwitch,
+    viewModeThumbRef,
+    viewMode,
+    `${locale}:${hasViewModeSwitch}`,
   )
 
-  const trimmedQuery = isPublicArena ? filterQuery.trim().toLowerCase() : ''
+  const trimmedQuery = isPublicArena ? deferredFilterQuery.trim().toLowerCase() : ''
   const filteredEntries = useMemo(() => {
-    if (!data) return []
-    if (!trimmedQuery) return data.entries
-    return data.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
-  }, [data, trimmedQuery])
+    if (!sheetData) return []
+    if (!trimmedQuery) return sheetData.entries
+    return sheetData.entries.filter((entry) => entry.display_name.toLowerCase().includes(trimmedQuery))
+  }, [sheetData, trimmedQuery])
 
   const inspectedEntry = useMemo(() => {
     if (!isPublicArena || !data || !inspectedId) return null
@@ -95,17 +100,23 @@ export function LeaderboardView({
     setInspectedId((current) => (current === clientId ? null : clientId))
   }, [])
 
-  const previous = data && (loading || error || data.board !== board || data.period !== period)
-  const generatedAt = data?.generated_at ?? ''
+  const closeInspector = useCallback(() => {
+    setInspectedId(null)
+  }, [])
+
+  const tableLagging = Boolean(data && sheetData && sheetData !== data)
+  const previous = sheetData && (loading || error || tableLagging || sheetData.board !== board || sheetData.period !== period)
+  const isPendingSwitch = Boolean(quietSwitch && loading && data && (data.board !== board || data.period !== period))
+  const generatedAt = sheetData?.generated_at ?? ''
   const isPrevious = Boolean(previous)
   const renderRowAction = useMemo(
     () => (renderAction ? (entry: Entry) => renderAction(entry, generatedAt, isPrevious) : undefined),
     [renderAction, generatedAt, isPrevious],
   )
-  const cachedLabel = data ? m.panel.cachedAt(data.generated_at.slice(0, 19).replace('T', ' ')) : ''
+  const cachedLabel = sheetData ? m.panel.cachedAt(sheetData.generated_at.slice(0, 19).replace('T', ' ')) : ''
 
   return (
-    <div className="board-content" aria-busy={loading}>
+    <div className="board-content" aria-busy={loading} data-switching={isPendingSwitch ? 'true' : undefined}>
       <div className="board-message" role="status" aria-live="polite" aria-atomic="true">
         {loading && !compactLoading && !quietSwitch && (
           <p>{m.panel.loadingStatus(m.periods[period], m.boards[board].label, !!previous)}</p>
@@ -141,18 +152,19 @@ export function LeaderboardView({
             />
           )}
 
-          <div className="leaderboard-result" data-board={data.board}>
+          {sheetData && (
+          <div className="leaderboard-result" data-board={sheetData.board}>
             <div className="board-heading">
               <div className="board-heading-main">
                 <span className="board-heading-tile" aria-hidden="true">
-                  <BoardIcon board={data.board} />
+                  <BoardIcon board={sheetData.board} />
                 </span>
                 <div className="board-heading-copy">
                   <h2>
-                    {m.panel.heading(m.periods[data.period], m.boards[data.board].label)}
-                    {previous && !(quietSwitch && loading) && <span className="previous-label">{m.panel.previousBadge}</span>}
+                    {m.panel.heading(m.periods[sheetData.period], m.boards[sheetData.board].label)}
+                    {previous && !(quietSwitch && (loading || tableLagging)) && <span className="previous-label">{m.panel.previousBadge}</span>}
                   </h2>
-                  <p>{m.panel.utcRange(data.start, data.end)}</p>
+                  <p>{m.panel.utcRange(sheetData.start, sheetData.end)}</p>
                 </div>
               </div>
 
@@ -163,7 +175,7 @@ export function LeaderboardView({
                 </div>
               ) : (
                 <div className="sheet-command-cluster">
-                  {isPublicArena && data.entries.length > 0 && (
+                  {isPublicArena && sheetData.entries.length > 0 && (
                     <>
                       <div className="contender-search">
                         <SearchIcon className="contender-search-icon" />
@@ -201,7 +213,7 @@ export function LeaderboardView({
                         role="group"
                         aria-label={m.panel.viewModeLegend}
                       >
-                        <span className="sliding-thumb view-mode-thumb" style={viewModeThumbStyle} aria-hidden="true" />
+                        <span ref={viewModeThumbRef} className="sliding-thumb view-mode-thumb" aria-hidden="true" />
                         <button
                           type="button"
                           aria-pressed={viewMode === 'stream'}
@@ -226,7 +238,7 @@ export function LeaderboardView({
               )}
             </div>
 
-            {data.entries.length === 0 ? (
+            {sheetData.entries.length === 0 ? (
               <div className="ranking-empty">
                 <div className="empty-symbol" aria-hidden="true">
                   <BrandMark />
@@ -245,7 +257,7 @@ export function LeaderboardView({
               </div>
             ) : isPublicArena && viewMode === 'bento' ? (
               <LeaderboardBentoGrid
-                data={data}
+                data={sheetData}
                 entries={filteredEntries}
                 avatars={avatars}
                 inspectedId={inspectedEntry?.client_id ?? null}
@@ -253,7 +265,7 @@ export function LeaderboardView({
               />
             ) : (
               <LeaderboardTable
-                data={data}
+                data={sheetData}
                 entries={filteredEntries}
                 avatars={avatars}
                 inspectedId={isPublicArena ? (inspectedEntry?.client_id ?? null) : null}
@@ -265,16 +277,17 @@ export function LeaderboardView({
             <div className="ranking-bottom">
               {trimmedQuery ? (
                 <span className="ranking-bottom-filter">
-                  {m.panel.filteredCount(filteredEntries.length, data.entries.length)}
+                  {m.panel.filteredCount(filteredEntries.length, sheetData.entries.length)}
                 </span>
               ) : (
                 <span className="ranking-bottom-count">
                   <span className="ranking-bottom-dot" aria-hidden="true" />
-                  {m.panel.showingCount(data.entries.length)}
+                  {m.panel.showingCount(sheetData.entries.length)}
                 </span>
               )}
             </div>
           </div>
+          )}
 
           {inspectedEntry && (
             <TelemetryInspector
@@ -282,7 +295,7 @@ export function LeaderboardView({
               entry={inspectedEntry}
               avatars={avatars}
               onSelect={setInspectedId}
-              onClose={() => setInspectedId(null)}
+              onClose={closeInspector}
             />
           )}
         </>
