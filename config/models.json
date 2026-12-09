@@ -2630,6 +2630,17 @@
       }
     },
     {
+      "model_name": "step-5",
+      "prices": {
+        "default": {
+          "input": "1",
+          "output": "2.7",
+          "cache_read": "0.1",
+          "cache_write": "1"
+        }
+      }
+    },
+    {
       "model_name": "step-5-preview",
       "prices": {
         "default": {
