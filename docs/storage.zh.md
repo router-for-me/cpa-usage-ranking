@@ -48,12 +48,13 @@
 - **单写串行队列**：内部专用写协程串行执行上报写入与后台维护任务，默认 `128` 容量的上报待写队列与单槽维护队列（双方均有任务时交替调度），单事务默认超时 `5s`（`RANKING_REPORT_TRANSACTION_TIMEOUT`）。SQLite 锁等待响应超时、取消与优雅停机信号。
 - **持久 UTC 水位线（`closed_before_day`）**：根据服务端观察到的 UTC 时间仅向前推进（至少推进至 UTC 昨日），在启动时、后台周期检查（最长 `1m`）及每笔上报事务前后推进校验。时钟回拨、重试或重启均无法重新打开已关闭日期。
 - **后台日结（Settlement）**：
-  - 按 `(day, client_id)` 顺序扫描早于 `closed_before_day` 的日快照，逐席逐日单事务结转：将 12 项原始汇总累加至 `period_stats` 的周/月/累计行，并写入仅含总计的已日结单日行（空快照不生成）。
+  - 按 `(day, client_id)` 顺序扫描早于 `closed_before_day` 的日快照。在结算不早于 `insights_state.since_day` 的某天第一个席位前，维护循环先确保该日已完成整日汇总并落库至 `model_daily_stats`：重聚合在只读连接池上执行（`daily_stats` 关联 `clients` 按 `model_id` 分组，计入所有已接受上报席位，不区分 `disabled`/`ranking_hidden`/`withdrawn` 状态），随后经串行写队列短事务再次确认不存在 `(day, 0)` 标记并写入汇总行。早于 `since_day` 的日期跳过汇总、照常结算；仅有空上报而无有效指标行的日期不写入 `model_daily_stats` 并直接放行结算；汇总失败（如聚合溢出或数据库错误）时，本轮跳过该日全部席位待冷却后重试，严格保证「先汇总、后删除」。
+  - 逐席逐日单事务结转：将 12 项原始汇总累加至 `period_stats` 的周/月/累计行，并写入仅含总计的已日结单日行（空快照不生成）。
   - 同事务内删除 `daily_reports` 源行（级联清理 `daily_stats` 与 `daily_writer_versions`）；算术合并溢出时，回滚该笔已写入的周期数据，在同一事务内把原指标存入 `settlement_quarantine` 并删除待结算源行。维护日志记录一条 `settlement quarantined`，不再重试该快照。其他数据库错误仍回滚以便重试。隔离记录保留供运维排查，不自动重放或清理。
-- **自然保留策略（`RANKING_SETTLED_DAY_RETENTION_DAYS`）**：仅清理已日结的 `period_stats`（绝不触碰未结 `daily_stats`），经同一写协程分批执行：
+- **自然保留策略（`RANKING_SETTLED_DAY_RETENTION_DAYS`）**：仅清理已日结的 `period_stats`（绝不触碰未结 `daily_stats`、`model_daily_stats` 或 `insights_state`），经同一写协程分批执行：
   - **单日总计行**：默认保留 UTC 今日及此前 `30` 天（共 `31` 天，可配 `1`–`36500`）。
   - **周汇总行**：保留当前与上一完整 UTC 自然周（周一起）。
-  - **月与累计汇总行**：长期保留。
+  - **月、累计汇总行与 `model_daily_stats`**：永久保留。
 
 ## 一致性读快照与原子缓存刷新
 
