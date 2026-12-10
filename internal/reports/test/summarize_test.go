@@ -411,7 +411,8 @@ func TestMaintenanceSkipsAllSeatsOfDayOnSummaryFailureAndRetries(t *testing.T) {
 		if err := reports.AdvanceWindow(ctx, db.Writer, instant("2026-11-04T00:00:00Z")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Writer.Exec(`CREATE TRIGGER fail_summary BEFORE INSERT ON model_daily_stats WHEN NEW.day='2026-11-01' BEGIN SELECT RAISE(ABORT,'injected summary failure'); END`); err != nil {
+		// 在全站合计/已汇总标记行 (model_id=0) 写入之后、首个模型行 (model_id=1) 写入前触发失败，验证整批写入在同一事务里完整回滚。
+		if _, err := db.Writer.Exec(`CREATE TRIGGER fail_summary BEFORE INSERT ON model_daily_stats WHEN NEW.day='2026-11-01' AND NEW.model_id=1 BEGIN SELECT RAISE(ABORT,'injected summary failure'); END`); err != nil {
 			t.Fatal(err)
 		}
 
@@ -444,6 +445,7 @@ func TestMaintenanceSkipsAllSeatsOfDayOnSummaryFailureAndRetries(t *testing.T) {
 
 		if scalar(t, db.Reader, `SELECT seat_count FROM model_daily_stats WHERE day='2026-11-01' AND model_id=0`) != 5 ||
 			scalar(t, db.Reader, `SELECT total_tokens FROM model_daily_stats WHERE day='2026-11-01' AND model_id=0`) != 60 ||
+			scalar(t, db.Reader, `SELECT count(*) FROM model_daily_stats WHERE day='2026-11-01'`) != 2 ||
 			scalar(t, db.Reader, `SELECT count(*) FROM period_stats WHERE kind='day' AND start_day='2026-11-01'`) != 5 {
 			t.Fatal("recovered day did not summarize all 5 seats and settle cleanly")
 		}

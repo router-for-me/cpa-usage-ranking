@@ -231,7 +231,9 @@ func TestV2UpgradesToQuarantineWithoutChangingPendingReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	execSQL(t, db.Writer, `DROP TABLE settlement_quarantine;
-		DELETE FROM schema_migrations WHERE version=3;
+		DROP TABLE model_daily_stats;
+		DROP TABLE insights_state;
+		DELETE FROM schema_migrations WHERE version>=3;
 		INSERT INTO clients(github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(42,'550e8400-e29b-41d4-a716-446655440000','v2',1,0);
 		INSERT INTO daily_reports VALUES('2026-11-01',1,0);`)
 	for range 2 {
@@ -240,6 +242,10 @@ func TestV2UpgradesToQuarantineWithoutChangingPendingReports(t *testing.T) {
 		}
 	}
 	if queryInt(t, db.Reader, `SELECT count(*) FROM schema_migrations WHERE version=3`) != 1 ||
+		queryInt(t, db.Reader, `SELECT count(*) FROM schema_migrations WHERE version=4`) != 1 ||
+		queryInt(t, db.Reader, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('model_daily_stats','insights_state')`) != 2 ||
+		queryInt(t, db.Reader, `SELECT count(*) FROM insights_state`) != 1 ||
+		queryInt(t, db.Reader, `SELECT count(*) FROM model_daily_stats`) != 0 ||
 		queryInt(t, db.Reader, `SELECT count(*) FROM daily_reports WHERE day='2026-11-01' AND client_id=1`) != 1 ||
 		queryInt(t, db.Reader, `SELECT count(*) FROM settlement_quarantine`) != 0 {
 		t.Fatal("unexpected migration state")
