@@ -343,7 +343,7 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		t.Fatalf("canonical vs alias model detail ETag mismatch: %q vs %q", a, b)
 	}
 
-	// 5. 400 invalid_parameter 与 404 model_not_found 错误信封（带 CORS，不写 ETag）。
+	// 5. 400 invalid_parameter（含坏查询串、重复参数）与 404 model_not_found 错误信封（带 CORS，不写 ETag）。
 	for _, tc := range []struct {
 		path   string
 		status int
@@ -352,7 +352,13 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		{"/v1/insights/models?range=7d", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?top=51", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?rank_by=ttft", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models?top=all;range=90d", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models?granularity=%ZZ", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models?top=10&top=10", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models/claude-opus?granularity=hour", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/claude-opus?granularity=day;x=1", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/claude-opus?granularity=%ZZ", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/claude-opus?granularity=day&granularity=day", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models/does-not-exist", http.StatusNotFound, "model_not_found"},
 	} {
 		rec := httptest.NewRecorder()
@@ -373,6 +379,20 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody.Error.Code != tc.code {
 			t.Fatalf("GET %s error code=%q, want %q", tc.path, errBody.Error.Code, tc.code)
+		}
+	}
+
+	// 不认识的参数在查询串格式合法时应忽略（两个模型接口）。
+	for _, path := range []string{
+		"/v1/insights/models?unknown_param=123",
+		"/v1/insights/models/claude-opus?unknown_param=123",
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s with unknown param: status=%d, want 200; body=%q", path, rec.Code, rec.Body.String())
 		}
 	}
 }
@@ -445,10 +465,38 @@ func TestInsightsConcurrencyLimitBusyAnd304Bypass(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+
+	// 用 OnCompute 精确控制前两次计算停留在计算名额内，验证排队超时与释放恢复。
+	var computeCalls atomic.Int32
+	started1 := make(chan struct{})
+	started2 := make(chan struct{})
+	release1 := make(chan struct{})
+	release2 := make(chan struct{})
+	var blockActive atomic.Bool
+
 	opts := httpserver.DefaultInsightsHTTPOptions()
 	opts.MaxConcurrentComputes = 2
 	opts.QueueTimeout = 60 * time.Millisecond
 	opts.RetryAfterSeconds = 5
+	opts.OnCompute = func(ctx context.Context) {
+		if !blockActive.Load() {
+			return
+		}
+		switch computeCalls.Add(1) {
+		case 1:
+			close(started1)
+			select {
+			case <-release1:
+			case <-ctx.Done():
+			}
+		case 2:
+			close(started2)
+			select {
+			case <-release2:
+			case <-ctx.Done():
+			}
+		}
+	}
 	if err := httpserver.MountInsightsWithOptions(router, src, publicRead, opts); err != nil {
 		t.Fatal(err)
 	}
@@ -463,32 +511,24 @@ func TestInsightsConcurrencyLimitBusyAnd304Bypass(t *testing.T) {
 	}
 	etag := recInit.Header().Get("ETag")
 
-	// 占满 2 个重计算并发名额。
-	release1 := make(chan struct{})
-	release2 := make(chan struct{})
-	started1 := make(chan struct{})
-	started2 := make(chan struct{})
+	blockActive.Store(true)
 	var doneWG sync.WaitGroup
 	var blockedDone atomic.Int32
-	launchBlocked := func(started chan struct{}, release <-chan struct{}) {
+	launchBlocked := func() {
 		doneWG.Add(1)
 		go func() {
 			defer doneWG.Done()
-			bw := &blockingResponseWriter{
-				ResponseRecorder: httptest.NewRecorder(),
-				started:          started,
-				release:          release,
-			}
+			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=30d", nil)
 			req.RemoteAddr = "198.51.100.12:1234"
-			router.ServeHTTP(bw, req)
-			if bw.Code == http.StatusOK {
+			router.ServeHTTP(rec, req)
+			if rec.Code == http.StatusOK {
 				blockedDone.Add(1)
 			}
 		}()
 	}
-	launchBlocked(started1, release1)
-	launchBlocked(started2, release2)
+	launchBlocked()
+	launchBlocked()
 	defer func() {
 		select {
 		case <-release1:
@@ -559,6 +599,97 @@ func TestInsightsConcurrencyLimitBusyAnd304Bypass(t *testing.T) {
 	doneWG.Wait()
 	if blockedDone.Load() != 2 {
 		t.Fatalf("blocked requests completed=%d, want 2", blockedDone.Load())
+	}
+}
+
+func TestInsightsComputeSlotReleasedBeforeResponseWrite(t *testing.T) {
+	_, _, snap := seedInsightsFixture(t, 0)
+	src := &staticInsightsSource{snap: snap}
+
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+	opts := httpserver.DefaultInsightsHTTPOptions()
+	opts.MaxConcurrentComputes = 1
+	opts.QueueTimeout = 60 * time.Millisecond
+	opts.RetryAfterSeconds = 5
+	if err := httpserver.MountInsightsWithOptions(router, src, publicRead, opts); err != nil {
+		t.Fatal(err)
+	}
+
+	// 即便最大并发计算名额为 1，两个在写出响应体时阻塞的慢客户端也不能占着名额：
+	// 两者都应顺利进入 Write，且期间后续计算请求仍可立刻返回 200。
+	started1 := make(chan struct{})
+	started2 := make(chan struct{})
+	release1 := make(chan struct{})
+	release2 := make(chan struct{})
+	var doneWG sync.WaitGroup
+	var writeDone atomic.Int32
+	launchSlowWriter := func(path string, started chan struct{}, release <-chan struct{}) {
+		doneWG.Add(1)
+		go func() {
+			defer doneWG.Done()
+			bw := &blockingResponseWriter{
+				ResponseRecorder: httptest.NewRecorder(),
+				started:          started,
+				release:          release,
+			}
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.RemoteAddr = "198.51.100.13:1234"
+			router.ServeHTTP(bw, req)
+			if bw.Code == http.StatusOK && json.Valid(bw.Body.Bytes()) {
+				writeDone.Add(1)
+			}
+		}()
+	}
+	launchSlowWriter("/v1/insights/overview", started1, release1)
+	launchSlowWriter("/v1/insights/models?range=30d", started2, release2)
+	defer func() {
+		select {
+		case <-release1:
+		default:
+			close(release1)
+		}
+		select {
+		case <-release2:
+		default:
+			close(release2)
+		}
+		doneWG.Wait()
+	}()
+
+	select {
+	case <-started1:
+	case <-time.After(time.Second):
+		t.Fatal("slow writer 1 did not reach Write")
+	}
+	select {
+	case <-started2:
+	case <-time.After(time.Second):
+		t.Fatal("slow writer 2 did not reach Write while writer 1 was blocked")
+	}
+
+	for _, path := range []string{
+		"/v1/insights/overview",
+		"/v1/insights/models?range=30d",
+		"/v1/insights/models/claude-opus?range=30d",
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "198.51.100.13:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s while slow writers blocked in Write: status=%d, want 200; body=%q", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	close(release1)
+	close(release2)
+	doneWG.Wait()
+	if writeDone.Load() != 2 {
+		t.Fatalf("slow writer completions = %d, want 2", writeDone.Load())
 	}
 }
 

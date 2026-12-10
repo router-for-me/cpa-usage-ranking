@@ -253,6 +253,77 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 	}
 }
 
+func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
+	ctx := context.Background()
+	db := openInsightsDB(t, "2026-11-01", "2026-12-01")
+	reg := registerCatalog(t, db, sampleCatalogJSON)
+	glmID, _ := reg.CanonicalID("glm-5.4")      // 缺价模型，完整日有用量
+	opusID, _ := reg.CanonicalID("claude-opus") // 有价格模型，仅今天有用量
+
+	insertSummarizedDay(t, db, "2026-11-30", map[int64]reports.Metrics{
+		glmID: {TotalTokens: 500_000, InputTokens: 300_000, OutputTokens: 200_000, RequestCount: 10, SuccessCount: 10},
+	})
+	insertSeat(t, db, 1, 1001)
+	insertUnsummarizedSeatDay(t, db, "2026-12-02", 1, map[int64]reports.Metrics{
+		opusID: {TotalTokens: 1_000_000, InputTokens: 600_000, OutputTokens: 400_000, RequestCount: 20, SuccessCount: 20},
+	})
+
+	snap, err := insights.ReadSnapshot(ctx, db.Reader, reg, utcTime("2026-12-02T12:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. rank_by=cost&top=1：仅今天出现的有价模型 claude-opus 不得挤掉完整日有用量的缺价模型 glm-5.4。
+	qTop1, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "rank_by": {"cost"}, "top": {"1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resTop1, err := snap.BuildModels(qTop1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resTop1.Series) != 1 || resTop1.Series[0].Model != "glm-5.4" {
+		t.Fatalf("rank_by=cost&top=1 series = %+v, want [glm-5.4]", resTop1.Series)
+	}
+	last := len(resTop1.Starts) - 1
+	if strVal(resTop1.Other.TotalTokens[last]) != "1000000" || strVal(resTop1.Total.TotalTokens[last]) != "1000000" {
+		t.Fatalf("today-only priced model must land in other: other=%s total=%s",
+			strVal(resTop1.Other.TotalTokens[last]), strVal(resTop1.Total.TotalTokens[last]))
+	}
+	for i := range resTop1.Starts {
+		assertColumnConservation(t, resTop1, i)
+	}
+
+	// 2. 数字 top 大于完整日模型数（top=10）：仍只选完整日有用量的模型，不包含今天才出现的 claude-opus。
+	qTop10, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "rank_by": {"cost"}, "top": {"10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resTop10, err := snap.BuildModels(qTop10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resTop10.Series) != 1 || resTop10.Series[0].Model != "glm-5.4" {
+		t.Fatalf("rank_by=cost&top=10 series = %+v, want only complete-day [glm-5.4]", resTop10.Series)
+	}
+
+	// 3. top=all：仍包含今天活跃的 claude-opus，other 为 null，且完整日模型排在前面。
+	qAll, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "rank_by": {"cost"}, "top": {"all"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resAll, err := snap.BuildModels(qAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resAll.Other != nil || len(resAll.Series) != 2 || resAll.Series[0].Model != "glm-5.4" || resAll.Series[1].Model != "claude-opus" {
+		t.Fatalf("rank_by=cost&top=all series=%+v other=%v", resAll.Series, resAll.Other)
+	}
+	for i := range resAll.Starts {
+		assertColumnConservation(t, resAll, i)
+	}
+}
+
 func assertColumnConservation(t *testing.T, res insights.ModelsResponse, idx int) {
 	t.Helper()
 	checkCol := func(name string, totalCol []*string, getSeries func(insights.ModelSeries) []*string, otherCol []*string) {
@@ -369,7 +440,9 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 		}
 	}
 
-	// 场景 B：data_since 仅晚于 previousStart 一天（2026-10-04 vs previousStart=2026-10-03），previous 仍必须为 null。
+	// 场景 B：data_since 仅晚于 previousStart 一天（2026-10-04 vs previousStart=2026-10-03），
+	// 上期覆盖不全时 previous 仍必须为 null，但上期与 data_since 相交日期（2026-10-10）有用量的 gpt-5.4-pro
+	// 仍须进入 models[]（current 为零值、previous 为 null），且不得进入 series。
 	dbB := openInsightsDB(t, "2026-10-04", "2026-12-01")
 	regB := registerCatalog(t, dbB, sampleCatalogJSON)
 	opusB, _ := regB.CanonicalID("claude-opus")
@@ -388,8 +461,17 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resB.Models) != 1 || resB.Models[0].Model != "claude-opus" || resB.Models[0].Previous != nil {
-		t.Fatalf("partial previous coverage must set previous=null and omit previous-only models: %+v", resB.Models)
+	if len(resB.Models) != 2 {
+		t.Fatalf("partial previous coverage models[] len = %d, want 2: %+v", len(resB.Models), resB.Models)
+	}
+	if resB.Models[0].Model != "claude-opus" || resB.Models[0].Current.TotalTokens != "1000" || resB.Models[0].Previous != nil {
+		t.Fatalf("partial previous coverage claude-opus = %+v", resB.Models[0])
+	}
+	if resB.Models[1].Model != "gpt-5.4-pro" || resB.Models[1].Current.TotalTokens != "0" || resB.Models[1].Current.RequestCount != "0" || resB.Models[1].Previous != nil || strVal(resB.Models[1].FirstSeen) != "2026-10-10" {
+		t.Fatalf("partial previous coverage previous-only gpt-5.4-pro = %+v", resB.Models[1])
+	}
+	if len(resB.Series) != 1 || resB.Series[0].Model != "claude-opus" {
+		t.Fatalf("previous-only model must not enter series: %+v", resB.Series)
 	}
 
 	// 场景 C：data_since == previousStart（2026-10-03）刚好完整覆盖上期：

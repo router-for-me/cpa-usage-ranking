@@ -188,17 +188,22 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 2. 若上期窗口完整落在 data_since 之后，扫描 [previousStart, currentStart-1] 补齐上期汇总与仅上期活跃模型。
-	if previousCovered {
-		for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
-			ds := d.Format(dayLayout)
-			dd := s.Days[ds]
-			if dd == nil {
-				continue
-			}
-			for _, entry := range dd.Models {
-				a := getAgg(entry.ModelID)
-				a.hasPrevious = true
+	// 2. 扫描上一期窗口 [previousStart, currentStart-1] 中不早于 data_since 的日子：
+	// 即使上期覆盖不全，这些日子里有用量的模型仍进入 models[]（current 为零值、previous 为 null）；
+	// 仅当上期完整落在 data_since 之后时才累加并输出 previous 数值。
+	for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
+		ds := d.Format(dayLayout)
+		if ds < s.DataSince {
+			continue
+		}
+		dd := s.Days[ds]
+		if dd == nil {
+			continue
+		}
+		for _, entry := range dd.Models {
+			a := getAgg(entry.ModelID)
+			a.hasPrevious = true
+			if previousCovered {
 				var ok bool
 				a.previous, ok = reports.AddMetrics(a.previous, entry.Metrics)
 				if !ok {
@@ -208,24 +213,28 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 3. 按完整日所选指标排序选出前 N 模型，各时间桶统一使用同一组模型以保证图例稳定。
-	bucketModels := make([]*modelPeriodAgg, 0, len(aggs))
+	// 3. 数字 top 仅从完整日有用量的模型中选取前 N；top=all 仍包含今天活跃的模型以保持 sum(series)==total。
+	candidates := make([]*modelPeriodAgg, 0, len(aggs))
 	for _, a := range aggs {
-		if a.activeInBuckets {
-			bucketModels = append(bucketModels, a)
+		if q.Top.All {
+			if a.activeInBuckets {
+				candidates = append(candidates, a)
+			}
+		} else if a.hasCurrent {
+			candidates = append(candidates, a)
 		}
 	}
-	slices.SortFunc(bucketModels, func(a, b *modelPeriodAgg) int {
+	slices.SortFunc(candidates, func(a, b *modelPeriodAgg) int {
 		return compareModelAgg(a, b, q.RankBy)
 	})
 
 	var seriesModels []*modelPeriodAgg
 	includeOther := !q.Top.All
 	if q.Top.All {
-		seriesModels = bucketModels
+		seriesModels = candidates
 	} else {
-		limit := min(q.Top.N, len(bucketModels))
-		seriesModels = bucketModels[:limit]
+		limit := min(q.Top.N, len(candidates))
+		seriesModels = candidates[:limit]
 	}
 
 	// 单次响应格数按实际输出序列数计算：top=all 为活跃模型数 + total；top=N 为前 N + other + total。
@@ -299,10 +308,11 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 4. 构建 models[]：取本期与上期（覆盖完整时）的合集，只计完整日。
+	// 4. 构建 models[]：取本期与上期（含上期与 data_since 相交部分）的合集，只计完整日；
+	// 是否输出 previous 数值仍严格按上期完整覆盖规则判断。
 	summaryList := make([]*modelPeriodAgg, 0, len(aggs))
 	for _, a := range aggs {
-		if a.hasCurrent || (previousCovered && a.hasPrevious) {
+		if a.hasCurrent || a.hasPrevious {
 			summaryList = append(summaryList, a)
 		}
 	}
@@ -552,6 +562,12 @@ func addEntryToBucket(acc *bucketAgg, entry ModelDayEntry) error {
 }
 
 func compareModelAgg(a, b *modelPeriodAgg, rankBy string) int {
+	if a.hasCurrent != b.hasCurrent {
+		if a.hasCurrent {
+			return -1
+		}
+		return 1
+	}
 	switch rankBy {
 	case RankByRequests:
 		if c := cmpInt64Desc(a.current.RequestCount, b.current.RequestCount); c != 0 {

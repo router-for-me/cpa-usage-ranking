@@ -1,9 +1,12 @@
 package httpserver
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +31,8 @@ type InsightsHTTPOptions struct {
 	MaxConcurrentComputes int
 	QueueTimeout          time.Duration
 	RetryAfterSeconds     int
+	// OnCompute 在取得计算名额后、释放名额前调用，主要用于测试计算并发占用与排队超时。
+	OnCompute func(context.Context)
 }
 
 // DefaultInsightsHTTPOptions 返回生产默认的 Insights 计算并发保护参数（并发上限 2、排队上限 10s）。
@@ -95,6 +100,30 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 		c.Status(http.StatusNotModified)
 	}
 
+	// computeEncoded 在计算名额保护下完成聚合与 JSON 编码，函数返回时立即释放名额，
+	// 避免慢客户端下载响应体期间长时间占用计算名额。
+	computeEncoded := func(c *gin.Context, build func() (any, error)) ([]byte, error, bool) {
+		if !acquireSlot(c) {
+			return nil, nil, false
+		}
+		defer func() { <-sem }()
+		if opts.OnCompute != nil {
+			opts.OnCompute(c.Request.Context())
+		}
+		resp, err := build()
+		if err != nil {
+			return nil, err, true
+		}
+		if c.Request.Method == http.MethodHead {
+			return nil, nil, true
+		}
+		encoded, err := json.Marshal(resp)
+		if err != nil {
+			return nil, err, true
+		}
+		return encoded, nil, true
+	}
+
 	serveOverview := func(c *gin.Context) {
 		snap, ok := loadSnapshot(c)
 		if !ok {
@@ -106,23 +135,28 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 			writeNotModified(c, etag)
 			return
 		}
-		if !acquireSlot(c) {
+		encoded, err, ok := computeEncoded(c, func() (any, error) {
+			return snap.BuildOverview()
+		})
+		if !ok {
 			return
 		}
-		defer func() { <-sem }()
-
-		resp, err := snap.BuildOverview()
 		if err != nil {
 			writeError(c, http.StatusInternalServerError, "internal_error", "Internal server error")
 			return
 		}
 		c.Header("Cache-Control", "no-cache")
 		c.Header("ETag", etag)
-		writeJSON(c, http.StatusOK, resp)
+		writeEncodedJSON(c, http.StatusOK, encoded)
 	}
 
 	serveModels := func(c *gin.Context) {
-		query, err := insights.ParseModelsQuery(c.Request.URL.Query())
+		values, err := url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, "invalid_parameter", "Invalid insights query parameter")
+			return
+		}
+		query, err := insights.ParseModelsQuery(values)
 		if err != nil {
 			writeError(c, http.StatusBadRequest, "invalid_parameter", "Invalid insights query parameter")
 			return
@@ -142,12 +176,12 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 				return
 			}
 		}
-		if !acquireSlot(c) {
+		encoded, err, ok := computeEncoded(c, func() (any, error) {
+			return snap.BuildModels(query)
+		})
+		if !ok {
 			return
 		}
-		defer func() { <-sem }()
-
-		resp, err := snap.BuildModels(query)
 		switch {
 		case errors.Is(err, insights.ErrCellLimitExceeded):
 			writeError(c, http.StatusBadRequest, "invalid_parameter", "Requested result exceeds cell limit; use a coarser granularity or smaller top")
@@ -161,11 +195,16 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 		}
 		c.Header("Cache-Control", "no-cache")
 		c.Header("ETag", etag)
-		writeJSON(c, http.StatusOK, resp)
+		writeEncodedJSON(c, http.StatusOK, encoded)
 	}
 
 	serveModelDetail := func(c *gin.Context) {
-		query, err := insights.ParseModelDetailQuery(c.Request.URL.Query())
+		values, err := url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, "invalid_parameter", "Invalid insights query parameter")
+			return
+		}
+		query, err := insights.ParseModelDetailQuery(values)
 		if err != nil {
 			writeError(c, http.StatusBadRequest, "invalid_parameter", "Invalid insights query parameter")
 			return
@@ -184,12 +223,12 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 			writeNotModified(c, etag)
 			return
 		}
-		if !acquireSlot(c) {
+		encoded, err, ok := computeEncoded(c, func() (any, error) {
+			return snap.BuildModelDetail(modelID, modelName, query)
+		})
+		if !ok {
 			return
 		}
-		defer func() { <-sem }()
-
-		resp, err := snap.BuildModelDetail(modelID, modelName, query)
 		switch {
 		case errors.Is(err, insights.ErrInvalidParameter):
 			writeError(c, http.StatusBadRequest, "invalid_parameter", "Invalid insights query parameter")
@@ -200,13 +239,22 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 		}
 		c.Header("Cache-Control", "no-cache")
 		c.Header("ETag", etag)
-		writeJSON(c, http.StatusOK, resp)
+		writeEncodedJSON(c, http.StatusOK, encoded)
 	}
 
 	publicRead.MountCompressed(router, "/v1/insights/overview", serveOverview)
 	publicRead.MountCompressed(router, "/v1/insights/models", serveModels)
 	publicRead.MountCompressed(router, "/v1/insights/models/:model", serveModelDetail)
 	return nil
+}
+
+func writeEncodedJSON(c *gin.Context, status int, encoded []byte) {
+	if c.Request.Method == http.MethodHead {
+		c.Header("Content-Type", "application/json; charset=utf-8")
+		c.Status(status)
+		return
+	}
+	c.Data(status, "application/json; charset=utf-8", encoded)
 }
 
 // parseIfNoneMatch 按 RFC 9110 弱比较规则匹配 If-None-Match 与目标 ETag。
