@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -14,9 +15,11 @@ type modelCatalogSource interface {
 }
 
 // MountModels 暴露匿名公开模型目录，直接无锁输出当前内存快照，不触盘也不查询 SQLite。
-func MountModels(router *gin.Engine, source modelCatalogSource) {
+func MountModels(router *gin.Engine, source modelCatalogSource, publicRead *PublicRead) error {
+	if router == nil || publicRead == nil {
+		return fmt.Errorf("invalid models HTTP configuration")
+	}
 	serve := func(c *gin.Context) {
-		setPublicReadCORS(c)
 		if source == nil {
 			writeError(c, http.StatusServiceUnavailable, "models_unavailable", "Model catalog is not ready")
 			return
@@ -31,11 +34,6 @@ func MountModels(router *gin.Engine, source modelCatalogSource) {
 		c.Header("ETag", snap.ETag)
 		http.ServeContent(c.Writer, c.Request, "models.json", time.Time{}, bytes.NewReader(snap.JSON))
 	}
-	options := func(c *gin.Context) {
-		setPublicReadCORS(c)
-		c.Status(http.StatusNoContent)
-	}
-	mountExact(router, http.MethodGet, "/v1/models", serve)
-	mountExact(router, http.MethodHead, "/v1/models", serve)
-	mountExact(router, http.MethodOptions, "/v1/models", options)
+	publicRead.Mount(router, "/v1/models", serve)
+	return nil
 }

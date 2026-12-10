@@ -56,7 +56,7 @@ docker compose -p cpa-ranking up -d --no-build
 
 - **必须前置 HTTPS**：注册、上报和管理登录均携带敏感凭据，切勿将 HTTP 监听直接暴露公网。容器内监听 `0.0.0.0:8080`，即使宿主机仅映射 `127.0.0.1:8080`，也应隔离同一 Docker 网络中的非受信任容器。
 - **脱敏代理日志**：禁止记录 `Authorization` 请求头、Cookie、请求体以及 `/auth/github/*` 的完整查询串（OAuth 路由仅记录路径）。
-- **可信代理（`RANKING_TRUSTED_PROXIES`）**：默认未设置，服务端忽略一切转发头并仅使用连接 `RemoteAddr`。部署在反代之后时，仅填入实际代理 IP 或 CIDR（如 `127.0.0.1,10.2.0.0/24`，容忍空白分段与末尾逗号）；只有来自可信代理的连接才会解析 `X-Forwarded-For`（从右向左取首个非受信任跳）、`X-Real-IP`、`X-Forwarded-Proto`（取逗号分隔的最右值且不区分大小写）以及合法单值 `X-Forwarded-Host`，格式异常时安全回退。若启用了管理员后台（且未开本地 HTTP 开关）或启用了 HTTPS GitHub OAuth 但 `RANKING_TRUSTED_PROXIES` 为空，启动会打印明确告警日志。切勿信任 `0.0.0.0/0` 或客户端可达网段。
+- **可信代理（`RANKING_TRUSTED_PROXIES`）**：默认未设置，服务端忽略一切转发头并仅使用连接 `RemoteAddr`。部署在反代之后时，仅填入实际代理 IP 或 CIDR（如 `127.0.0.1,10.2.0.0/24`，容忍空白分段与末尾逗号）；只有来自可信代理的连接才会解析 `X-Forwarded-For`（从右向左取首个非受信任跳）、`X-Real-IP`、`X-Forwarded-Proto`（取逗号分隔的最右值且不区分大小写）以及合法单值 `X-Forwarded-Host`，格式异常时安全回退。公开只读接口限流（`RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE`）在反向代理之后同样依赖 `RANKING_TRUSTED_PROXIES` 正确配置——若漏配或配错，所有客户端会共用代理 IP 的限流额度。若启用了管理员后台（且未开本地 HTTP 开关）或启用了 HTTPS GitHub OAuth 但 `RANKING_TRUSTED_PROXIES` 为空，启动会打印明确告警日志。切勿信任 `0.0.0.0/0` 或客户端可达网段。
 - **IPv6 来源归并（`RANKING_REGISTRATION_IPV6_64`）**：默认开启（`true`），注册与管理员登录限流将原生 IPv6 地址按 `/64` 前缀归并（IPv4 映射的 IPv6 还原为 IPv4）。来源键仅用于防滥用限流，不代表身份或席位归属。
 - **两层注册准入限流**：`POST /v1/clients/register/start` 在校验 Bearer 与正文**之前**先经过进程内每来源/全局固定窗口限流（重启清零）；被单来源限额或内存来源表满拒绝（`429 registration_capacity`）时不会消耗全局额度。通过初筛的合法请求再写入固定 `10m` 有效、最多 `2,000` 笔未过期记录的 SQLite 注册事务表（固定常量，不可通过环境变量修改）；表满时会优先清理已终结的 `denied`/`failed` 记录，再按需淘汰最早到期的 `completed` 记录，仅当活跃进行中的注册请求达到上限时返回 `429 registration_capacity`（此时已消耗来源与全局额度）。
 
@@ -77,6 +77,7 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | 单个周期最多候选席位数 |
 | `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | 单个周期只读合并的超时 |
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | 排行榜缓存定时刷新周期 |
+| `RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE` | `1200` | 公开只读 API（`/v1/leaderboards/*`、`/v1/models`）每 IPv4 或 IPv6 `/64` 的共享 `1m` 固定窗口限流额度（全站固定上限 `60000`，最多跟踪 `10000` 个来源；`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。位于反向代理之后时依赖 `RANKING_TRUSTED_PROXIES` 正确配置，配错时所有人会共用代理 IP 的额度 |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | 优雅停机各阶段排空超时 |
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | 已日结单日总计保留天数（范围 `1`–`36500`） |
 | `RANKING_HEALTHCHECK_URL` | 镜像：`http://127.0.0.1:8080/healthz` | 仅用于容器 `HEALTHCHECK`（Go 进程不读取） |

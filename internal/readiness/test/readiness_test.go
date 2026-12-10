@@ -335,7 +335,13 @@ func TestReadyWithCurrentPeriodWhenAllExceedsCandidateLimit(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	router := httpserver.NewRouterWithReadiness(logger, readiness.New(db, reg, avatar, c).Ready)
-	httpserver.MountLeaderboards(router, c)
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountLeaderboards(router, c, publicRead); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		path string
 		want int

@@ -49,7 +49,13 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,9007199254740993,10,0,0,0,0,1,1,
 		t.Fatal(err)
 	}
 	router := httpserver.NewRouter(logger)
-	httpserver.MountLeaderboards(router, service)
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountLeaderboards(router, service, publicRead); err != nil {
+		t.Fatal(err)
+	}
 	request := func(method, path string) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -217,7 +223,13 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,100,10,0,0,0,0,1,1,0,0,0,0)`)
 		time.Sleep(time.Millisecond)
 	}
 	router := httpserver.NewRouter(logger)
-	httpserver.MountLeaderboards(router, service)
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountLeaderboards(router, service, publicRead); err != nil {
+		t.Fatal(err)
+	}
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/leaderboards/usage/today", nil))
 	if w.Code != http.StatusOK {
@@ -297,7 +309,13 @@ func TestLeaderboardAPICostBoardWithModels(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	router := httpserver.NewRouter(logger)
-	httpserver.MountLeaderboards(router, service)
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountLeaderboards(router, service, publicRead); err != nil {
+		t.Fatal(err)
+	}
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/leaderboards/cost/today", nil))
 	if w.Code != http.StatusOK {

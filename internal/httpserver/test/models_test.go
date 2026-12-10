@@ -63,7 +63,13 @@ func TestPublicModelsEndpointCORSHeadersETagAndHotSwap(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := httpserver.NewRouter(logger)
-	httpserver.MountModels(router, mgr)
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountModels(router, mgr, publicRead); err != nil {
+		t.Fatal(err)
+	}
 
 	call := func(method, path, ifNoneMatch string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, nil)

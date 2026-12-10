@@ -308,7 +308,7 @@ GET /v1/leaderboards/{board}/{period}
 
 - `board`：`overall`、`usage`、`cost`、`cache`、`success`、`ttft`
 - `period`：`today`、`yesterday`、`week`（上一完整 UTC 自然周，周一起）、`month`（上一完整 UTC 自然月）、`year`（当前 UTC 自然年）、`all`（累计）
-- 支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），并内置匿名公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, HEAD, OPTIONS`、`Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`、`Access-Control-Expose-Headers: ETag, Retry-After`），便于第三方纯前端面板直接在浏览器中跨站拉取榜单。
+- 支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），并内置匿名公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, HEAD, OPTIONS`、`Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`、`Access-Control-Expose-Headers: ETag, Retry-After`），便于第三方纯前端面板直接在浏览器中跨站拉取榜单；与 `/v1/models` 共用公开只读接口限流（超限返回 `429 public_read_rate_limited`，附带 `Retry-After` 与 CORS 响应头）。
 - 附加 URL 查询参数会被忽略（不提供分页或模型筛选）。
 - `client_id`、`avatar_id`、`metric` 均为十进制字符串（用量为整数，其余保留两位小数）；`avatar_url` 为可空的白名单 GitHub 头像地址（`https://avatars.githubusercontent.com/...` 或 `null`）；`rank` 为 JSON 整数，采用竞争排名（`1, 1, 3`）。仅 `overall` 条目附带 `details` 对象（`total_tokens`、`request_count`、`success_rate`、`cache_read_rate`、`ttft_mean_ms`、`latency_mean_ms`）。
 - 每个榜单条目均包含 `reporting_clients`：该席位的公开面板标识，按字典序排列并去重，未上报时为 `[]`。它是席位资料，不表示该榜单周期内各面板的用量分布。
@@ -323,7 +323,7 @@ GET /v1/leaderboards/{board}/{period}
 ### 获取模型目录
 
 - `GET` / `HEAD` / `OPTIONS /v1/models` 直接从内存无锁返回当前生效的模型目录原始 JSON（与 `config/models.json` 完全同构，包含 `currency`、`price_unit` 以及含 `model_name`、`alias` 与可选参考 `prices` 的 `models` 列表），不触盘、不查 SQLite。
-- 响应附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）与匿名公开只读 CORS 响应头。详见[模型、头像与品牌资源目录](catalogs.zh.md#模型目录)。
+- 响应附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）与匿名公开只读 CORS 响应头；与 `/v1/leaderboards/*` 共用公开只读接口限流（`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。详见[模型、头像与品牌资源目录](catalogs.zh.md#模型目录)。
 
 ### 完成标志与非保证边界
 
@@ -364,7 +364,7 @@ GET /v1/leaderboards/{board}/{period}
 | `410` | `expired_day` | 停止补报该日期，不得把数据挪到其他日期 |
 | `413` | `request_too_large` | 精简正文体积，不得拆成增量 `PUT` |
 | `415` | `unsupported_media_type` | 改用 `application/json` 及 `identity` 或 `gzip` 编码 |
-| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`client_request_rate_limited`<br>`report_rate_limited`、`report_capacity` | 至少等待 `Retry-After` 秒并叠加随机抖动后重试 |
+| `429` | `registration_rate_limited`<br>`registration_capacity`<br>`client_request_rate_limited`<br>`public_read_rate_limited`<br>`report_rate_limited`、`report_capacity` | 至少等待 `Retry-After` 秒并叠加随机抖动后重试 |
 | `503` | `report_overloaded` | 保留原 `revision` 与正文，遵守 `Retry-After` 指数退避重试 |
 | `503` | `registration_closed` | 暂停新注册；不影响已有端上报，也不影响未过期注册请求的完成恢复 |
 | `503` | `leaderboard_unavailable` | 请求周期尚未发布过可用缓存，延迟重试，不要伪装为空榜 |
@@ -379,6 +379,7 @@ GET /v1/leaderboards/{board}/{period}
 | 注册请求体上限 | `4,096` 字节 | 可配置 |
 | 开始注册请求额度 | 每来源 `20` 次、全局 `200` 次 / `1m` 窗口；最多 `10,000` 个活跃来源 | 可配置 |
 | 注册事务状态 | 最长 `10m` 有效；全站最多保留 `2,000` 笔未过期事务（容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，之后 `complete` 返回 `410 registration_request_expired`） | 固定常量 |
+| 公开只读接口（`/v1/leaderboards/*`、`/v1/models`） | 每 IP / IPv6 `/64` 共 `1,200` 次、全站 `60,000` 次 / `1m` 窗口；最多 `10,000` 个活跃来源（`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计） | 可调整每来源额度 |
 | 上报与退出认证前额度 | 每 IP / IPv6 `/64` 共 `32` 次、全站 `2048` 次 / `1s` 窗口 | 可调整每来源额度 |
 | 上报正文与条目上限 | `524,288` 字节（`512 KiB`）；`1,024` 条原始模型项（匹配目录前） | 可配置 |
 | 单席位上报额度（同席各端共用） | 每 `10s` 补充 `1` 个令牌，突发 `10`（单席限流拒绝不消耗全局额度） | 可配置 |
