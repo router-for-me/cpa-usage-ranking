@@ -7,12 +7,13 @@ import (
 )
 
 // CurrentSchemaVersion 为当前二进制内置的最新 schema_migrations 版本号。
-const CurrentSchemaVersion = 3
+const CurrentSchemaVersion = 4
 
 var schemaMigrations = []Migration{
 	{Version: 1, Apply: migrateV1AddAvatarURL},
 	{Version: 2, Apply: migrateV2AddReportingClient},
 	{Version: 3, Apply: migrateV3AddSettlementQuarantine},
+	{Version: 4, Apply: migrateV4AddInsights},
 }
 
 // InitSchema 初始化 v1.0.0 基线表结构与 schema_migrations 账本，并按顺序执行增量迁移。
@@ -231,6 +232,18 @@ func verifyCurrentSchema(ctx context.Context, writer *sql.DB) error {
 		return err
 	}
 	if err := requireColumns(ctx, tx, "settlement_quarantine", []string{"day", "client_id", "reason", "payload_json", "quarantined_at_ms"}); err != nil {
+		return err
+	}
+	if err := requireColumns(ctx, tx, "model_daily_stats", []string{
+		"day", "model_id", "seat_count", "user_count",
+		"total_tokens", "input_tokens", "output_tokens",
+		"cache_read_tokens", "cache_write_tokens", "reasoning_tokens",
+		"request_count", "success_count",
+		"ttft_sum_ms", "ttft_samples", "latency_sum_ms", "latency_samples",
+	}); err != nil {
+		return err
+	}
+	if err := requireColumns(ctx, tx, "insights_state", []string{"id", "since_day"}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

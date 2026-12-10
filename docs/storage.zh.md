@@ -22,11 +22,11 @@
 
 ## 核心表结构概览
 
-启动时先在 `IMMEDIATE` 事务内幂等创建 `v1.0.0` 基线表结构与 `schema_migrations` 版本账本，随后按序逐版本在独立 `IMMEDIATE` 事务中执行未应用的增量迁移（结构/数据变更与版本号写入原子提交），并校验 `clients`、`registration_requests`、`client_writers` 和 `settlement_quarantine` 的必需列。已有的 `v1.0.0` 数据库可就地无损升级（第 `1` 版迁移为 `clients` 与 `registration_requests` 补齐 `avatar_url` 列；第 `2` 版为 `client_writers` 增加 `reporting_client`；第 `3` 版创建 `settlement_quarantine`，保留既有席位与历史统计）；缺失必需列或高于当前二进制版本的数据库会回滚当前未完成事务并拒绝启动。
+启动时先在 `IMMEDIATE` 事务内幂等创建 `v1.0.0` 基线表结构与 `schema_migrations` 版本账本，随后按序逐版本在独立 `IMMEDIATE` 事务中执行未应用的增量迁移（结构/数据变更与版本号写入原子提交），并校验 `clients`、`registration_requests`、`client_writers`、`settlement_quarantine`、`model_daily_stats` 和 `insights_state` 的必需列。已有的 `v1.0.0` 数据库可就地无损升级（第 `1` 版迁移为 `clients` 与 `registration_requests` 补齐 `avatar_url` 列；第 `2` 版为 `client_writers` 增加 `reporting_client`；第 `3` 版创建 `settlement_quarantine`；第 `4` 版创建 `model_daily_stats` 与 `insights_state`，并以迁移时的 `report_window.closed_before_day` 初始化起始日 `since_day`，无水位记录时取 UTC 昨天，不回填任何历史数据，保留既有席位与历史统计）；缺失必需列或高于当前二进制版本的数据库会回滚当前未完成事务并拒绝启动。
 
 | 表名 | 主键与职责 |
 | --- | --- |
-| `schema_migrations` | 正整数主键 `version`；记录已应用的 `v1.0.0` 之后增量事务迁移版本（当前最新版本 `3`） |
+| `schema_migrations` | 正整数主键 `version`；记录已应用的 `v1.0.0` 之后增量事务迁移版本（当前最新版本 `4`） |
 | `clients` | 自增正整数 `id`；唯一席位 `(github_id, server_id)`；`display_name`、回退 `avatar_id`、同步的 GitHub `avatar_url`（不可用时为空串 `""`，有效时限 `https://avatars.githubusercontent.com/...` 且 `≤512` 字节）、`created_at_ms`；独立的 `disabled`、`ranking_hidden`、`withdrawn` 标志 |
 | `client_writers` | `(id, client_id)` 与全局唯一 32 字节 `SHA-256` `token_hash`（不存凭据原文，不跨席位改绑）；`reporting_client` 随成功替换日快照原子更新，未上报时为空串 |
 | `registration_requests` | `WITHOUT ROWID`（主键 `id`）；有界 OAuth 请求（最长 `10m` 有效、全站最多 `2,000` 笔未过期；容量满时 `denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，提前回收后 `complete` 返回 `410 registration_request_expired`），保存 `server_id`、`return_to`（省略时为空串 `""`）、可空正整数 `avatar_id`（省略时为 `NULL`）、临时 `github_id` / `display_name` / 白名单 `avatar_url`（完成后清空为 `NULL`）、摘要、state/PKCE 与完成结果 |
@@ -36,6 +36,8 @@
 | `daily_stats` | `WITHOUT ROWID`（主键 `(day, client_id, model_id)`）；生效快照的 12 项原始汇总（`model_id = 0` 为全模型总计行） |
 | `period_stats` | 主键 `(kind, start_day, model_id, client_id)`；已日结单日总计及周、月、累计（`0001-01-01`）汇总行 |
 | `settlement_quarantine` | 每个 `(day, client_id)` 一行，含隔离原因、按模型归档的明细和总计指标 JSON 数组、毫秒时间戳；不参与榜单或自动重试 |
+| `model_daily_stats` | `WITHOUT ROWID`（主键 `(day, model_id)`）；按 UTC 日 × 模型的永久汇总表（`model_id = 0` 为全站合计并作为该日已汇总标记），含内部统计的活跃座位数 `seat_count`、去重 GitHub 用户数 `user_count` 及 12 项原始汇总指标；永久保存，不受 `Prune` 保留清理影响 |
+| `insights_state` | 单行表（`id = 1`），保存 Insights 汇总的 UTC 起始日 `since_day`（v4 迁移时取 `report_window.closed_before_day`，库里无记录时取 UTC 昨天，不回填历史） |
 | `report_window` | 单行表（`id = 1`），保存单调递增的 `closed_before_day` UTC 封窗水位线 |
 | `admin_accounts` | 可选的数据库普通管理员账号（仅存 bcrypt 密码哈希） |
 
@@ -46,12 +48,13 @@
 - **单写串行队列**：内部专用写协程串行执行上报写入与后台维护任务，默认 `128` 容量的上报待写队列与单槽维护队列（双方均有任务时交替调度），单事务默认超时 `5s`（`RANKING_REPORT_TRANSACTION_TIMEOUT`）。SQLite 锁等待响应超时、取消与优雅停机信号。
 - **持久 UTC 水位线（`closed_before_day`）**：根据服务端观察到的 UTC 时间仅向前推进（至少推进至 UTC 昨日），在启动时、后台周期检查（最长 `1m`）及每笔上报事务前后推进校验。时钟回拨、重试或重启均无法重新打开已关闭日期。
 - **后台日结（Settlement）**：
-  - 按 `(day, client_id)` 顺序扫描早于 `closed_before_day` 的日快照，逐席逐日单事务结转：将 12 项原始汇总累加至 `period_stats` 的周/月/累计行，并写入仅含总计的已日结单日行（空快照不生成）。
+  - 按 `(day, client_id)` 顺序扫描早于 `closed_before_day` 的日快照。在结算不早于 `insights_state.since_day` 的某天第一个席位前，维护循环先确保该日已完成整日汇总并落库至 `model_daily_stats`：重聚合在只读连接池上执行（`daily_stats` 关联 `clients` 按 `model_id` 分组，计入所有已接受上报席位，不区分 `disabled`/`ranking_hidden`/`withdrawn` 状态），随后经串行写队列短事务再次确认不存在 `(day, 0)` 标记并写入汇总行。早于 `since_day` 的日期跳过汇总、照常结算；仅有空上报而无有效指标行的日期不写入 `model_daily_stats` 并直接放行结算；汇总失败（如聚合溢出或数据库错误）时，本轮跳过该日全部席位待冷却后重试，严格保证「先汇总、后删除」。
+  - 逐席逐日单事务结转：将 12 项原始汇总累加至 `period_stats` 的周/月/累计行，并写入仅含总计的已日结单日行（空快照不生成）。
   - 同事务内删除 `daily_reports` 源行（级联清理 `daily_stats` 与 `daily_writer_versions`）；算术合并溢出时，回滚该笔已写入的周期数据，在同一事务内把原指标存入 `settlement_quarantine` 并删除待结算源行。维护日志记录一条 `settlement quarantined`，不再重试该快照。其他数据库错误仍回滚以便重试。隔离记录保留供运维排查，不自动重放或清理。
-- **自然保留策略（`RANKING_SETTLED_DAY_RETENTION_DAYS`）**：仅清理已日结的 `period_stats`（绝不触碰未结 `daily_stats`），经同一写协程分批执行：
+- **自然保留策略（`RANKING_SETTLED_DAY_RETENTION_DAYS`）**：仅清理已日结的 `period_stats`（绝不触碰未结 `daily_stats`、`model_daily_stats` 或 `insights_state`），经同一写协程分批执行：
   - **单日总计行**：默认保留 UTC 今日及此前 `30` 天（共 `31` 天，可配 `1`–`36500`）。
   - **周汇总行**：保留当前与上一完整 UTC 自然周（周一起）。
-  - **月与累计汇总行**：长期保留。
+  - **月、累计汇总行与 `model_daily_stats`**：永久保留。
 
 ## 一致性读快照与原子缓存刷新
 

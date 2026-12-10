@@ -25,7 +25,7 @@ func TestCurrentSchemaInitializesAndReopens(t *testing.T) {
 	if err := storage.InitSchema(ctx, db.Writer); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"schema_migrations", "clients", "client_writers", "registration_requests", "models", "report_window", "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts", "settlement_quarantine"} {
+	for _, name := range []string{"schema_migrations", "clients", "client_writers", "registration_requests", "models", "report_window", "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts", "settlement_quarantine", "model_daily_stats", "insights_state"} {
 		var count int
 		if err := db.Reader.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?", name).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("missing table %s: %v", name, err)
@@ -213,6 +213,10 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 	if queryInt(t, db.Reader, "SELECT count(*) FROM client_writers WHERE id=3 AND client_id=7 AND reporting_client=''") != 1 {
 		t.Fatal("upgraded v1.0.0 writer did not preserve its identity with an empty reporting_client")
 	}
+	if queryInt(t, db.Reader, "SELECT count(*) FROM insights_state WHERE id=1 AND since_day='2026-11-29'") != 1 ||
+		queryInt(t, db.Reader, "SELECT count(*) FROM model_daily_stats") != 0 {
+		t.Fatal("upgraded v1.0.0 insights_state or model_daily_stats mismatch")
+	}
 
 	// 升级后的表仍须强制执行 avatar_url 的白名单 CHECK 约束，并允许合法更新。
 	if _, err := db.Writer.Exec(`UPDATE clients SET avatar_url='http://avatars.githubusercontent.com/u/100?v=4' WHERE id=7`); err == nil {
@@ -249,6 +253,8 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 		DROP INDEX client_writers_reporting_client;
 		ALTER TABLE client_writers DROP COLUMN reporting_client;
 		DROP TABLE settlement_quarantine;
+		DROP TABLE model_daily_stats;
+		DROP TABLE insights_state;
 		DROP TABLE schema_migrations`)
 	if err := storage.InitSchema(ctx, preLedgerDB.Writer); err != nil {
 		t.Fatalf("adopt pre-ledger avatar_url schema failed: %v", err)

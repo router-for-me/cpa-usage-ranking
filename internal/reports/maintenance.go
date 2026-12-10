@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
 
 	"cpa-usage-ranking/internal/periods"
@@ -38,6 +39,7 @@ type Maintenance struct {
 	logger          *slog.Logger
 	options         MaintenanceOptions
 	cursor          settlementKey
+	summarizedDay   string
 	cooldownUntil   time.Time
 	lastWarning     time.Time
 	suppressed      int64
@@ -81,12 +83,38 @@ func (m *Maintenance) advance(ctx context.Context) {
 			// 失败只影响下一轮从头扫描的最早时间，不阻塞本轮后续客户端。
 			if !time.Now().Before(m.cooldownUntil) {
 				m.cursor = settlementKey{}
+				m.summarizedDay = ""
 			}
 			return
 		}
+		failedDay := ""
 		for _, key := range page {
 			if ctx.Err() != nil {
 				return
+			}
+			if key.day == failedDay {
+				continue
+			}
+			if key.day != m.summarizedDay {
+				if err := m.ensureDaySummarized(ctx, key.day); err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					if errors.Is(err, ErrQueueFull) {
+						return
+					}
+					if errors.Is(err, ErrWriterClosed) {
+						m.warn("day summary enqueue failed", err, key)
+						return
+					}
+					// 整日汇总失败时本轮跳过该日全部座位（含后续分页），保证「先汇总、后删除」，下轮冷却后重试。
+					m.cooldownUntil = time.Now().Add(m.options.Cooldown)
+					m.warn("day summary failed", err, key)
+					failedDay = key.day
+					m.cursor = settlementKey{day: key.day, client: math.MaxInt64}
+					continue
+				}
+				m.summarizedDay = key.day
 			}
 			var outcome settlementOutcome
 			result, err := m.writer.EnqueueMaintenance(ctx, func(txctx context.Context) error {
@@ -118,6 +146,12 @@ func (m *Maintenance) advance(ctx context.Context) {
 			m.cursor = key
 		}
 	}
+}
+
+func (m *Maintenance) ensureDaySummarized(ctx context.Context, day string) error {
+	readTimeout := max(m.options.ReadTimeout, defaultSummaryReadTimeout)
+	_, err := summarizeDay(ctx, m.reader, m.db, m.writer, day, readTimeout)
+	return err
 }
 
 func (m *Maintenance) prune(ctx context.Context) {
