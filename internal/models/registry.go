@@ -30,10 +30,11 @@ func DefaultScoringMeta() ScoringMeta {
 // Registry binds only the current validated catalog to its persistent IDs.
 // Historical dictionary rows do not make removed names current again.
 type Registry struct {
-	catalog *Catalog
-	ids     map[string]int64
-	scoring map[int64]ScoringMeta
-	pricing map[int64]PricingMeta
+	catalog     *Catalog
+	ids         map[string]int64
+	scoring     map[int64]ScoringMeta
+	pricing     map[int64]PricingMeta
+	fingerprint [32]byte
 }
 
 type txBeginner interface {
@@ -85,10 +86,11 @@ func register(ctx context.Context, writer txBeginner, catalog *Catalog) (*Regist
 		return nil, fmt.Errorf("commit model registration: %w", err)
 	}
 	return &Registry{
-		catalog: catalog,
-		ids:     ids,
-		scoring: buildScoringMeta(catalog, ids),
-		pricing: buildPricingMeta(catalog, ids),
+		catalog:     catalog,
+		ids:         ids,
+		scoring:     buildScoringMeta(catalog, ids),
+		pricing:     buildPricingMeta(catalog, ids),
+		fingerprint: buildRegistryFingerprint(catalog, ids),
 	}, nil
 }
 
@@ -125,6 +127,14 @@ func (r *Registry) PricingMeta(id int64) (PricingMeta, bool) {
 	}
 	meta, ok := r.pricing[id]
 	return meta, ok
+}
+
+// Fingerprint 返回当前目录注册表的稳定内容摘要；注册表为空时返回全零摘要。
+func (r *Registry) Fingerprint() [32]byte {
+	if r == nil {
+		return [32]byte{}
+	}
+	return r.fingerprint
 }
 
 func buildScoringMeta(catalog *Catalog, ids map[string]int64) map[int64]ScoringMeta {

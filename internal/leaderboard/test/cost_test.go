@@ -357,3 +357,74 @@ func TestCostExcludedForIncompatibleCatalogCurrencyOrUnit(t *testing.T) {
 		})
 	}
 }
+
+func TestExactCostUnroundedAccumulationAndCacheSavings(t *testing.T) {
+	reg := registerTestModels(t, `{
+		"currency": "USD",
+		"price_unit": "per_million_tokens",
+		"models": [
+			{"model_name": "claude-opus", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
+			{"model_name": "gpt-5.4-pro", "alias": [], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}},
+			{"model_name": "free-cache", "alias": [], "prices": {"default": {"input": "0", "output": "0", "cache_read": "0", "cache_write": null}}},
+			{"model_name": "high-prec", "alias": [], "prices": {"default": {"input": "0.000000000004", "output": "0", "cache_read": "0.000000000001", "cache_write": null}}}
+		]
+	}`)
+	opusMeta, ok := reg.PricingMeta(mustModelID(t, reg, "claude-opus"))
+	if !ok || !opusMeta.ExplicitCacheRead {
+		t.Fatalf("claude-opus pricing meta = %+v, ok=%v", opusMeta, ok)
+	}
+	proMeta, ok := reg.PricingMeta(mustModelID(t, reg, "gpt-5.4-pro"))
+	if !ok || proMeta.ExplicitCacheRead {
+		t.Fatalf("gpt-5.4-pro must keep fallback CacheRead but ExplicitCacheRead=false: %+v, ok=%v", proMeta, ok)
+	}
+	freeMeta, ok := reg.PricingMeta(mustModelID(t, reg, "free-cache"))
+	if !ok || !freeMeta.ExplicitCacheRead {
+		t.Fatalf("free-cache pricing meta = %+v, ok=%v", freeMeta, ok)
+	}
+	hpMeta, ok := reg.PricingMeta(mustModelID(t, reg, "high-prec"))
+	if !ok {
+		t.Fatal("missing high-prec pricing meta")
+	}
+
+	// 单日 800 tokens * $5/1M = $0.004 -> 单独格式化为 "0.00"；两笔未舍入累加为 $0.008 -> 格式化为 "0.01"。
+	c1 := leaderboard.MetricsCost(reports.Metrics{TotalTokens: 800, InputTokens: 800, RequestCount: 1}, opusMeta)
+	if c1.FormatUSD() != "0.00" {
+		t.Fatalf("single unrounded cost = %q, want 0.00", c1.FormatUSD())
+	}
+	var sum leaderboard.ExactCost
+	sum.Add(c1)
+	sum.Add(c1)
+	if sum.FormatUSD() != "0.01" {
+		t.Fatalf("accumulated unrounded cost = %q, want 0.01", sum.FormatUSD())
+	}
+	if sum.Cmp(c1) <= 0 {
+		t.Fatalf("expected sum > c1, got cmp=%d", sum.Cmp(c1))
+	}
+
+	// big.Int 路径（>9 位小数）的 Add 不得改写原始不可变快照值。
+	hp1 := leaderboard.MetricsCost(reports.Metrics{TotalTokens: 1_000_000_000_000_000, InputTokens: 1_000_000_000_000_000, RequestCount: 1}, hpMeta)
+	if hp1.FormatUSD() != "0.00" {
+		t.Fatalf("hp1 = %q, want 0.00", hp1.FormatUSD())
+	}
+	hpSum := hp1
+	hpSum.Add(hp1)
+	if hpSum.FormatUSD() != "0.01" {
+		t.Fatalf("hpSum = %q, want 0.01", hpSum.FormatUSD())
+	}
+	if hp1.FormatUSD() != "0.00" {
+		t.Fatalf("hp1 mutated by Add: got %q, want 0.00", hp1.FormatUSD())
+	}
+
+	// 缓存节省：claude-opus 600,000 * (5 - 0.5) / 1,000,000 = $2.70。
+	if saved, ok := leaderboard.CacheSavingsUSD(600_000, opusMeta); !ok || saved != "2.70" {
+		t.Fatalf("claude-opus cache savings = (%q, %v), want (2.70, true)", saved, ok)
+	}
+	// gpt-5.4-pro 原始 cache_read 为 null，即使 PricingMeta 回退到了 input，缓存节省也必须返回缺价。
+	if saved, ok := leaderboard.CacheSavingsUSD(600_000, proMeta); ok {
+		t.Fatalf("gpt-5.4-pro cache savings should be missing, got (%q, true)", saved)
+	}
+	// 显式免费模型缓存节省为 "0.00"。
+	if saved, ok := leaderboard.CacheSavingsUSD(600_000, freeMeta); !ok || saved != "0.00" {
+		t.Fatalf("free-cache savings = (%q, %v), want (0.00, true)", saved, ok)
+	}
+}
