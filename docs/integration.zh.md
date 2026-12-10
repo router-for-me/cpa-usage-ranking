@@ -309,7 +309,7 @@ GET /v1/leaderboards/{board}/{period}
 - `board`：`overall`、`usage`、`cost`、`cache`、`success`、`ttft`
 - `period`：`today`、`yesterday`、`week`（上一完整 UTC 自然周，周一起）、`month`（上一完整 UTC 自然月）、`year`（当前 UTC 自然年）、`all`（累计）
 - 支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），并内置匿名公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, HEAD, OPTIONS`、`Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`、`Access-Control-Expose-Headers: ETag, Retry-After`），便于第三方纯前端面板直接在浏览器中跨站拉取榜单；与 `/v1/models` 共用公开只读接口限流（超限返回 `429 public_read_rate_limited`，附带 `Retry-After` 与 CORS 响应头）。
-- 支持可选 `gzip` 响应压缩：当 `GET` 请求携带 `Accept-Encoding: gzip`（且 `q≠0`）且响应体不小于 `1,024` 字节时自动压缩返回，`GET`/`HEAD` 均携带 `Vary: Accept-Encoding`；未声明接受 `gzip` 时返回原样未压缩 JSON。
+- 支持可选 `gzip` 响应压缩：当 `GET` 请求携带 `Accept-Encoding: gzip`（且 `q≠0`）且响应体不小于 `1,024` 字节时自动压缩返回，通过公开只读限流的 `GET`/`HEAD` 响应携带 `Vary: Accept-Encoding`；未声明接受 `gzip` 时返回原样未压缩 JSON。
 - 附加 URL 查询参数会被忽略（不提供分页或模型筛选）。
 - `client_id`、`avatar_id`、`metric` 均为十进制字符串（用量为整数，其余保留两位小数）；`avatar_url` 为可空的白名单 GitHub 头像地址（`https://avatars.githubusercontent.com/...` 或 `null`）；`rank` 为 JSON 整数，采用竞争排名（`1, 1, 3`）。仅 `overall` 条目附带 `details` 对象（`total_tokens`、`request_count`、`success_rate`、`cache_read_rate`、`ttft_mean_ms`、`latency_mean_ms`）。
 - 每个榜单条目均包含 `reporting_clients`：该席位的公开面板标识，按字典序排列并去重，未上报时为 `[]`。它是席位资料，不表示该榜单周期内各面板的用量分布。
