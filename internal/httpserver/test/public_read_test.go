@@ -48,7 +48,7 @@ func newReadyLeaderboardCache(t *testing.T, seats int) *cache.Cache {
 	cat, err := models.LoadBytes([]byte(`{
 		"currency":"USD",
 		"price_unit":"per_million_tokens",
-		"models":[{"model_name":"claude-opus","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}}]
+		"models":[{"model_name":"model-alpha","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}}]
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func newReadyLeaderboardCache(t *testing.T, seats int) *cache.Cache {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modelID, _ := reg.CanonicalID("claude-opus")
+	modelID, _ := reg.CanonicalID("model-alpha")
 	for i := 1; i <= seats; i++ {
 		name := "Participant-" + strconv.Itoa(i) + "-LongDisplayName"
 		serverID := "550e8400-e29b-41d4-a716-" + strings.Repeat("0", 12-len(strconv.Itoa(i))) + strconv.Itoa(i)
