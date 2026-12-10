@@ -22,7 +22,7 @@ All three endpoints use a columnar layout:
 - **Integer metrics** (`total_tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `request_count`, `success_count`, `ttft_samples`, `latency_samples`, and `model_count`) are encoded as base-10 decimal strings (preserving full 64-bit integer precision; zero is `"0"`).
 - **Duration sums** (`ttft_sum_ms`, `latency_sum_ms`) are encoded as decimal strings with 3 fractional digits (zero is `"0.000"`).
 - **Costs** (`cost`, `cache_savings`) use the same USD format as the `cost` leaderboard (`"12.34"`, rounded half-up to `0.01 USD`, `"0.00"` for zero, or `null` when pricing is unavailable).
-- **Before `data_since`**: Insights begins accumulating at `data_since` (UTC `YYYY-MM-DD`, set when the server adopts Insights storage; historical pre-launch usage is not backfilled). Any day or bucket completely before `data_since` has `null` for all metric and cost entries (never `"0"`). A week or month bucket spanning `data_since` aggregates only the days on or after `data_since`.
+- **Before `data_since`**: Insights begins accumulating at `data_since` (UTC `YYYY-MM-DD`, set when the server adopts Insights storage; historical pre-launch usage is not backfilled). Any day or bucket completely before `data_since` has `null` for all metric and cost entries (never `"0"`). A week bucket spanning `data_since` aggregates only the days on or after `data_since`.
 
 ### `partial` and `final` Semantics
 
@@ -32,7 +32,7 @@ All three endpoints use a columnar layout:
 - **What can still change even when `final: true`**:
   - `cost` and `cache_savings` (recomputed from the active model catalog; see below).
   - Top-N membership in `series[]` vs `other` (ranked across the entire complete-day query window, so rolling dates or open-window reports can move a model between `series` and `other`).
-  - Third-party pollers should revalidate whole responses with `ETag` / `If-None-Match`. Only per-model raw usage inside `final: true` buckets (fetched via `top=all` or `/v1/insights/models/{model}`) is immutable for long-term local archiving. When archiving natural UTC weeks or months, persist only buckets whose `starts` fall on a UTC Monday or the 1st of a month (skipping clipped first buckets).
+  - Third-party pollers should revalidate whole responses with `ETag` / `If-None-Match`. Only per-model raw usage inside `final: true` buckets (fetched via `top=all` or `/v1/insights/models/{model}`) is immutable for long-term local archiving. A week bucket spanning `data_since` contains only partial days of that week, so when archiving natural UTC weeks, persist only buckets whose `starts[i] >= data_since` and `final[i]` is `true`.
 
 ### Cost and Cache Savings (`cost_basis: "current_catalog"`)
 
@@ -45,9 +45,8 @@ All three endpoints use a columnar layout:
 ### Caching, Limits, and Errors
 
 - **Weak `ETag` + `304`**: Every `200` response emits a weak ETag (`W/"..."`) derived from the snapshot content fingerprint and normalized query parameters. Revalidating with `If-None-Match` returns `304 Not Modified` without recomputing or acquiring a compute slot.
-- **Response cell limit**: `buckets * returned_series <= 50,000` (and at most `400` buckets). `returned_series` counts only actually returned series (`len(series) + 2` for `top=N` covering `series`, `other`, and `total`; `len(series) + 1` for `top=all` since `other` is `null`). Exceeding the limit returns `400 invalid_parameter`.
-- **Compute concurrency**: At most `2` concurrent Insights computations execute at once; additional requests queue for up to `10s` before returning `503 insights_busy` with `Retry-After`. `304` responses bypass this queue.
-- **Snapshot readiness & resilience**: Before the first snapshot builds, all three endpoints return `503 insights_unavailable`. If a later refresh fails, the previous snapshot remains served.
+- **Compute concurrency**: At most `2` concurrent Insights computations execute at once; additional requests queue for up to `10s` before returning `503 insights_busy` with `Retry-After`. Compute slots are released immediately after computing and JSON-encoding the payload (before writing to the client), and `304` responses bypass the queue.
+- **Snapshot window, readiness & resilience**: The in-memory snapshot retains the last `371` UTC days (covering all `53` weekly buckets and the `366`-day overview; `first_seen` still scans full history from `data_since`). Before the first snapshot builds, all three endpoints return `503 insights_unavailable`. If a later refresh fails, the previous snapshot remains served.
 - **Response caching**: Responses are computed on demand from the in-memory snapshot; no HTTP response cache is maintained in v1.
 
 ## `GET /v1/insights/overview`
@@ -100,15 +99,14 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
 
 | Parameter | Allowed Values | Default |
 | --- | --- | --- |
-| `range` | `30d`, `90d`, `1y` (complete UTC days ending yesterday, plus today) | `30d` |
-| `granularity` | `day`, `week` (UTC Monday), `month` (UTC 1st) | `day` for `30d`/`90d`, `week` for `1y` |
+| `granularity` | `day` (last `30` complete UTC days + today = `31` buckets, with period-over-period `previous`), `week` (last `52` complete Monday-start UTC weeks + current week = `53` buckets, `previous` is always `null`) | `day` |
 | `top` | integer `1`–`50` or `all` | `10` |
 | `rank_by` | `tokens`, `requests`, `cost` | `tokens` |
 
-- Invalid or duplicate query parameter values return `400 invalid_parameter`; unknown parameters are ignored.
-- For `week` and `month` granularities, the first bucket is clipped to the actual start of the range (`starts[0]` is the range start date, not the preceding Monday or 1st of the month).
-- Top-N models are ranked over **complete days only** (`[today - N, yesterday]`, excluding `today`), and the same ordered model set is used across all buckets.
-- `models[]` contains the union of models active in `current` or (when covered) `previous` complete days. Summing `models[].current` (or `models[].previous`) equals the site-wide complete-day total. Whenever any day of the `previous` window falls before `data_since`, `previous` is `null` for all models.
+- **Parameter rules**: Unknown parameters are ignored; invalid values, duplicate known parameters, or malformed query strings (such as invalid `%` escapes or `;` separators) return `400 invalid_parameter` without falling back to defaults. Responses echo the effective `granularity`, `top`, and `rank_by`.
+- **Fixed time spans**: `day` always spans the last `30` complete UTC days plus `today` (`31` buckets). `week` always spans the last `52` complete UTC weeks plus the current week (`53` buckets); every bucket starts on a UTC Monday (no clipped first bucket), and `previous` is always `null`.
+- **Top-N selection**: When `top` is a number (`1`–`50`), Top-N models are selected strictly from models with usage on **complete days** (excluding `today`), ranked by `rank_by`, and the same ordered model set is used across all buckets (models active only today land in `other`). When `top=all`, `series[]` includes all models active in the displayed buckets (including today-active models) and `other` is `null`.
+- **`models[]` and `previous`**: Under `granularity=day`, `models[]` contains the union of models active in `current` (last `30` complete days) or in the `>= data_since` days of `previous` (the immediately preceding `30` complete days). Whenever any day of the `previous` window falls before `data_since`, `previous` is `null` for all models, while models active only in the covered days of `previous` still appear in `models[]` with zero `current` and `previous: null`. Under `granularity=week`, `previous` is always `null` and `models[]` contains all models active on complete days of the 53-week window. Summing `models[].current` (or `models[].previous` when non-null) equals the site-wide complete-day total.
 
 ### Complete Response Example
 
@@ -118,7 +116,6 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
   "today": "2026-12-02",
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
-  "range": "30d",
   "granularity": "day",
   "top": "1",
   "rank_by": "tokens",
@@ -220,7 +217,7 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
 }
 ```
 
-*(For `range=30d&granularity=day`, `starts` contains all `31` days `[today - 30, today]`; earlier `null` days before `2026-11-29` are abridged above.)*
+*(For `granularity=day`, `starts` contains all `31` days `[today - 30, today]`; earlier `null` days before `2026-11-29` are abridged above.)*
 
 ## `GET /v1/insights/models/{model}`
 
@@ -229,7 +226,8 @@ Returns bucketed usage and complete-day period summaries for a single model.
 ### Path and Query Parameters
 
 - `{model}`: Matched case-insensitively against canonical names in the database's `models` table first (preserving access to retired or historically canonical model names), then resolved via the current catalog's aliases and gateway suffixes. Returns `404 model_not_found` if neither matches.
-- `range`, `granularity`: Same allowed values and defaults as `GET /v1/insights/models`.
+- `granularity`: `day` (default; last `30` complete UTC days + today = `31` buckets, with 30-day `previous` when covered) or `week` (last `52` complete Monday-start UTC weeks + current week = `53` buckets, `previous` always `null`). Follows the same parameter rules as `GET /v1/insights/models` (unknown parameters ignored; invalid values, duplicates, or malformed query strings return `400 invalid_parameter`).
+- **`first_seen`**: `YYYY-MM-DD | null` — earliest UTC date on or after `data_since` with recorded usage for this model, or `null` when the model is known but has no recorded usage yet.
 
 ### Complete Response Example
 
@@ -240,7 +238,6 @@ Returns bucketed usage and complete-day period summaries for a single model.
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
   "model": "claude-opus",
-  "range": "30d",
   "granularity": "day",
   "starts": ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"],
   "partial": [false, false, false, true],

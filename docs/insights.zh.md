@@ -22,7 +22,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 - **整数指标**（`total_tokens`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`request_count`、`success_count`、`ttft_samples`、`latency_samples` 以及 `model_count`）全部编码为十进制字符串以保留 64 位整数精度，真实为零时用 `"0"`。
 - **耗时总和**（`ttft_sum_ms`、`latency_sum_ms`）编码为保留 3 位小数的字符串，真实为零时用 `"0.000"`。
 - **花费字段**（`cost`、`cache_savings`）与 `cost` 排行榜保持一致（两位小数美元字符串，如 `"12.34"`，四舍五入半入至 `0.01 USD`；零花费为 `"0.00"`；缺少价格时为 `null`）。
-- **`data_since` 之前**：Insights 数据从 `data_since`（UTC `YYYY-MM-DD`，启用 Insights 存储时确定，不回填历史老数据）开始积累。完全早于 `data_since` 的日期或时间桶，其所有指标与花费均为 `null`（不是 `"0"`）；按周或按月时若首桶横跨 `data_since`，仅汇总 `>= data_since` 的日期。
+- **`data_since` 之前**：Insights 数据从 `data_since`（UTC `YYYY-MM-DD`，启用 Insights 存储时确定，不回填历史老数据）开始积累。完全早于 `data_since` 的日期或时间桶，其所有指标与花费均为 `null`（不是 `"0"`）；跨过 `data_since` 的周桶只包含 `>= data_since` 的部分天数。
 
 ### `partial` 与 `final` 含义
 
@@ -32,7 +32,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 - **即使 `final: true` 仍可能变化的项**：
   - `cost` 与 `cache_savings`（跟随当前模型目录调价追溯变化）。
   - `series[]` 与 `other` 的前 N 归属（前 N 按整个查询区间的完整日排名，区间滚动或未封窗日补报可能使某个模型在 `series` 与 `other` 之间切换）。
-  - 第三方轮询应通过 `ETag` / `If-None-Match` 重新验证整份响应；适合长期本地归档的是 `final: true` 桶内按模型的原始用量（通过 `top=all` 或 `/v1/insights/models/{model}` 获取）。若按自然周或自然月长期存档，只应保存 `starts` 为 UTC 周一或每月 1 日的完整覆盖桶（跳过首桶裁切结果）。
+  - 第三方轮询应通过 `ETag` / `If-None-Match` 重新验证整份响应；适合长期本地归档的是 `final: true` 桶内按模型的原始用量（通过 `top=all` 或 `/v1/insights/models/{model}` 获取）。跨过 `data_since` 的周桶只含部分天数，因此按自然周长期保存时，只应保存 `starts[i] >= data_since` 且 `final[i] == true` 的桶。
 
 ### 花费与缓存节省口径（`cost_basis: "current_catalog"`）
 
@@ -45,9 +45,8 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 ### 缓存验证、限流与保护边界
 
 - **弱 `ETag` + `304`**：所有 `200` 响应均返回基于快照内容指纹与规范化参数生成的弱 ETag（`W/"..."`）。客户端携带 `If-None-Match` 命中时直接返回 `304 Not Modified`，无需重新计算，也不占用计算并发名额。
-- **单次响应格数上限**：`桶数 × 实际返回序列数 ≤ 50,000`（且桶数不超过 `400`）。序列数按实际输出统计：`top=N` 为 `len(series) + 2`（含 `other` 与 `total`），`top=all` 时 `other` 为 `null` 故为 `len(series) + 1`。超限返回 `400 invalid_parameter` 并提示改用更粗粒度或更小的 `top`。
-- **重计算并发上限**：同一时间最多执行 `2` 个 Insights 计算请求，其余请求排队等待，超过 `10s` 返回 `503 insights_busy` 并附带 `Retry-After`；`304` 不进入队列。
-- **快照就绪与容错**：首份快照构建完成前，三个接口均返回 `503 insights_unavailable`；后续刷新失败时保留上一份快照并记录日志。
+- **重计算并发上限**：同一时间最多执行 `2` 个 Insights 计算请求，其余请求排队等待，超过 `10s` 返回 `503 insights_busy` 并附带 `Retry-After`；计算并完成 JSON 编码后立即释放名额再写出响应（慢客户端下载不占名额）；`304` 不进入队列。
+- **快照窗口、就绪与容错**：内存快照固定保留最近 `371` 个 UTC 日（完整覆盖 `week` 的 53 个周桶与 `overview` 的 366 天；`first_seen` 仍覆盖 `data_since` 起全部历史）。首份快照构建完成前，三个接口均返回 `503 insights_unavailable`；后续刷新失败时保留上一份快照并记录日志。
 - **响应缓存**：第一版不做 HTTP 响应缓存，每次非 `304` 请求直接基于内存快照现算。
 
 ## `GET /v1/insights/overview`
@@ -100,15 +99,14 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 
 | 参数 | 允许取值 | 默认值 |
 | --- | --- | --- |
-| `range` | `30d`、`90d`、`1y`（截至昨天的 30/90/365 个完整 UTC 日，另加今天） | `30d` |
-| `granularity` | `day`、`week`（UTC 周一起）、`month`（UTC 每月 1 日起） | `30d`/`90d` 默认 `day`，`1y` 默认 `week` |
+| `granularity` | `day`（最近 `30` 个完整 UTC 日 + 今天，共 `31` 个桶，有环比 `previous`）、`week`（最近 `52` 个完整 UTC 自然周 + 本周，共 `53` 个桶，每个桶均从 UTC 周一开始，`previous` 恒为 `null`） | `day` |
 | `top` | `1`–`50` 的十进制整数或 `all` | `10` |
 | `rank_by` | `tokens`、`requests`、`cost` | `tokens` |
 
-- 非法或重复出现的查询参数返回 `400 invalid_parameter`；未定义的附加查询参数会被忽略。
-- 按周或按月分桶时，首桶仅包含时间范围内的日期，`starts[0]` 为查询区间的实际起始日（而非向前补齐的周一或月首）。
-- 前 N 按所选 `rank_by` 在整个查询区间的**完整日**（`[today - N, yesterday]`，不含今天）内排名，所有时间桶复用同一组模型。
-- `models[]` 取本期与上期（当上期窗口完整覆盖时）完整日活跃模型的合集；将各模型的 `current` 或 `previous` 相加即等于两期完整日的全站合计。只要上期窗口有任何一天早于 `data_since`，所有模型的 `previous` 均返回 `null`。
+- **参数规则**：不认识的参数忽略；认识的参数取值非法、重复出现，或查询字符串整体格式错误（例如非法 `%` 转义或分号分隔符），一律返回 `400 invalid_parameter`，不回退默认值。响应回显实际生效的 `granularity`、`top` 与 `rank_by`。
+- **固定跨度**：`day` 固定返回最近 `30` 个完整 UTC 日加今天（共 `31` 个桶）；`week` 固定返回最近 `52` 个完整周加本周（共 `53` 个桶），每个桶都从 UTC 周一开始（首桶不截断），且不做环比（`previous` 恒为 `null`）。
+- **前 N 选择**：用数字指定 `top`（`1`–`50`）时，只从**完整日**（不含今天）有用量的模型中按 `rank_by` 选取前 N，所有时间桶复用同一组模型（仅今天出现的模型落入 `other`）；`top=all` 仍包含今天活跃的模型，`other` 为 `null`。
+- **`models[]` 与 `previous`**：`day` 粒度下，`models[]` 包含本期（最近 `30` 个完整日）或上一期（紧挨着的前 `30` 个完整日中 `>= data_since` 的日期）有用量的所有模型；只要上一期有任何一天早于 `data_since`，所有模型的 `previous` 均返回 `null`（仅在上一期覆盖到的日子里有用量的模型仍进入 `models[]`，其 `current` 为零值、`previous` 为 `null`）。`week` 粒度下 `previous` 恒为 `null`，`models[]` 包含这 53 周完整日内所有有用量的模型。将各模型的 `current`（或非空时的 `previous`）相加即等于对应完整日周期的全站合计。
 
 ### 完整响应示例
 
@@ -118,7 +116,6 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
   "today": "2026-12-02",
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
-  "range": "30d",
   "granularity": "day",
   "top": "1",
   "rank_by": "tokens",
@@ -220,7 +217,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 }
 ```
 
-*（`range=30d&granularity=day` 实际返回全部 `31` 天 `[today - 30, today]`；上例省略了 `2026-11-29` 之前的 `null` 日期。）*
+*（`granularity=day` 实际返回全部 `31` 天 `[today - 30, today]`；上例省略了 `2026-11-29` 之前的 `null` 日期。）*
 
 ## `GET /v1/insights/models/{model}`
 
@@ -229,7 +226,8 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 ### 路径与查询参数
 
 - `{model}`：不区分大小写，优先匹配数据库 `models` 表中的规范名（确保已下架或曾作为历史规范名的模型仍可查询历史曲线），未命中时再通过当前目录解析别名与受控网关后缀；均未匹配时返回 `404 model_not_found`。
-- `range`、`granularity`：允许取值与默认值同 `GET /v1/insights/models`。
+- `granularity`：`day`（默认，最近 `30` 个完整 UTC 日 + 今天共 `31` 桶，有环比）或 `week`（最近 `52` 个完整周 + 本周共 `53` 个周一桶，`previous` 恒为 `null`）；参数规则同 `GET /v1/insights/models`（不认识的参数忽略；非法、重复或查询串格式错误返回 `400 invalid_parameter`）。
+- **`first_seen`**：类型为 `YYYY-MM-DD | null`，表示该模型自 `data_since` 起首次出现用量的 UTC 日期；模型已知但尚无用量时为 `null`。
 
 ### 完整响应示例
 
@@ -240,7 +238,6 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
   "model": "claude-opus",
-  "range": "30d",
   "granularity": "day",
   "starts": ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"],
   "partial": [false, false, false, true],

@@ -391,7 +391,7 @@ Deployers can tune configurable defaults via [environment variables](deployment.
 | Registration start rate | `20`/source and `200` global per `1m` window; max `10,000` sources | Yes |
 | Registration transactions | Up to `10m` lifetime; max `2,000` unexpired transactions server-wide (when full, terminal `denied`, `failed`, or oldest `completed` records may be evicted early; `complete` then returns `410 registration_request_expired`) | Fixed |
 | Public read APIs (`/v1/leaderboards/*`, `/v1/insights/*`, `/v1/models`) | Shared `1,200` per IP / IPv6 `/64`, `60,000` globally per `1m` window; max `10,000` sources (`GET`/`HEAD` including `304` count; `OPTIONS` does not) | Per-source limit is configurable |
-| Insights compute concurrency and response cells | Max `2` concurrent computes (up to `10s` queue wait before `503 insights_busy`; `304` bypasses queue); max `400` buckets and `50,000` returned cells per request | Fixed |
+| Insights compute concurrency | Max `2` concurrent computes (up to `10s` queue wait before `503 insights_busy`; slots release immediately after JSON encoding before response write; `304` bypasses queue) | Fixed |
 | Pre-authentication budget for report and withdraw | Shared `32` per IP / IPv6 `/64`, `2048` globally per `1s` window | Per-source limit is configurable |
 | Report body and items | `524,288` bytes (`512 KiB`); `1,024` raw items (before catalog matching) | Yes |
 | Report rate per seat (shared by writers) | `1` token per `10s`, burst `10` (per-seat rejections do not consume global budget) | Yes |
