@@ -23,9 +23,9 @@
 
 ## 客户端接入
 
-接入方通过标准 **HTTPS + UTF-8 JSON（注册与上报请求体及排行榜响应支持可选 gzip）** 与服务端通信，无需专用 SDK，也不依赖特定客户端实现：
+接入方通过标准 **HTTPS + UTF-8 JSON（注册与上报请求体及排行榜、Insights 响应支持可选 gzip）** 与服务端通信，无需专用 SDK，也不依赖特定客户端实现：
 
-- **只读展示端**：直接匿名调用 `GET` / `HEAD` `/v1/leaderboards/{board}/{period}`、`/v1/models` 与 `/avatars/*`（已内置匿名公开只读 CORS，支持浏览器跨站直连），无需注册或凭据。
+- **只读展示端**：直接匿名调用 `GET` / `HEAD` `/v1/leaderboards/{board}/{period}`、`/v1/insights/overview`、`/v1/insights/models`、`/v1/insights/models/{model}`、`/v1/models` 与 `/avatars/*`（已内置匿名公开只读 CORS，支持浏览器跨站直连），无需注册或凭据。
 - **用量上报端**：每个安装实例本地持久化一份 32 字节 `base64url` Bearer 凭据，经 GitHub OAuth 绑定 `(GitHub 用户 ID, CPA server_id)` 席位后，按 UTC 自然日上报完整累计快照。
 
 | 步骤 | 接口 | 鉴权 | 说明 |
@@ -35,6 +35,7 @@
 | 上报日快照 | `PUT /v1/clients/report/{utc_day}` | 已注册 `Bearer` | 原子替换席位在 UTC 今日/昨日的完整累计快照 |
 | 退出席位 | `POST /v1/clients/withdraw` | 已注册 `Bearer` | 整席退出（`204`，无响应体）；未被封禁时，可用同一 GitHub 账号和 `server_id` 重新注册以恢复原席位 |
 | 读取榜单 | `GET` / `HEAD` `/v1/leaderboards/{board}/{period}` | 无需 | 获取最新发布的 Top 100 缓存榜单（支持公开只读 CORS 与可选 `gzip` 压缩） |
+| 读取全站洞察 | `GET` / `HEAD` `/v1/insights/overview`、`/v1/insights/models`、`/v1/insights/models/{model}` | 无需 | 获取列式 UTC 全站与按模型聚合趋势（支持弱 `ETag`/`304`、公开只读 CORS 与可选 `gzip` 压缩） |
 | 获取模型目录 | `GET` / `HEAD` `/v1/models` | 无需 | 读取当前生效的标准模型、别名与参考价格目录（支持 `ETag`、`304` 与公开只读 CORS） |
 | 获取回退头像 | `GET` / `HEAD` `/avatars/catalog.json`、`/avatars/{path}` | 无需 | 读取内置回退头像清单与静态 WebP 图片（支持 `ETag` 与跨站读取） |
 
@@ -61,6 +62,7 @@
 | --- | --- |
 | [客户端接入指南](docs/integration.zh.md) | 接口总览、OAuth 与多端上报时序、日快照规范、cURL 示例、错误码与重试 |
 | [排行榜与评分规则](docs/leaderboards.zh.md) | 六大榜单、六个 UTC 周期、评分公式、并列规则与前端格式化 |
+| [Insights 公开统计接口](docs/insights.zh.md) | 全站与按模型只读趋势接口、列式格式、`final` 语义、花费与缓存节省口径 |
 | [模型、头像与品牌资源目录](docs/catalogs.zh.md) | 标准模型与别名匹配、内置 WebP 头像目录与品牌资源 |
 | [部署、配置与运维指南](docs/deployment.zh.md) | Docker Compose、GHCR 策略、GitHub OAuth、反向代理、全量环境变量与备份 |
 | [管理员控制台](docs/admin.zh.md) | 可选治理后台：主/普通管理员、用户检索、封禁与下榜规则 |

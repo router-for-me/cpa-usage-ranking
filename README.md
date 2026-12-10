@@ -23,9 +23,9 @@
 
 ## Client Integration
 
-Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registration, reports, and leaderboard responses)**, with no SDK requirement or coupling to any specific client codebase:
+Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registration, reports, leaderboards, and insights responses)**, with no SDK requirement or coupling to any specific client codebase:
 
-- **Read-only dashboards**: Call `GET` / `HEAD` `/v1/leaderboards/{board}/{period}`, `/v1/models`, and `/avatars/*` directly (including cross-origin browser requests via built-in read-only CORS)—no registration or credentials required.
+- **Read-only dashboards**: Call `GET` / `HEAD` `/v1/leaderboards/{board}/{period}`, `/v1/insights/overview`, `/v1/insights/models`, `/v1/insights/models/{model}`, `/v1/models`, and `/avatars/*` directly (including cross-origin browser requests via built-in read-only CORS)—no registration or credentials required.
 - **Usage reporters**: Persist one 32-byte `base64url` Bearer secret per installation, bind `(GitHub user ID, CPA server ID)` through GitHub OAuth, and upload complete UTC daily cumulative snapshots.
 
 | Step | Endpoint | Auth | Purpose |
@@ -35,6 +35,7 @@ Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registrat
 | Push daily snapshot | `PUT /v1/clients/report/{utc_day}` | Registered `Bearer` | Atomically replace the seat's full UTC today/yesterday snapshot |
 | Withdraw seat | `POST /v1/clients/withdraw` | Registered `Bearer` | Withdraw the entire seat (`204`, no response body); repeat registration with the same GitHub account and `server_id` to rejoin if not banned |
 | Read leaderboards | `GET` / `HEAD` `/v1/leaderboards/{board}/{period}` | None | Fetch the published Top-100 cached standings (public read-only CORS and optional `gzip` enabled) |
+| Read site insights | `GET` / `HEAD` `/v1/insights/overview`, `/v1/insights/models`, `/v1/insights/models/{model}` | None | Fetch columnar UTC daily/bucketed site-wide and per-model aggregates (weak `ETag`/`304`, public read-only CORS, and optional `gzip` enabled) |
 | Fetch model catalog | `GET` / `HEAD` `/v1/models` | None | Read the active canonical model, alias, and reference-price catalog (`ETag`, `304`, and public read-only CORS supported) |
 | Fetch fallback avatars | `GET` / `HEAD` `/avatars/catalog.json`, `/avatars/{path}` | None | Read the built-in fallback avatar catalog and static WebP images (`ETag` and cross-origin reads supported) |
 
@@ -61,6 +62,7 @@ Full scoring formulas, tie-breaking, and UI formatting rules are documented in *
 | --- | --- |
 | [Client Integration Guide](docs/integration.md) | Endpoints, OAuth & multi-writer flows, snapshot schema, cURL, errors & retries |
 | [Leaderboards and Scoring](docs/leaderboards.md) | 6 boards, 6 UTC periods, scoring formulas, tie-breaking, UI formatting |
+| [Insights API](docs/insights.md) | Public read-only site & model trends, columnar format, `final` rules, cost & cache savings |
 | [Model, Avatar, and Brand Catalogs](docs/catalogs.md) | Canonical model & alias matching, embedded WebP avatars, brand assets |
 | [Deployment and Configuration Guide](docs/deployment.md) | Docker Compose, GHCR policy, GitHub OAuth, reverse proxy, full env vars, backups |
 | [Administrator Console](docs/admin.md) | Optional moderation console: owner/DB admins, user search, ban & exclude rules |

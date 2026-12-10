@@ -77,7 +77,7 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | 单个周期最多候选席位数 |
 | `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | 单个周期只读合并的超时 |
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | 排行榜缓存定时刷新周期 |
-| `RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE` | `1200` | 公开只读 API（`/v1/leaderboards/*`、`/v1/models`）每 IPv4 或 IPv6 `/64` 的共享 `1m` 固定窗口限流额度（全站固定上限 `60000`，最多跟踪 `10000` 个来源；`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。位于反向代理之后时依赖 `RANKING_TRUSTED_PROXIES` 正确配置，配错时所有人会共用代理 IP 的额度 |
+| `RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE` | `1200` | 公开只读 API（`/v1/leaderboards/*`、`/v1/insights/*`、`/v1/models`）每 IPv4 或 IPv6 `/64` 的共享 `1m` 固定窗口限流额度（全站固定上限 `60000`，最多跟踪 `10000` 个来源；`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。位于反向代理之后时依赖 `RANKING_TRUSTED_PROXIES` 正确配置，配错时所有人会共用代理 IP 的额度 |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | 优雅停机各阶段排空超时 |
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | 已日结单日总计保留天数（范围 `1`–`36500`） |
 | `RANKING_HEALTHCHECK_URL` | 镜像：`http://127.0.0.1:8080/healthz` | 仅用于容器 `HEALTHCHECK`（Go 进程不读取） |

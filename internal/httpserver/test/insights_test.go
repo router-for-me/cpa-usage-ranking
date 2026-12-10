@@ -1,0 +1,615 @@
+package test
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"cpa-usage-ranking/internal/httpserver"
+	"cpa-usage-ranking/internal/insights"
+	"cpa-usage-ranking/internal/models"
+	"cpa-usage-ranking/internal/storage"
+)
+
+type staticInsightsSource struct {
+	mu   sync.RWMutex
+	snap *insights.Snapshot
+	err  error
+}
+
+func (s *staticInsightsSource) Current() (*insights.Snapshot, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	if s.snap == nil {
+		return nil, insights.ErrUnavailable
+	}
+	return s.snap, nil
+}
+
+func (s *staticInsightsSource) set(snap *insights.Snapshot, err error) {
+	s.mu.Lock()
+	s.snap = snap
+	s.err = err
+	s.mu.Unlock()
+}
+
+func seedInsightsFixture(t *testing.T, modelCount int) (*storage.DB, *models.Registry, *insights.Snapshot) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "http-insights.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`UPDATE insights_state SET since_day = '2026-11-29' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT OR REPLACE INTO report_window(id, closed_before_day) VALUES(1, '2026-12-01')`); err != nil {
+		t.Fatal(err)
+	}
+
+	var b strings.Builder
+	b.WriteString(`{"currency":"USD","price_unit":"per_million_tokens","models":[`)
+	b.WriteString(`{"model_name":"claude-opus","alias":["opus-alias"],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},`)
+	b.WriteString(`{"model_name":"gpt-5.4-pro","alias":["gpt-5.4-pro-2026-03-05"],"prices":{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null}}}`)
+	for i := 0; i < modelCount; i++ {
+		fmt.Fprintf(&b, `,{"model_name":"extra-model-%03d","alias":[],"prices":{"default":{"input":"1","output":"2","cache_read":"0.1","cache_write":null}}}`, i)
+	}
+	b.WriteString(`]}`)
+
+	cat, err := models.LoadBytes([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(ctx, db.Writer, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opusID, _ := reg.CanonicalID("claude-opus")
+	proID, _ := reg.CanonicalID("gpt-5.4-pro")
+
+	insertModelDaily := func(day string, modelID, total, inp, out, cr, req, suc int64) {
+		if _, err := db.Writer.Exec(`INSERT INTO model_daily_stats(
+			day,model_id,seat_count,user_count,
+			total_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,
+			request_count,success_count,ttft_sum_ms,ttft_samples,latency_sum_ms,latency_samples
+		) VALUES(?,?,3,2,?,?,?,?,0,100,?,?,1200.5,?,5000.25,?)`,
+			day, modelID, total, inp, out, cr, req, suc, suc, suc,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 2026-11-30 已汇总：写入 claude-opus、gpt-5.4-pro 及可选的 extra 模型。
+	var sumTotal, sumInp, sumOut, sumCR, sumReq, sumSuc int64
+	addDay := func(id, total, inp, out, cr, req, suc int64) {
+		insertModelDaily("2026-11-30", id, total, inp, out, cr, req, suc)
+		sumTotal += total
+		sumInp += inp
+		sumOut += out
+		sumCR += cr
+		sumReq += req
+		sumSuc += suc
+	}
+	addDay(opusID, 1_500_000, 1_000_000, 500_000, 600_000, 50, 49)
+	addDay(proID, 1_100_000, 1_000_000, 100_000, 400_000, 20, 20)
+	for i := 0; i < modelCount; i++ {
+		id, _ := reg.CanonicalID(fmt.Sprintf("extra-model-%03d", i))
+		addDay(id, int64(10_000+i), 6_000, int64(4_000+i), 1_000, 5, 5)
+	}
+	insertModelDaily("2026-11-30", 0, sumTotal, sumInp, sumOut, sumCR, sumReq, sumSuc)
+
+	// 2026-12-02（今天）未汇总明细。
+	if _, err := db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(1,1001,'550e8400-e29b-41d4-a716-446655440001','seat-1',1,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT INTO daily_reports(day,client_id,received_at_ms) VALUES('2026-12-02',1,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT INTO daily_stats VALUES
+		('2026-12-02',1,0,300000,200000,100000,50000,0,10000,10,10,1000,10,4000,10),
+		('2026-12-02',1,?,300000,200000,100000,50000,0,10000,10,10,1000,10,4000,10)`, opusID); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := insights.ReadSnapshot(ctx, db.Reader, reg, time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, reg, snap
+}
+
+func assertNoInsightsHeadcountKeys(t *testing.T, body []byte) {
+	t.Helper()
+	var decoded any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	forbidden := map[string]bool{
+		"seat_count": true, "user_count": true, "seats": true, "users": true,
+		"client_count": true, "clients": true, "registrations": true, "registration_count": true,
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch node := v.(type) {
+		case map[string]any:
+			for k, child := range node {
+				if forbidden[strings.ToLower(k)] {
+					t.Fatalf("forbidden headcount key %q found in HTTP JSON response", k)
+				}
+				walk(child)
+			}
+		case []any:
+			for _, child := range node {
+				walk(child)
+			}
+		}
+	}
+	walk(decoded)
+}
+
+func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
+	_, _, snap := seedInsightsFixture(t, 0)
+	src := &staticInsightsSource{} // 初始为空：模拟首份快照未就绪
+
+	pubOpts := httpserver.DefaultPublicReadOptions()
+	pubOpts.SourceRequestsPerMinute = 100
+	publicRead, err := httpserver.NewPublicRead(pubOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+	if err := httpserver.MountInsights(router, src, publicRead); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 首份快照就绪前，三个接口均返回 503 insights_unavailable，带 CORS 头且不写 ETag。
+	for _, path := range []string{"/v1/insights/overview", "/v1/insights/models", "/v1/insights/models/claude-opus"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET %s before ready: status=%d, want 503", path, rec.Code)
+		}
+		assertPublicReadCORSHeaders(t, rec.Header())
+		if rec.Header().Get("ETag") != "" {
+			t.Fatalf("503 response must not set ETag: %q", rec.Header().Get("ETag"))
+		}
+		var errBody struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody.Error.Code != "insights_unavailable" {
+			t.Fatalf("GET %s before ready body=%q", path, rec.Body.String())
+		}
+	}
+
+	// 发布快照。
+	src.set(snap, nil)
+
+	// 2. OPTIONS 预检返回 204 + CORS；非只读方法返回 405；尾随斜杠返回 404。
+	for _, path := range []string{"/v1/insights/overview", "/v1/insights/models", "/v1/insights/models/claude-opus"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodOptions, path, nil)
+		req.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("OPTIONS %s: status=%d, want 204", path, rec.Code)
+		}
+		assertPublicReadCORSHeaders(t, rec.Header())
+
+		recPost := httptest.NewRecorder()
+		reqPost := httptest.NewRequest(http.MethodPost, path, nil)
+		reqPost.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(recPost, reqPost)
+		if recPost.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("POST %s: status=%d, want 405", path, recPost.Code)
+		}
+	}
+	recSlash := httptest.NewRecorder()
+	reqSlash := httptest.NewRequest(http.MethodGet, "/v1/insights/models/", nil)
+	reqSlash.RemoteAddr = "198.51.100.10:1234"
+	router.ServeHTTP(recSlash, reqSlash)
+	if recSlash.Code != http.StatusNotFound {
+		t.Fatalf("GET /v1/insights/models/ status=%d, want 404", recSlash.Code)
+	}
+
+	// 3. 校验三个接口的 200 JSON、弱 ETag、Cache-Control、HEAD、304、gzip 与无人数字段。
+	for _, path := range []string{
+		"/v1/insights/overview",
+		"/v1/insights/models?range=30d&top=10&rank_by=tokens",
+		"/v1/insights/models/Opus-Alias?range=30d",
+	} {
+		// 普通未压缩 GET。
+		recPlain := httptest.NewRecorder()
+		reqPlain := httptest.NewRequest(http.MethodGet, path, nil)
+		reqPlain.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(recPlain, reqPlain)
+		if recPlain.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d body=%q", path, recPlain.Code, recPlain.Body.String())
+		}
+		assertPublicReadCORSHeaders(t, recPlain.Header())
+		if recPlain.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("GET %s Cache-Control=%q, want no-cache", path, recPlain.Header().Get("Cache-Control"))
+		}
+		if recPlain.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("plain GET %s unexpectedly compressed: %q", path, recPlain.Header().Get("Content-Encoding"))
+		}
+		if !strings.Contains(recPlain.Header().Get("Vary"), "Accept-Encoding") {
+			t.Fatalf("GET %s missing Vary: Accept-Encoding: %+v", path, recPlain.Header())
+		}
+		etag := recPlain.Header().Get("ETag")
+		if !strings.HasPrefix(etag, `W/"`) || !strings.HasSuffix(etag, `"`) {
+			t.Fatalf("GET %s ETag=%q, want weak ETag W/\"...\"", path, etag)
+		}
+		assertNoInsightsHeadcountKeys(t, recPlain.Body.Bytes())
+
+		// 带 Accept-Encoding: gzip 的 GET：响应体 >= 1 KiB 时必须压缩且解压后与明文逐字节一致。
+		recGzip := httptest.NewRecorder()
+		reqGzip := httptest.NewRequest(http.MethodGet, path, nil)
+		reqGzip.RemoteAddr = "198.51.100.10:1234"
+		reqGzip.Header.Set("Accept-Encoding", "gzip")
+		router.ServeHTTP(recGzip, reqGzip)
+		if recGzip.Code != http.StatusOK {
+			t.Fatalf("gzip GET %s status=%d", path, recGzip.Code)
+		}
+		if len(recPlain.Body.Bytes()) >= 1024 {
+			if recGzip.Header().Get("Content-Encoding") != "gzip" {
+				t.Fatalf("gzip GET %s expected Content-Encoding: gzip (plain=%d bytes)", path, len(recPlain.Body.Bytes()))
+			}
+			gr, err := gzip.NewReader(bytes.NewReader(recGzip.Body.Bytes()))
+			if err != nil {
+				t.Fatalf("gzip reader %s: %v", path, err)
+			}
+			decoded, err := io.ReadAll(gr)
+			_ = gr.Close()
+			if err != nil {
+				t.Fatalf("gzip decompress %s: %v", path, err)
+			}
+			if !bytes.Equal(decoded, recPlain.Body.Bytes()) {
+				t.Fatalf("gzip GET %s decompressed body differs from plain GET", path)
+			}
+		}
+
+		// HEAD 返回 200、ETag、Cache-Control、Content-Type 且无响应体。
+		recHead := httptest.NewRecorder()
+		reqHead := httptest.NewRequest(http.MethodHead, path, nil)
+		reqHead.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(recHead, reqHead)
+		if recHead.Code != http.StatusOK || recHead.Body.Len() != 0 {
+			t.Fatalf("HEAD %s status=%d bodyLen=%d", path, recHead.Code, recHead.Body.Len())
+		}
+		if recHead.Header().Get("ETag") != etag || recHead.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("HEAD %s headers mismatch: etag=%q cc=%q", path, recHead.Header().Get("ETag"), recHead.Header().Get("Cache-Control"))
+		}
+
+		// If-None-Match 命中弱 ETag（包括列表形式与去掉 W/ 的弱比较形式）返回 304 且无正文。
+		for _, inm := range []string{etag, `"stale-1", ` + etag, strings.TrimPrefix(etag, "W/")} {
+			rec304 := httptest.NewRecorder()
+			req304 := httptest.NewRequest(http.MethodGet, path, nil)
+			req304.RemoteAddr = "198.51.100.10:1234"
+			req304.Header.Set("If-None-Match", inm)
+			req304.Header.Set("Accept-Encoding", "gzip")
+			router.ServeHTTP(rec304, req304)
+			if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {
+				t.Fatalf("GET %s If-None-Match=%q: status=%d bodyLen=%d", path, inm, rec304.Code, rec304.Body.Len())
+			}
+			if rec304.Header().Get("ETag") != etag || rec304.Header().Get("Cache-Control") != "no-cache" {
+				t.Fatalf("304 %s headers mismatch: etag=%q cc=%q", path, rec304.Header().Get("ETag"), rec304.Header().Get("Cache-Control"))
+			}
+			if rec304.Header().Get("Content-Encoding") != "" {
+				t.Fatalf("304 %s must not set Content-Encoding: %q", path, rec304.Header().Get("Content-Encoding"))
+			}
+			assertPublicReadCORSHeaders(t, rec304.Header())
+		}
+	}
+
+	// 4. 默认参数与显式写出默认值产生同一 ETag；别名与规范名产生同一 ETag。
+	getETag := func(path string) string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodHead, path, nil)
+		req.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("HEAD %s status=%d", path, rec.Code)
+		}
+		return rec.Header().Get("ETag")
+	}
+	if a, b := getETag("/v1/insights/models"), getETag("/v1/insights/models?range=30d&granularity=day&top=10&rank_by=tokens"); a != b {
+		t.Fatalf("default vs explicit models ETag mismatch: %q vs %q", a, b)
+	}
+	if a, b := getETag("/v1/insights/models/claude-opus"), getETag("/v1/insights/models/Opus-Alias"); a != b {
+		t.Fatalf("canonical vs alias model detail ETag mismatch: %q vs %q", a, b)
+	}
+
+	// 5. 400 invalid_parameter 与 404 model_not_found 错误信封（带 CORS，不写 ETag）。
+	for _, tc := range []struct {
+		path   string
+		status int
+		code   string
+	}{
+		{"/v1/insights/models?range=7d", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models?top=51", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models?rank_by=ttft", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/claude-opus?granularity=hour", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/does-not-exist", http.StatusNotFound, "model_not_found"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("GET %s status=%d, want %d; body=%q", tc.path, rec.Code, tc.status, rec.Body.String())
+		}
+		assertPublicReadCORSHeaders(t, rec.Header())
+		if rec.Header().Get("ETag") != "" {
+			t.Fatalf("error %s must not set ETag: %q", tc.path, rec.Header().Get("ETag"))
+		}
+		var errBody struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody.Error.Code != tc.code {
+			t.Fatalf("GET %s error code=%q, want %q", tc.path, errBody.Error.Code, tc.code)
+		}
+	}
+}
+
+func TestInsightsCellLimitOverHTTP(t *testing.T) {
+	// 2 个基础模型 + 148 个额外模型 = 150 个活跃模型；1y + day = 366 桶。
+	_, _, snap := seedInsightsFixture(t, 148)
+	src := &staticInsightsSource{snap: snap}
+
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+	if err := httpserver.MountInsights(router, src, publicRead); err != nil {
+		t.Fatal(err)
+	}
+
+	// top=all + 1y + day 超出 50,000 格 -> 400 invalid_parameter（含 If-None-Match: * 也不得误返 304）。
+	for _, inm := range []string{"", "*"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=1y&granularity=day&top=all", nil)
+		req.RemoteAddr = "198.51.100.11:1234"
+		if inm != "" {
+			req.Header.Set("If-None-Match", inm)
+		}
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("cell-limit exceeded (If-None-Match=%q): status=%d, want 400; body=%q", inm, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("ETag") != "" {
+			t.Fatalf("400 cell-limit response must not emit ETag")
+		}
+		if !strings.Contains(rec.Body.String(), "invalid_parameter") || !strings.Contains(strings.ToLower(rec.Body.String()), "granularity") {
+			t.Fatalf("400 cell-limit response missing code or granularity hint: %q", rec.Body.String())
+		}
+	}
+
+	// top=10 + 1y + day 不受总模型数 150 影响 -> 200 OK。
+	rec10 := httptest.NewRecorder()
+	req10 := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=1y&granularity=day&top=10", nil)
+	req10.RemoteAddr = "198.51.100.11:1234"
+	router.ServeHTTP(rec10, req10)
+	if rec10.Code != http.StatusOK {
+		t.Fatalf("1y+day+top=10 status=%d, want 200; body=%q", rec10.Code, rec10.Body.String())
+	}
+}
+
+type blockingResponseWriter struct {
+	*httptest.ResponseRecorder
+	started chan struct{}
+	release <-chan struct{}
+	once    sync.Once
+}
+
+func (w *blockingResponseWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() {
+		close(w.started)
+		<-w.release
+	})
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestInsightsConcurrencyLimitBusyAnd304Bypass(t *testing.T) {
+	_, _, snap := seedInsightsFixture(t, 0)
+	src := &staticInsightsSource{snap: snap}
+
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+	opts := httpserver.DefaultInsightsHTTPOptions()
+	opts.MaxConcurrentComputes = 2
+	opts.QueueTimeout = 60 * time.Millisecond
+	opts.RetryAfterSeconds = 5
+	if err := httpserver.MountInsightsWithOptions(router, src, publicRead, opts); err != nil {
+		t.Fatal(err)
+	}
+
+	// 先拿一份有效弱 ETag。
+	recInit := httptest.NewRecorder()
+	reqInit := httptest.NewRequest(http.MethodGet, "/v1/insights/overview", nil)
+	reqInit.RemoteAddr = "198.51.100.12:1234"
+	router.ServeHTTP(recInit, reqInit)
+	if recInit.Code != http.StatusOK {
+		t.Fatalf("initial overview status=%d", recInit.Code)
+	}
+	etag := recInit.Header().Get("ETag")
+
+	// 占满 2 个重计算并发名额。
+	release1 := make(chan struct{})
+	release2 := make(chan struct{})
+	started1 := make(chan struct{})
+	started2 := make(chan struct{})
+	var doneWG sync.WaitGroup
+	var blockedDone atomic.Int32
+	launchBlocked := func(started chan struct{}, release <-chan struct{}) {
+		doneWG.Add(1)
+		go func() {
+			defer doneWG.Done()
+			bw := &blockingResponseWriter{
+				ResponseRecorder: httptest.NewRecorder(),
+				started:          started,
+				release:          release,
+			}
+			req := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=30d", nil)
+			req.RemoteAddr = "198.51.100.12:1234"
+			router.ServeHTTP(bw, req)
+			if bw.Code == http.StatusOK {
+				blockedDone.Add(1)
+			}
+		}()
+	}
+	launchBlocked(started1, release1)
+	launchBlocked(started2, release2)
+	defer func() {
+		select {
+		case <-release1:
+		default:
+			close(release1)
+		}
+		select {
+		case <-release2:
+		default:
+			close(release2)
+		}
+		doneWG.Wait()
+	}()
+
+	<-started1
+	<-started2
+
+	// 当 2 个计算名额全被占满时：
+	// (a) 命中 ETag 的 304 请求不占计算名额，必须立即返回 304。
+	rec304 := httptest.NewRecorder()
+	req304 := httptest.NewRequest(http.MethodGet, "/v1/insights/overview", nil)
+	req304.RemoteAddr = "198.51.100.12:1234"
+	req304.Header.Set("If-None-Match", etag)
+	router.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("304 while compute slots full: status=%d, want 304", rec304.Code)
+	}
+
+	// (b) 第 3 个需要计算的请求排队超时后必须返回 503 insights_busy + Retry-After + CORS。
+	recBusy := httptest.NewRecorder()
+	reqBusy := httptest.NewRequest(http.MethodGet, "/v1/insights/overview", nil)
+	reqBusy.RemoteAddr = "198.51.100.12:1234"
+	router.ServeHTTP(recBusy, reqBusy)
+	if recBusy.Code != http.StatusServiceUnavailable {
+		t.Fatalf("busy request status=%d, want 503; body=%q", recBusy.Code, recBusy.Body.String())
+	}
+	assertPublicReadCORSHeaders(t, recBusy.Header())
+	if recBusy.Header().Get("ETag") != "" {
+		t.Fatalf("503 insights_busy must not set ETag")
+	}
+	if ra, err := strconv.Atoi(recBusy.Header().Get("Retry-After")); err != nil || ra < 1 {
+		t.Fatalf("503 insights_busy Retry-After=%q, want positive int", recBusy.Header().Get("Retry-After"))
+	}
+	var errBody struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(recBusy.Body.Bytes(), &errBody); err != nil || errBody.Error.Code != "insights_busy" {
+		t.Fatalf("busy body=%q, want insights_busy", recBusy.Body.String())
+	}
+
+	// (c) 释放一个计算名额后，正在排队的新请求应立刻获得名额并返回 200。
+	queuedDone := make(chan int, 1)
+	go func() {
+		recQueued := httptest.NewRecorder()
+		reqQueued := httptest.NewRequest(http.MethodGet, "/v1/insights/overview", nil)
+		reqQueued.RemoteAddr = "198.51.100.12:1234"
+		router.ServeHTTP(recQueued, reqQueued)
+		queuedDone <- recQueued.Code
+	}()
+	time.Sleep(15 * time.Millisecond)
+	close(release1)
+	if code := <-queuedDone; code != http.StatusOK {
+		t.Fatalf("queued request after slot release: status=%d, want 200", code)
+	}
+	close(release2)
+	doneWG.Wait()
+	if blockedDone.Load() != 2 {
+		t.Fatalf("blocked requests completed=%d, want 2", blockedDone.Load())
+	}
+}
+
+func TestInsightsSharesPublicReadRateLimit(t *testing.T) {
+	_, _, snap := seedInsightsFixture(t, 0)
+	src := &staticInsightsSource{snap: snap}
+
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	pubOpts := httpserver.DefaultPublicReadOptions()
+	pubOpts.SourceRequestsPerMinute = 3
+	pubOpts.GlobalRequestsPerMinute = 100
+	pubOpts.Now = func() time.Time { return now }
+	publicRead, err := httpserver.NewPublicRead(pubOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+	if err := httpserver.MountModels(router, newStaticModelCatalog(`{"models":[]}`), publicRead); err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountInsights(router, src, publicRead); err != nil {
+		t.Fatal(err)
+	}
+
+	send := func(method, path string, headers map[string]string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, nil)
+		req.RemoteAddr = "198.51.100.77:5555"
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// OPTIONS 不扣额度。
+	if rec := send(http.MethodOptions, "/v1/insights/overview", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS status=%d, want 204", rec.Code)
+	}
+	// 1) /v1/models 占 1 次；2) /v1/insights/overview GET 占 1 次；3) 304 占 1 次 -> 共 3 次达限。
+	if rec := send(http.MethodGet, "/v1/models", nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /v1/models status=%d", rec.Code)
+	}
+	ov := send(http.MethodGet, "/v1/insights/overview", nil)
+	if ov.Code != http.StatusOK {
+		t.Fatalf("GET /v1/insights/overview status=%d", ov.Code)
+	}
+	if rec := send(http.MethodGet, "/v1/insights/overview", map[string]string{"If-None-Match": ov.Header().Get("ETag")}); rec.Code != http.StatusNotModified {
+		t.Fatalf("304 /v1/insights/overview status=%d", rec.Code)
+	}
+	// 第 4 次跨端点触发共享 429 public_read_rate_limited（含 Retry-After 与 CORS）。
+	assertPublicReadRateLimited(t, send(http.MethodGet, "/v1/insights/models", nil), false)
+	assertPublicReadRateLimited(t, send(http.MethodHead, "/v1/insights/models/claude-opus", nil), true)
+}

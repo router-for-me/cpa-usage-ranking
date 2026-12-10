@@ -15,6 +15,9 @@ All paths are relative to the deployment's HTTPS origin (for example `https://ra
 | `POST` | `/v1/clients/withdraw` | Registered `Bearer <secret>` | Withdraw the entire seat |
 | `PUT` | `/v1/clients/report/{utc_day}` | Registered `Bearer <secret>` | Atomically replace the seat's full cumulative snapshot for one UTC day |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | None | Fetch the latest published Top-100 leaderboard cache (public read-only CORS and optional `gzip` enabled) |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/overview` | None | Fetch the last 366 UTC days of columnar site-wide aggregates (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models` | None | Fetch bucketed Top-N / `all` model trends and complete-day summaries (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models/{model}` | None | Fetch bucketed trends and complete-day summaries for one model (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/models` | None | Fetch the active canonical model, alias, and reference-price catalog (`ETag` / `304`, public read-only CORS enabled) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the built-in fallback avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch a fallback avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
@@ -308,7 +311,7 @@ GET /v1/leaderboards/{board}/{period}
 
 - `board`: `overall`, `usage`, `cost`, `cache`, `success`, `ttft`
 - `period`: `today`, `yesterday`, `week` (previous complete Monday-start UTC week), `month` (previous complete UTC calendar month), `year` (current UTC year), `all` (all-time)
-- Supports `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), emitting anonymous read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`, `Access-Control-Expose-Headers: ETag, Retry-After`) so third-party browser dashboards can fetch standings directly. Shares the public read-only API rate limit (`429 public_read_rate_limited` with `Retry-After` and CORS headers) with `/v1/models`.
+- Supports `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), emitting anonymous read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`, `Access-Control-Expose-Headers: ETag, Retry-After`) so third-party browser dashboards can fetch standings directly. Shares the public read-only API rate limit (`429 public_read_rate_limited` with `Retry-After` and CORS headers) with `/v1/models` and `/v1/insights/*`.
 - Supports optional `gzip` response compression: `GET` responses of at least `1,024` bytes are compressed when the client sends `Accept-Encoding: gzip` (with non-zero `q`), and `Vary: Accept-Encoding` is emitted on `GET`/`HEAD` responses that pass the public read rate limit. Requests without `Accept-Encoding: gzip` receive unchanged uncompressed JSON.
 - Extra URL query parameters are ignored (there is no pagination or model filter).
 - `client_id`, `avatar_id`, and `metric` are decimal strings (`usage` is an integer; other metrics have two decimal places); `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` or `null`); `rank` is an integer with competition ranking (`1, 1, 3`). Only `overall` entries include a `details` object (`total_tokens`, `request_count`, `success_rate`, `cache_read_rate`, `ttft_mean_ms`, `latency_mean_ms`).
@@ -324,7 +327,12 @@ GET /v1/leaderboards/{board}/{period}
 ### Fetching the Model Catalog
 
 - `GET` / `HEAD` / `OPTIONS /v1/models` returns the active model catalog JSON verbatim from memory (same schema as `config/models.json`, including `currency`, `price_unit`, and `models` with canonical `model_name`, `alias`, and optional reference `prices`) without disk or SQLite reads.
-- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers. Served uncompressed to preserve exact bytes, strong `ETag`, `304`, and `Range` semantics. Shares the public read-only API rate limit with `/v1/leaderboards/*` (`GET` and `HEAD`, including `304`, count; `OPTIONS` does not). See [Model, Avatar, and Brand Catalogs](catalogs.md#model-catalog).
+- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers. Served uncompressed to preserve exact bytes, strong `ETag`, `304`, and `Range` semantics. Shares the public read-only API rate limit with `/v1/leaderboards/*` and `/v1/insights/*` (`GET` and `HEAD`, including `304`, count; `OPTIONS` does not). See [Model, Avatar, and Brand Catalogs](catalogs.md#model-catalog).
+
+### Reading Insights
+
+- `GET` / `HEAD` / `OPTIONS` `/v1/insights/overview`, `/v1/insights/models`, and `/v1/insights/models/{model}` serve columnar UTC site-wide and per-model usage aggregates directly from an immutable in-memory snapshot (no per-seat or headcount data).
+- Emits `Cache-Control: no-cache`, a weak `ETag: W/"..."` (supporting `If-None-Match` → `304 Not Modified` without recomputation or compute-queue consumption), public read-only CORS headers, and optional `gzip` compression for `GET` responses of at least `1,024` bytes (`Vary: Accept-Encoding` emitted on admitted `GET`/`HEAD` responses). Shares the public read-only rate limit with `/v1/leaderboards/*` and `/v1/models`. Full schemas, query parameters, `final` semantics, and cost/cache-savings rules are in [Insights API](insights.md).
 
 ### Completion Signals vs. Non-Guarantees
 
@@ -357,7 +365,7 @@ Business API errors use the JSON envelope below. Branch on HTTP status and `erro
 | `403` | `github_authorization_denied` | GitHub authorization was not approved (e.g., denied by user or restricted OAuth app); stop without automatic retry |
 | `403` | `client_disabled` | Seat banned by admin; stop reporting and contact the operator |
 | `403` | `client_withdrawn` | Stop reporting and retrying the completed request; start a new registration only if the user wants to rejoin |
-| `404` / `405` | `not_found`, `method_not_allowed` | Verify endpoint URL and HTTP method |
+| `404` / `405` | `not_found`, `model_not_found`<br>`method_not_allowed` | Verify endpoint URL, model name/alias, and HTTP method |
 | `408` | `request_timeout` | The report body did not finish within `5s`; back off and retry the same revision and payload |
 | `409` | `revision_conflict` (includes `revision`) | Reconcile local state and concurrent writers before revising |
 | `409` | `github_account_seat_limit` | This GitHub account cannot add another `server_id` seat |
@@ -369,6 +377,8 @@ Business API errors use the JSON envelope below. Branch on HTTP status and `erro
 | `503` | `report_overloaded` | Keep original `revision` and payload; obey `Retry-After` with exponential backoff |
 | `503` | `registration_closed` | Pause new registrations; existing writers and unexpired recovery retries continue |
 | `503` | `leaderboard_unavailable` | The requested period has not published a usable snapshot; retry later without displaying a fake empty board |
+| `503` | `insights_unavailable` | The initial Insights in-memory snapshot is not ready yet; retry later |
+| `503` | `insights_busy` (`Retry-After` header) | Insights compute concurrency queue timed out; obey `Retry-After` with jitter before retrying |
 | `500` / network | `internal_error` | Bounded backoff with jitter (preserve secret / `revision` + payload); if GitHub OAuth exchange failed, start a **new `request_id`** with the original Bearer |
 
 ### Default Limits and Boundaries
@@ -380,7 +390,8 @@ Deployers can tune configurable defaults via [environment variables](deployment.
 | Registration request body | `4,096` bytes | Yes |
 | Registration start rate | `20`/source and `200` global per `1m` window; max `10,000` sources | Yes |
 | Registration transactions | Up to `10m` lifetime; max `2,000` unexpired transactions server-wide (when full, terminal `denied`, `failed`, or oldest `completed` records may be evicted early; `complete` then returns `410 registration_request_expired`) | Fixed |
-| Public read APIs (`/v1/leaderboards/*`, `/v1/models`) | Shared `1,200` per IP / IPv6 `/64`, `60,000` globally per `1m` window; max `10,000` sources (`GET`/`HEAD` including `304` count; `OPTIONS` does not) | Per-source limit is configurable |
+| Public read APIs (`/v1/leaderboards/*`, `/v1/insights/*`, `/v1/models`) | Shared `1,200` per IP / IPv6 `/64`, `60,000` globally per `1m` window; max `10,000` sources (`GET`/`HEAD` including `304` count; `OPTIONS` does not) | Per-source limit is configurable |
+| Insights compute concurrency and response cells | Max `2` concurrent computes (up to `10s` queue wait before `503 insights_busy`; `304` bypasses queue); max `400` buckets and `50,000` returned cells per request | Fixed |
 | Pre-authentication budget for report and withdraw | Shared `32` per IP / IPv6 `/64`, `2048` globally per `1s` window | Per-source limit is configurable |
 | Report body and items | `524,288` bytes (`512 KiB`); `1,024` raw items (before catalog matching) | Yes |
 | Report rate per seat (shared by writers) | `1` token per `10s`, burst `10` (per-seat rejections do not consume global budget) | Yes |
@@ -388,6 +399,6 @@ Deployers can tune configurable defaults via [environment variables](deployment.
 
 **Explicit boundaries:**
 - Serialize scheduling per writer and persist pending jobs across restarts.
-- Built-in CORS is intentionally scoped to anonymous public read-only routes (`/v1/leaderboards/{board}/{period}`, `/v1/models`, and `/avatars/*`); `/v1/clients/*` and `/v1/admin/*` never emit `Access-Control-Allow-Origin` headers (report from a trusted backend/local process rather than cross-origin browser scripts).
-- The server provides no credential recovery/rotation, standalone profile-edit endpoint, seat merge, single-client stats, submitted-snapshot query, closed-day backfill, or per-model query.
+- Built-in CORS is intentionally scoped to anonymous public read-only routes (`/v1/leaderboards/{board}/{period}`, `/v1/insights/*`, `/v1/models`, and `/avatars/*`); `/v1/clients/*` and `/v1/admin/*` never emit `Access-Control-Allow-Origin` headers (report from a trusted backend/local process rather than cross-origin browser scripts).
+- The server provides no credential recovery/rotation, standalone profile-edit endpoint, seat merge, single-client stats, submitted-snapshot query, closed-day backfill, or paginated leaderboard query.
 - `/healthz` and `/readyz` are operator probes, not part of client registration or reporting workflows.
