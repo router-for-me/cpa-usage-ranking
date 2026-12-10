@@ -36,7 +36,7 @@ type DayData struct {
 	Models           []ModelDayEntry
 }
 
-// Snapshot 是 Insights 刷新任务原子发布的不可变内存快照，覆盖最近 731 个 UTC 日。
+// Snapshot 是 Insights 刷新任务原子发布的不可变内存快照，覆盖最近 371 个 UTC 日。
 // 内部不保留任何座位数或用户数字段，确保公开接口结构上无法泄漏人数数据。
 type Snapshot struct {
 	GeneratedAt     time.Time
@@ -75,7 +75,7 @@ type rawSnapshot struct {
 	firstSeen       map[int64]string
 }
 
-// ReadSnapshot 在单个只读 SQLite 事务中读取最近 731 天且不早于 since_day 的数据，
+// ReadSnapshot 在单个只读 SQLite 事务中读取最近 371 天且不早于 since_day 的数据，
 // 事务结束后再完成单日模型花费预计算、名称索引与内容指纹构建。
 func ReadSnapshot(ctx context.Context, reader *sql.DB, registry *models.Registry, now time.Time) (*Snapshot, error) {
 	if reader == nil {
@@ -236,7 +236,7 @@ func readRawSnapshot(ctx context.Context, reader *sql.DB, windowStart, today str
 		}
 	}
 
-	// first_seen 覆盖 since_day 起全部已汇总历史（不局限于 731 天窗口），再与当前未汇总日合并取最早日期。
+	// first_seen 覆盖 since_day 起全部已汇总历史（不局限于 371 天窗口），再与当前未汇总日合并取最早日期。
 	if sinceDay <= today {
 		fsRows, err := tx.QueryContext(ctx, `SELECT model_id, MIN(day) FROM model_daily_stats WHERE model_id > 0 AND day >= ? AND day <= ? GROUP BY model_id`, sinceDay, today)
 		if err != nil {
@@ -496,12 +496,12 @@ func (s *Snapshot) OverviewETag() string {
 
 // ModelsETag 生成 /v1/insights/models 的弱 ETag，不依赖提前构建响应体。
 func (s *Snapshot) ModelsETag(q ModelsQuery) string {
-	return weakETag(s.Tag, fmt.Sprintf("models:%s:%s:%s:%s", q.Range, q.Granularity, q.Top.String(), q.RankBy))
+	return weakETag(s.Tag, fmt.Sprintf("models:%s:%s:%s", q.Granularity, q.Top.String(), q.RankBy))
 }
 
 // ModelDetailETag 生成 /v1/insights/models/{model} 的弱 ETag，不依赖提前构建响应体。
 func (s *Snapshot) ModelDetailETag(modelID int64, q ModelDetailQuery) string {
-	return weakETag(s.Tag, fmt.Sprintf("model:%d:%s:%s", modelID, q.Range, q.Granularity))
+	return weakETag(s.Tag, fmt.Sprintf("model:%d:%s", modelID, q.Granularity))
 }
 
 func weakETag(snapTag, params string) string {

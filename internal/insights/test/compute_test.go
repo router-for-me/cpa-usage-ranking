@@ -11,20 +11,25 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"cpa-usage-ranking/internal/insights"
 	"cpa-usage-ranking/internal/reports"
 )
 
-func TestBucketingWeekMonthCrossYearClippedFirstAndOneYear(t *testing.T) {
+func TestBucketingDayAndWeekMondayStartCrossYearAndLeapYear(t *testing.T) {
 	ctx := context.Background()
 	// today = 2026-01-15（周四），closed_before_day = 2026-01-14。
-	// 30d 起点为 2025-12-16（周二）-> 首周桶裁切为 [2025-12-16, 2025-12-21]，跨年周 [2025-12-29, 2026-01-04]，末周 [2026-01-12, 2026-01-15]。
+	// - day：最近 30 个完整日 + 今天 = 31 桶，[2025-12-16 .. 2026-01-15]。
+	// - week：最近 52 个完整周 + 本周 = 53 桶，首桶从 2025-01-13（周一）起，末桶 2026-01-12（周一），无截断首桶。
 	db := openInsightsDB(t, "2024-01-01", "2026-01-14")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
 	opusID, _ := reg.CanonicalID("claude-opus")
 
-	// 往首桶首日、跨年两日、昨天和今天写入数据。
+	// 往 53 周首桶周一、30 天首日、跨年两日、昨天和今天写入数据。
+	insertSummarizedDay(t, db, "2025-01-13", map[int64]reports.Metrics{
+		opusID: {TotalTokens: 50, InputTokens: 30, OutputTokens: 20, RequestCount: 1, SuccessCount: 1},
+	})
 	insertSummarizedDay(t, db, "2025-12-16", map[int64]reports.Metrics{
 		opusID: {TotalTokens: 100, InputTokens: 60, OutputTokens: 40, RequestCount: 1, SuccessCount: 1},
 	})
@@ -47,8 +52,8 @@ func TestBucketingWeekMonthCrossYearClippedFirstAndOneYear(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 30d 按周分桶：验证首桶裁切、周一对齐、跨年周合并与 partial/final。
-	qWeek, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "granularity": {"week"}})
+	// 1. granularity=week：53 个桶，每个桶都从 UTC 周一开始，跨年周合并，previous 恒为 null。
+	qWeek, err := insights.ParseModelsQuery(url.Values{"granularity": {"week"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,49 +61,60 @@ func TestBucketingWeekMonthCrossYearClippedFirstAndOneYear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantWeekStarts := []string{"2025-12-16", "2025-12-22", "2025-12-29", "2026-01-05", "2026-01-12"}
-	if strings.Join(resWeek.Starts, ",") != strings.Join(wantWeekStarts, ",") {
-		t.Fatalf("week starts = %v, want %v", resWeek.Starts, wantWeekStarts)
+	if resWeek.Granularity != insights.GranularityWeek {
+		t.Fatalf("week granularity echo = %q, want week", resWeek.Granularity)
 	}
-	// 跨年周 2025-12-29..2026-01-04 应合并 12-31 (200) + 01-01 (300) = 500。
-	if got := strVal(resWeek.Total.TotalTokens[2]); got != "500" {
-		t.Fatalf("cross-year week total_tokens = %s, want 500", got)
+	if len(resWeek.Starts) != 53 {
+		t.Fatalf("week bucket count = %d, want 53", len(resWeek.Starts))
 	}
-	// 首桶 [12-16..12-21] 为裁切首桶，应含 100 tokens 且 final=true, partial=false。
-	if got := strVal(resWeek.Total.TotalTokens[0]); got != "100" || resWeek.Partial[0] || !resWeek.Final[0] {
-		t.Fatalf("first clipped week bucket = tokens:%s partial:%v final:%v", got, resWeek.Partial[0], resWeek.Final[0])
+	if resWeek.Starts[0] != "2025-01-13" || resWeek.Starts[52] != "2026-01-12" {
+		t.Fatalf("week bounds = [%s .. %s], want [2025-01-13 .. 2026-01-12]", resWeek.Starts[0], resWeek.Starts[52])
 	}
-	// 空周 2025-12-22..12-28 应为 "0" 且 final=true。
-	if got := strVal(resWeek.Total.TotalTokens[1]); got != "0" || !resWeek.Final[1] {
-		t.Fatalf("empty closed week bucket = tokens:%s final:%v", got, resWeek.Final[1])
+	for i, start := range resWeek.Starts {
+		d, err := time.Parse("2006-01-02", start)
+		if err != nil || d.Weekday() != time.Monday {
+			t.Fatalf("week bucket %d start %q is not a UTC Monday (weekday=%v, err=%v)", i, start, d.Weekday(), err)
+		}
+		if i > 0 {
+			prev, _ := time.Parse("2006-01-02", resWeek.Starts[i-1])
+			if !prev.AddDate(0, 0, 7).Equal(d) {
+				t.Fatalf("week bucket %d start %s is not 7 days after %s", i, start, resWeek.Starts[i-1])
+			}
+		}
 	}
-	// 末周 2026-01-12..01-15 含昨天(400)+今天(500)=900，且 partial=true, final=false。
-	lastIdx := len(resWeek.Starts) - 1
-	if got := strVal(resWeek.Total.TotalTokens[lastIdx]); got != "900" || !resWeek.Partial[lastIdx] || resWeek.Final[lastIdx] {
-		t.Fatalf("last week bucket = tokens:%s partial:%v final:%v", got, resWeek.Partial[lastIdx], resWeek.Final[lastIdx])
+	// 首桶 [2025-01-13..2025-01-19]（完整周一桶）含 50 tokens 且 final=true, partial=false。
+	if got := strVal(resWeek.Total.TotalTokens[0]); got != "50" || resWeek.Partial[0] || !resWeek.Final[0] {
+		t.Fatalf("first week bucket = tokens:%s partial:%v final:%v", got, resWeek.Partial[0], resWeek.Final[0])
 	}
-
-	// 2. 30d 按月分桶：首桶裁切为 2025-12-16..2025-12-31，次桶为 2026-01-01..2026-01-15。
-	qMonth, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "granularity": {"month"}})
+	// 跨年周 2025-12-29..2026-01-04（倒数第 3 桶，索引 50）合并 12-31 (200) + 01-01 (300) = 500。
+	if resWeek.Starts[50] != "2025-12-29" || strVal(resWeek.Total.TotalTokens[50]) != "500" || !resWeek.Final[50] {
+		t.Fatalf("cross-year week bucket[50] = start:%s tokens:%s final:%v, want 2025-12-29 / 500 / true",
+			resWeek.Starts[50], strVal(resWeek.Total.TotalTokens[50]), resWeek.Final[50])
+	}
+	// 空周 2025-12-22..12-28（索引 49）应为 "0" 且 final=true。
+	if resWeek.Starts[49] != "2025-12-22" || strVal(resWeek.Total.TotalTokens[49]) != "0" || !resWeek.Final[49] {
+		t.Fatalf("empty closed week bucket[49] = start:%s tokens:%s final:%v",
+			resWeek.Starts[49], strVal(resWeek.Total.TotalTokens[49]), resWeek.Final[49])
+	}
+	// 末周 2026-01-12..01-15（索引 52）含昨天(400)+今天(500)=900，且 partial=true, final=false。
+	if got := strVal(resWeek.Total.TotalTokens[52]); got != "900" || !resWeek.Partial[52] || resWeek.Final[52] {
+		t.Fatalf("last week bucket = tokens:%s partial:%v final:%v", got, resWeek.Partial[52], resWeek.Final[52])
+	}
+	// 完整日汇总：50 + 100 + 200 + 300 + 400 = 1050（不含今天的 500），且 week 粒度下 previous 恒为 null。
+	if len(resWeek.Models) != 1 || resWeek.Models[0].Current.TotalTokens != "1050" || resWeek.Models[0].Previous != nil {
+		t.Fatalf("week models summary = %+v, want current=1050 previous=nil", resWeek.Models)
+	}
+	dqWeek, _ := insights.ParseModelDetailQuery(url.Values{"granularity": {"week"}})
+	detailWeek, err := snap.BuildModelDetail(opusID, "claude-opus", dqWeek)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resMonth, err := snap.BuildModels(qMonth)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resMonth.Starts) != 2 || resMonth.Starts[0] != "2025-12-16" || resMonth.Starts[1] != "2026-01-01" {
-		t.Fatalf("month starts = %v, want [2025-12-16 2026-01-01]", resMonth.Starts)
-	}
-	if strVal(resMonth.Total.TotalTokens[0]) != "300" || resMonth.Partial[0] || !resMonth.Final[0] {
-		t.Fatalf("first month bucket mismatch: tokens=%s partial=%v final=%v", strVal(resMonth.Total.TotalTokens[0]), resMonth.Partial[0], resMonth.Final[0])
-	}
-	if strVal(resMonth.Total.TotalTokens[1]) != "1200" || !resMonth.Partial[1] || resMonth.Final[1] {
-		t.Fatalf("second month bucket mismatch: tokens=%s partial=%v final=%v", strVal(resMonth.Total.TotalTokens[1]), resMonth.Partial[1], resMonth.Final[1])
+	if len(detailWeek.Starts) != 53 || detailWeek.Current.TotalTokens != "1050" || detailWeek.Previous != nil {
+		t.Fatalf("week model detail = starts:%d current:%s previous:%+v", len(detailWeek.Starts), detailWeek.Current.TotalTokens, detailWeek.Previous)
 	}
 
-	// 3. 30d 按天分桶：昨天 partial=false, final=false；今天 partial=true, final=false；汇总只含完整日（不含今天的 500）。
-	qDay, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}})
+	// 2. granularity=day（默认）：31 个桶，昨天 partial=false final=false，今天 partial=true final=false，有环比。
+	qDay, err := insights.ParseModelsQuery(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,8 +122,11 @@ func TestBucketingWeekMonthCrossYearClippedFirstAndOneYear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if resDay.Granularity != insights.GranularityDay {
+		t.Fatalf("day granularity echo = %q, want day", resDay.Granularity)
+	}
 	if len(resDay.Starts) != 31 || resDay.Starts[0] != "2025-12-16" || resDay.Starts[30] != "2026-01-15" {
-		t.Fatalf("30d day range = len:%d [%s..%s]", len(resDay.Starts), resDay.Starts[0], resDay.Starts[len(resDay.Starts)-1])
+		t.Fatalf("day range = len:%d [%s..%s]", len(resDay.Starts), resDay.Starts[0], resDay.Starts[len(resDay.Starts)-1])
 	}
 	if resDay.Partial[29] || resDay.Final[29] {
 		t.Fatalf("yesterday must be partial=false final=false, got partial=%v final=%v", resDay.Partial[29], resDay.Final[29])
@@ -115,31 +134,67 @@ func TestBucketingWeekMonthCrossYearClippedFirstAndOneYear(t *testing.T) {
 	if !resDay.Partial[30] || resDay.Final[30] {
 		t.Fatalf("today must be partial=true final=false, got partial=%v final=%v", resDay.Partial[30], resDay.Final[30])
 	}
-	// 完整日汇总：100 + 200 + 300 + 400 = 1000（不含今天的 500）。
-	if len(resDay.Models) != 1 || resDay.Models[0].Current.TotalTokens != "1000" {
-		t.Fatalf("complete-day summary = %+v, want 1000", resDay.Models)
+	// 完整日汇总：100 + 200 + 300 + 400 = 1000（不含今天的 500）；data_since=2024-01-01 完整覆盖上一期，previous 非空。
+	if len(resDay.Models) != 1 || resDay.Models[0].Current.TotalTokens != "1000" || resDay.Models[0].Previous == nil || resDay.Models[0].Previous.TotalTokens != "0" {
+		t.Fatalf("complete-day summary = %+v, want current=1000 previous=0", resDay.Models)
 	}
 
-	// 4. 1y 起止日（含跨闰年 2028-02-29）：固定 365 个完整日 + 今天 = 366 天。
+	// 3. 周日场景（today = 2026-01-18，本周 7 天，跨度达最大 371 天）：
+	//    首桶周一 2025-01-13 = today - 370 必须落在 371 天快照窗口内，首桶数据完整可见。
+	snapSun, err := insights.ReadSnapshot(ctx, db.Reader, reg, utcTime("2026-01-18T12:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resSun, err := snapSun.BuildModels(qWeek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resSun.Starts) != 53 || resSun.Starts[0] != "2025-01-13" || resSun.Starts[52] != "2026-01-12" {
+		t.Fatalf("sunday week bounds = len:%d [%s..%s]", len(resSun.Starts), resSun.Starts[0], resSun.Starts[len(resSun.Starts)-1])
+	}
+	if strVal(resSun.Total.TotalTokens[0]) != "50" {
+		t.Fatalf("sunday 371-day window first week bucket tokens = %s, want 50", strVal(resSun.Total.TotalTokens[0]))
+	}
+
+	// 4. 周一场景（today = 2026-01-12，closed_before_day = 2026-01-11）：
+	//    昨天（周日 2026-01-11）属于倒数第 2 个周桶（索引 51），该桶 partial=false 但 final=false。
+	dbMon := openInsightsDB(t, "2024-01-01", "2026-01-11")
+	regMon := registerCatalog(t, dbMon, sampleCatalogJSON)
+	snapMon, err := insights.ReadSnapshot(ctx, dbMon.Reader, regMon, utcTime("2026-01-12T06:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resMon, err := snapMon.BuildModels(qWeek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resMon.Starts) != 53 || resMon.Starts[51] != "2026-01-05" || resMon.Starts[52] != "2026-01-12" {
+		t.Fatalf("monday week bounds = len:%d [51]=%s [52]=%s", len(resMon.Starts), resMon.Starts[51], resMon.Starts[52])
+	}
+	if resMon.Partial[51] || resMon.Final[51] {
+		t.Fatalf("previous week ending yesterday must be partial=false final=false, got partial=%v final=%v", resMon.Partial[51], resMon.Final[51])
+	}
+	if !resMon.Partial[52] || resMon.Final[52] {
+		t.Fatalf("current monday week must be partial=true final=false, got partial=%v final=%v", resMon.Partial[52], resMon.Final[52])
+	}
+
+	// 5. 跨闰年 2028-02-29（today = 2028-03-01 周三）：53 个周一桶且首桶为 2027-03-01（周一）。
 	snapLeap, err := insights.ReadSnapshot(ctx, db.Reader, reg, utcTime("2028-03-01T00:00:00Z"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	q1yDay, err := insights.ParseModelsQuery(url.Values{"range": {"1y"}, "granularity": {"day"}})
+	resLeap, err := snapLeap.BuildModels(qWeek)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res1yDay, err := snapLeap.BuildModels(q1yDay)
-	if err != nil {
-		t.Fatal(err)
+	if len(resLeap.Starts) != 53 || resLeap.Starts[0] != "2027-03-01" || resLeap.Starts[52] != "2028-02-28" {
+		t.Fatalf("leap week bounds = len:%d [%s..%s], want 53 [2027-03-01..2028-02-28]", len(resLeap.Starts), resLeap.Starts[0], resLeap.Starts[len(resLeap.Starts)-1])
 	}
-	if len(res1yDay.Starts) != 366 || res1yDay.Starts[0] != "2027-03-02" || res1yDay.Starts[365] != "2028-03-01" {
-		t.Fatalf("1y leap day bounds = len:%d [%s..%s], want 366 [2027-03-02..2028-03-01]", len(res1yDay.Starts), res1yDay.Starts[0], res1yDay.Starts[len(res1yDay.Starts)-1])
-	}
-	// 默认 1y 粒度必须为 week。
-	q1yDefault, err := insights.ParseModelsQuery(url.Values{"range": {"1y"}})
-	if err != nil || q1yDefault.Granularity != insights.GranularityWeek {
-		t.Fatalf("1y default granularity = %q err=%v, want week", q1yDefault.Granularity, err)
+	for i, start := range resLeap.Starts {
+		d, _ := time.Parse("2006-01-02", start)
+		if d.Weekday() != time.Monday {
+			t.Fatalf("leap week bucket %d start %q is not Monday", i, start)
+		}
 	}
 }
 
@@ -205,7 +260,7 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 		{"requests", "m-requests"},
 		{"cost", "m-cost"},
 	} {
-		q, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "top": {"2"}, "rank_by": {tc.rankBy}})
+		q, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "top": {"2"}, "rank_by": {tc.rankBy}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -234,7 +289,7 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 	}
 
 	// top=all：other 必须为 null，且 series 包含 m-today-only，使 sum(series) == total 在今天同样成立。
-	qAll, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "top": {"all"}})
+	qAll, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "top": {"all"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +329,7 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	}
 
 	// 1. rank_by=cost&top=1：仅今天出现的有价模型 claude-opus 不得挤掉完整日有用量的缺价模型 glm-5.4。
-	qTop1, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "rank_by": {"cost"}, "top": {"1"}})
+	qTop1, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +350,7 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	}
 
 	// 2. 数字 top 大于完整日模型数（top=10）：仍只选完整日有用量的模型，不包含今天才出现的 claude-opus。
-	qTop10, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "rank_by": {"cost"}, "top": {"10"}})
+	qTop10, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"10"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +363,7 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	}
 
 	// 3. top=all：仍包含今天活跃的 claude-opus，other 为 null，且完整日模型排在前面。
-	qAll, err := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "rank_by": {"cost"}, "top": {"all"}})
+	qAll, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"all"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,8 +478,8 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 		}
 	}
 
-	q30, _ := insights.ParseModelsQuery(url.Values{"range": {"30d"}})
-	resA, err := snapA.BuildModels(q30)
+	qDay, _ := insights.ParseModelsQuery(url.Values{"granularity": {"day"}})
+	resA, err := snapA.BuildModels(qDay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +512,7 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resB, err := snapB.BuildModels(q30)
+	resB, err := snapB.BuildModels(qDay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +538,7 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resC, err := snapC.BuildModels(q30)
+	resC, err := snapC.BuildModels(qDay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -562,8 +617,8 @@ func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) 
 	// - deepseek-v4.1-flash: input=0.3, output=1.2, cache_read=0.006 -> cost = 1M*0.006 + 0.5M*1.2 = $0.606 -> "0.61",
 	//   cache_savings = 1M * (0.3 - 0.006) / 1M = $0.294 -> "0.29"
 	// - glm-5.4: 全缺价 -> cost=null, cache_savings=null；但全站 total.cost 仍合计已定价模型（48.00 + 0.606 = 48.61）。
-	q30, _ := insights.ParseModelsQuery(url.Values{"range": {"30d"}})
-	resFresh, err := snapFresh.BuildModels(q30)
+	qDay, _ := insights.ParseModelsQuery(url.Values{"granularity": {"day"}})
+	resFresh, err := snapFresh.BuildModels(qDay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +662,7 @@ func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) 
 		t.Fatalf("historical canonical deepseek-v4-flash must match models table first: got (%d, %q, %v), want (%d, deepseek-v4-flash, true)",
 			hid, hname, hfound, oldFlashID)
 	}
-	dq, _ := insights.ParseModelDetailQuery(url.Values{"range": {"30d"}})
+	dq, _ := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
 	detail, err := snapHist.BuildModelDetail(hid, hname, dq)
 	if err != nil {
 		t.Fatal(err)
@@ -617,14 +672,11 @@ func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) 
 	}
 }
 
-func TestCellLimitUsesReturnedSeriesCountNotTotalModelCount(t *testing.T) {
+func TestWeekTopAllManyModelsHasNoCellLimit(t *testing.T) {
 	ctx := context.Background()
 	db := openInsightsDB(t, "2025-01-01", "2026-12-01")
 
-	// 构造 150 个活跃模型，在 1y + day（366 桶）下：
-	// - top=all: 366 * (150 + 1) = 55,266 > 50,000 -> 必须拒绝（ErrCellLimitExceeded / ErrInvalidParameter）。
-	// - top=10:  366 * (10 + 2)  = 4,392  <= 50,000 -> 必须放行，不能因总模型数 150 误拒。
-	// - top=all + week: 53 * 151 = 8,003  <= 50,000 -> 必须放行。
+	// 构造 150 个活跃模型：按新契约去掉单次格数上限，granularity=week&top=all 必须直接成功返回 53 个周一桶与全部 150 条序列。
 	var b strings.Builder
 	b.WriteString(`{"currency":"USD","price_unit":"per_million_tokens","models":[`)
 	for i := range 150 {
@@ -648,60 +700,54 @@ func TestCellLimitUsesReturnedSeriesCountNotTotalModelCount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	qAllDay, _ := insights.ParseModelsQuery(url.Values{"range": {"1y"}, "granularity": {"day"}, "top": {"all"}})
-	if _, err := snap.BuildModels(qAllDay); !errors.Is(err, insights.ErrCellLimitExceeded) || !errors.Is(err, insights.ErrInvalidParameter) {
-		t.Fatalf("1y+day+top=all with 150 models: err = %v, want ErrCellLimitExceeded", err)
-	}
-	if exceeded, err := snap.ModelsExceedsCellLimit(qAllDay); err != nil || !exceeded {
-		t.Fatalf("ModelsExceedsCellLimit(1y+day+top=all) = (%v, %v), want (true, nil)", exceeded, err)
-	}
-
-	qTop10Day, _ := insights.ParseModelsQuery(url.Values{"range": {"1y"}, "granularity": {"day"}, "top": {"10"}})
-	resTop10, err := snap.BuildModels(qTop10Day)
-	if err != nil {
-		t.Fatalf("1y+day+top=10 must not be rejected by total model count: %v", err)
-	}
-	if len(resTop10.Series) != 10 || len(resTop10.Starts) != 366 || len(resTop10.Models) != 150 {
-		t.Fatalf("unexpected 1y+day+top=10 sizes: series=%d starts=%d models=%d", len(resTop10.Series), len(resTop10.Starts), len(resTop10.Models))
-	}
-
-	qAllWeek, _ := insights.ParseModelsQuery(url.Values{"range": {"1y"}, "granularity": {"week"}, "top": {"all"}})
+	qAllWeek, _ := insights.ParseModelsQuery(url.Values{"granularity": {"week"}, "top": {"all"}})
 	resAllWeek, err := snap.BuildModels(qAllWeek)
 	if err != nil {
-		t.Fatalf("1y+week+top=all must pass cell limit: %v", err)
+		t.Fatalf("week+top=all with 150 models must succeed: %v", err)
 	}
-	if len(resAllWeek.Series) != 150 || resAllWeek.Other != nil {
-		t.Fatalf("unexpected 1y+week+top=all output: series=%d other=%v", len(resAllWeek.Series), resAllWeek.Other)
+	if len(resAllWeek.Starts) != 53 || len(resAllWeek.Series) != 150 || resAllWeek.Other != nil || len(resAllWeek.Models) != 150 {
+		t.Fatalf("unexpected week+top=all output: starts=%d series=%d other=%v models=%d",
+			len(resAllWeek.Starts), len(resAllWeek.Series), resAllWeek.Other, len(resAllWeek.Models))
+	}
+	for i, start := range resAllWeek.Starts {
+		d, _ := time.Parse("2006-01-02", start)
+		if d.Weekday() != time.Monday {
+			t.Fatalf("week bucket %d start %q is not Monday", i, start)
+		}
 	}
 }
 
 func TestParseQueryValidation(t *testing.T) {
-	// 默认值检查。
-	q, err := insights.ParseModelsQuery(url.Values{"ignored": {"anything"}})
+	// 默认值检查（未知参数及已移除的 range 参数均被忽略，默认 granularity=day）。
+	q, err := insights.ParseModelsQuery(url.Values{"ignored": {"anything"}, "range": {"1y"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q.Range != "30d" || q.Granularity != "day" || q.Top.All || q.Top.N != 10 || q.RankBy != "tokens" {
+	if q.Granularity != "day" || q.Top.All || q.Top.N != 10 || q.RankBy != "tokens" {
 		t.Fatalf("unexpected default query: %+v", q)
+	}
+	dq, err := insights.ParseModelDetailQuery(url.Values{"range": {"30d"}, "ignored": {"x"}})
+	if err != nil || dq.Granularity != "day" {
+		t.Fatalf("unexpected default detail query: %+v err=%v", dq, err)
 	}
 	// 边界合法值。
 	for _, valid := range []url.Values{
-		{"range": {"30d"}, "granularity": {"day"}, "top": {"1"}, "rank_by": {"tokens"}},
-		{"range": {"90d"}, "granularity": {"month"}, "top": {"50"}, "rank_by": {"requests"}},
-		{"range": {"1y"}, "top": {"all"}, "rank_by": {"cost"}},
+		{"granularity": {"day"}, "top": {"1"}, "rank_by": {"tokens"}},
+		{"granularity": {"week"}, "top": {"50"}, "rank_by": {"requests"}},
+		{"granularity": {"week"}, "top": {"all"}, "rank_by": {"cost"}},
 	} {
 		if _, err := insights.ParseModelsQuery(valid); err != nil {
 			t.Fatalf("valid query %v rejected: %v", valid, err)
 		}
 	}
-	// 非法参数组合。
+	// 非法或重复参数组合。
 	invalidCases := []url.Values{
-		{"range": {"7d"}},
-		{"range": {"all"}},
-		{"range": {""}},
-		{"range": {"30d", "90d"}},
+		{"granularity": {"month"}},
 		{"granularity": {"hour"}},
 		{"granularity": {"year"}},
+		{"granularity": {""}},
+		{"granularity": {"day", "week"}},
+		{"granularity": {"day", "day"}},
 		{"top": {"0"}},
 		{"top": {"-1"}},
 		{"top": {"51"}},
@@ -709,15 +755,22 @@ func TestParseQueryValidation(t *testing.T) {
 		{"top": {"+10"}},
 		{"top": {"ALL"}},
 		{"top": {""}},
+		{"top": {"10", "10"}},
 		{"rank_by": {"latency"}},
 		{"rank_by": {""}},
+		{"rank_by": {"tokens", "cost"}},
 	}
 	for _, bad := range invalidCases {
 		if _, err := insights.ParseModelsQuery(bad); !errors.Is(err, insights.ErrInvalidParameter) {
 			t.Fatalf("invalid query %v: err = %v, want ErrInvalidParameter", bad, err)
 		}
 	}
-	for _, bad := range []url.Values{{"range": {"7d"}}, {"granularity": {"quarter"}}} {
+	for _, bad := range []url.Values{
+		{"granularity": {"month"}},
+		{"granularity": {"quarter"}},
+		{"granularity": {""}},
+		{"granularity": {"day", "week"}},
+	} {
 		if _, err := insights.ParseModelDetailQuery(bad); !errors.Is(err, insights.ErrInvalidParameter) {
 			t.Fatalf("invalid model detail query %v: err = %v, want ErrInvalidParameter", bad, err)
 		}
@@ -750,8 +803,8 @@ func TestNonUSDCatalogProducesNullCostsAndOnlyUnpricedDayReturnsNullTotalCost(t 
 			t.Fatalf("EUR catalog overview cost on %s = %s, want null", d, *ovEUR.Days.Cost[i])
 		}
 	}
-	q30, _ := insights.ParseModelsQuery(url.Values{"range": {"30d"}})
-	resEUR, err := snapEUR.BuildModels(q30)
+	qDay, _ := insights.ParseModelsQuery(url.Values{"granularity": {"day"}})
+	resEUR, err := snapEUR.BuildModels(qDay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -806,11 +859,14 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 		t.Fatal(err)
 	}
 
-	// 按周分桶：早于 data_since 的整周为 null；跨越 data_since 的本周桶应汇总 12-03+12-04 = 1600 tokens，未舍入花费 $0.008 -> "0.01"。
-	qWeek, _ := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "granularity": {"week"}})
+	// 按周分桶：53 个周一桶，早于 data_since 的整周为 null；跨越 data_since 的本周桶应汇总 12-03+12-04 = 1600 tokens，未舍入花费 $0.008 -> "0.01"。
+	qWeek, _ := insights.ParseModelsQuery(url.Values{"granularity": {"week"}})
 	resWeek, err := snap.BuildModels(qWeek)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(resWeek.Starts) != 53 {
+		t.Fatalf("week starts len = %d, want 53", len(resWeek.Starts))
 	}
 	if resWeek.Total.TotalTokens[0] != nil {
 		t.Fatalf("week entirely before data_since must be null, got %s", *resWeek.Total.TotalTokens[0])
@@ -828,7 +884,7 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 	}
 
 	// 单模型详情：gpt-5.4-pro 存在于目录但零用量 -> first_seen=null, current 全零, cost="0.00", cache_savings=null。
-	dq, _ := insights.ParseModelDetailQuery(url.Values{"range": {"30d"}})
+	dq, _ := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
 	detail, err := snap.BuildModelDetail(proID, "gpt-5.4-pro", dq)
 	if err != nil {
 		t.Fatal(err)
@@ -837,13 +893,16 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 		t.Fatalf("zero-usage model detail = %+v", detail)
 	}
 
-	// ETag 规范化等价检查（默认参数与显式写出默认值应产生同一弱 ETag）与目录调价变化检查。
+	// ETag 规范化等价检查（默认参数与显式写出默认值应产生同一弱 ETag，且不同 granularity 产生不同 ETag）与目录调价变化检查。
 	qDefault, _ := insights.ParseModelsQuery(nil)
-	qExplicit, _ := insights.ParseModelsQuery(url.Values{"range": {"30d"}, "granularity": {"day"}, "top": {"10"}, "rank_by": {"tokens"}})
+	qExplicit, _ := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "top": {"10"}, "rank_by": {"tokens"}})
 	etag1 := snap.ModelsETag(qDefault)
 	etag2 := snap.ModelsETag(qExplicit)
 	if !strings.HasPrefix(etag1, `W/"`) || !strings.HasSuffix(etag1, `"`) || etag1 != etag2 {
 		t.Fatalf("weak ETag normalization mismatch: %q vs %q", etag1, etag2)
+	}
+	if snap.ModelsETag(qWeek) == etag1 {
+		t.Fatalf("week and day ETag must differ: %q", etag1)
 	}
 	regUpdated := registerCatalog(t, db, `{
 		"currency": "USD",

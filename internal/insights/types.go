@@ -10,20 +10,15 @@ import (
 
 const (
 	CostBasisCurrentCatalog = "current_catalog"
-	SnapshotWindowDays      = 731
+	SnapshotWindowDays      = 371
 	OverviewDaysCount       = 366
-	MaxBuckets              = 400
-	MaxCells                = 50000
+	DayWindowCompleteDays   = 30
+	WeekWindowCompleteWeeks = 52
 	DefaultTop              = 10
 	MaxTop                  = 50
 
-	Range30d = "30d"
-	Range90d = "90d"
-	Range1y  = "1y"
-
-	GranularityDay   = "day"
-	GranularityWeek  = "week"
-	GranularityMonth = "month"
+	GranularityDay  = "day"
+	GranularityWeek = "week"
 
 	RankByTokens   = "tokens"
 	RankByRequests = "requests"
@@ -37,8 +32,6 @@ var (
 	ErrUnavailable = errors.New("insights snapshot unavailable")
 	// ErrInvalidParameter 表示请求参数取值或组合非法。
 	ErrInvalidParameter = errors.New("invalid insights parameter")
-	// ErrCellLimitExceeded 表示单次请求的（桶数 × 实际返回序列数）超出上限。
-	ErrCellLimitExceeded = fmt.Errorf("%w: requested result exceeds %d cells; use a coarser granularity or smaller top", ErrInvalidParameter, MaxCells)
 	// ErrModelNotFound 表示查询的模型在历史字典与当前目录中均不存在。
 	ErrModelNotFound = errors.New("insights model not found")
 	// ErrRunning 表示后台刷新 worker 已在运行。
@@ -60,7 +53,6 @@ func (t TopSpec) String() string {
 
 // ModelsQuery 表示 GET /v1/insights/models 经校验与默认值补齐后的查询参数。
 type ModelsQuery struct {
-	Range       string
 	Granularity string
 	Top         TopSpec
 	RankBy      string
@@ -68,17 +60,12 @@ type ModelsQuery struct {
 
 // ModelDetailQuery 表示 GET /v1/insights/models/{model} 经校验与默认值补齐后的查询参数。
 type ModelDetailQuery struct {
-	Range       string
 	Granularity string
 }
 
 // ParseModelsQuery 校验并规范化 /v1/insights/models 的查询参数；未知参数忽略。
 func ParseModelsQuery(values map[string][]string) (ModelsQuery, error) {
-	rng, err := parseRangeParam(values)
-	if err != nil {
-		return ModelsQuery{}, err
-	}
-	gran, err := parseGranularityParam(values, rng)
+	gran, err := parseGranularityParam(values)
 	if err != nil {
 		return ModelsQuery{}, err
 	}
@@ -91,7 +78,6 @@ func ParseModelsQuery(values map[string][]string) (ModelsQuery, error) {
 		return ModelsQuery{}, err
 	}
 	return ModelsQuery{
-		Range:       rng,
 		Granularity: gran,
 		Top:         top,
 		RankBy:      rankBy,
@@ -100,16 +86,11 @@ func ParseModelsQuery(values map[string][]string) (ModelsQuery, error) {
 
 // ParseModelDetailQuery 校验并规范化 /v1/insights/models/{model} 的查询参数；未知参数忽略。
 func ParseModelDetailQuery(values map[string][]string) (ModelDetailQuery, error) {
-	rng, err := parseRangeParam(values)
-	if err != nil {
-		return ModelDetailQuery{}, err
-	}
-	gran, err := parseGranularityParam(values, rng)
+	gran, err := parseGranularityParam(values)
 	if err != nil {
 		return ModelDetailQuery{}, err
 	}
 	return ModelDetailQuery{
-		Range:       rng,
 		Granularity: gran,
 	}, nil
 }
@@ -125,35 +106,16 @@ func singleQueryValue(values map[string][]string, key string) (string, bool, err
 	return raw[0], true, nil
 }
 
-func parseRangeParam(values map[string][]string) (string, error) {
-	v, present, err := singleQueryValue(values, "range")
-	if err != nil {
-		return "", err
-	}
-	if !present {
-		return Range30d, nil
-	}
-	switch v {
-	case Range30d, Range90d, Range1y:
-		return v, nil
-	default:
-		return "", fmt.Errorf("%w: invalid range", ErrInvalidParameter)
-	}
-}
-
-func parseGranularityParam(values map[string][]string, rng string) (string, error) {
+func parseGranularityParam(values map[string][]string) (string, error) {
 	v, present, err := singleQueryValue(values, "granularity")
 	if err != nil {
 		return "", err
 	}
 	if !present {
-		if rng == Range1y {
-			return GranularityWeek, nil
-		}
 		return GranularityDay, nil
 	}
 	switch v {
-	case GranularityDay, GranularityWeek, GranularityMonth:
+	case GranularityDay, GranularityWeek:
 		return v, nil
 	default:
 		return "", fmt.Errorf("%w: invalid granularity", ErrInvalidParameter)
@@ -194,26 +156,9 @@ func parseRankByParam(values map[string][]string) (string, error) {
 	}
 }
 
-// RangeDays 返回时间范围对应的完整 UTC 日天数（不含今天）。
-func RangeDays(rng string) (int, error) {
-	switch rng {
-	case Range30d:
-		return 30, nil
-	case Range90d:
-		return 90, nil
-	case Range1y:
-		return 365, nil
-	default:
-		return 0, fmt.Errorf("%w: invalid range", ErrInvalidParameter)
-	}
-}
-
 func validateModelsQuery(q ModelsQuery) error {
-	if _, err := RangeDays(q.Range); err != nil {
-		return err
-	}
 	switch q.Granularity {
-	case GranularityDay, GranularityWeek, GranularityMonth:
+	case GranularityDay, GranularityWeek:
 	default:
 		return fmt.Errorf("%w: invalid granularity", ErrInvalidParameter)
 	}
@@ -229,11 +174,8 @@ func validateModelsQuery(q ModelsQuery) error {
 }
 
 func validateModelDetailQuery(q ModelDetailQuery) error {
-	if _, err := RangeDays(q.Range); err != nil {
-		return err
-	}
 	switch q.Granularity {
-	case GranularityDay, GranularityWeek, GranularityMonth:
+	case GranularityDay, GranularityWeek:
 		return nil
 	default:
 		return fmt.Errorf("%w: invalid granularity", ErrInvalidParameter)
@@ -325,7 +267,6 @@ type ModelsResponse struct {
 	Today       string           `json:"today"`
 	DataSince   string           `json:"data_since"`
 	CostBasis   string           `json:"cost_basis"`
-	Range       string           `json:"range"`
 	Granularity string           `json:"granularity"`
 	Top         string           `json:"top"`
 	RankBy      string           `json:"rank_by"`
@@ -345,7 +286,6 @@ type ModelDetailResponse struct {
 	DataSince    string          `json:"data_since"`
 	CostBasis    string          `json:"cost_basis"`
 	Model        string          `json:"model"`
-	Range        string          `json:"range"`
 	Granularity  string          `json:"granularity"`
 	Starts       []string        `json:"starts"`
 	Partial      []bool          `json:"partial"`

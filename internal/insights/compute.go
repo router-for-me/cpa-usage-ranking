@@ -46,10 +46,7 @@ func (s *Snapshot) BuildOverview() (OverviewResponse, error) {
 	if s == nil {
 		return OverviewResponse{}, ErrUnavailable
 	}
-	buckets, err := s.buildBuckets(OverviewDaysCount-1, GranularityDay)
-	if err != nil {
-		return OverviewResponse{}, err
-	}
+	buckets, _ := s.buildDayBuckets(OverviewDaysCount - 1)
 	n := len(buckets)
 	resp := OverviewResponse{
 		GeneratedAt: s.GeneratedAt.UTC().Format(time.RFC3339Nano),
@@ -78,44 +75,6 @@ func (s *Snapshot) BuildOverview() (OverviewResponse, error) {
 	return resp, nil
 }
 
-// ModelsExceedsCellLimit 在仅扫描活跃模型集合的情况下判定 /v1/insights/models 请求是否超出单次格数上限。
-func (s *Snapshot) ModelsExceedsCellLimit(q ModelsQuery) (bool, error) {
-	if s == nil {
-		return false, ErrUnavailable
-	}
-	if err := validateModelsQuery(q); err != nil {
-		return false, err
-	}
-	rangeDays, err := RangeDays(q.Range)
-	if err != nil {
-		return false, err
-	}
-	buckets, err := s.buildBuckets(rangeDays, q.Granularity)
-	if err != nil {
-		return false, err
-	}
-	if !q.Top.All {
-		return len(buckets)*(q.Top.N+2) > MaxCells, nil
-	}
-	seriesStart := s.todayDate.AddDate(0, 0, -rangeDays)
-	active := make(map[int64]struct{})
-	for d := seriesStart; !d.After(s.todayDate); d = d.AddDate(0, 0, 1) {
-		ds := d.Format(dayLayout)
-		if ds < s.DataSince {
-			continue
-		}
-		dd := s.Days[ds]
-		if dd == nil {
-			continue
-		}
-		for _, entry := range dd.Models {
-			active[entry.ModelID] = struct{}{}
-		}
-	}
-	// top=all 时 other 为 null，实际返回序列数 = 活跃模型数 + total。
-	return len(buckets)*(len(active)+1) > MaxCells, nil
-}
-
 // BuildModels 从不可变内存快照生成 /v1/insights/models 的列式响应（前 N、其他、全站合计与完整日汇总）。
 func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 	if s == nil {
@@ -124,19 +83,18 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 	if err := validateModelsQuery(q); err != nil {
 		return ModelsResponse{}, err
 	}
-	rangeDays, err := RangeDays(q.Range)
-	if err != nil {
-		return ModelsResponse{}, err
-	}
-	buckets, err := s.buildBuckets(rangeDays, q.Granularity)
+	buckets, currentStartDate, err := s.buildGranularityBuckets(q.Granularity)
 	if err != nil {
 		return ModelsResponse{}, err
 	}
 
-	currentStartDate := s.todayDate.AddDate(0, 0, -rangeDays)
-	previousStartDate := s.todayDate.AddDate(0, 0, -2*rangeDays)
-	previousStartStr := previousStartDate.Format(dayLayout)
-	previousCovered := previousStartStr >= s.DataSince
+	hasPreviousWindow := q.Granularity == GranularityDay
+	var previousStartDate time.Time
+	previousCovered := false
+	if hasPreviousWindow {
+		previousStartDate = currentStartDate.AddDate(0, 0, -DayWindowCompleteDays)
+		previousCovered = previousStartDate.Format(dayLayout) >= s.DataSince
+	}
 
 	aggs := make(map[int64]*modelPeriodAgg)
 	getAgg := func(id int64) *modelPeriodAgg {
@@ -188,26 +146,28 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 2. 扫描上一期窗口 [previousStart, currentStart-1] 中不早于 data_since 的日子：
+	// 2. 仅 day 粒度有环比：扫描上一期窗口 [previousStart, currentStart-1] 中不早于 data_since 的日子。
 	// 即使上期覆盖不全，这些日子里有用量的模型仍进入 models[]（current 为零值、previous 为 null）；
-	// 仅当上期完整落在 data_since 之后时才累加并输出 previous 数值。
-	for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
-		ds := d.Format(dayLayout)
-		if ds < s.DataSince {
-			continue
-		}
-		dd := s.Days[ds]
-		if dd == nil {
-			continue
-		}
-		for _, entry := range dd.Models {
-			a := getAgg(entry.ModelID)
-			a.hasPrevious = true
-			if previousCovered {
-				var ok bool
-				a.previous, ok = reports.AddMetrics(a.previous, entry.Metrics)
-				if !ok {
-					return ModelsResponse{}, fmt.Errorf("metrics overflow accumulating previous period for model %d", entry.ModelID)
+	// 仅当上期完整落在 data_since 之后时才累加并输出 previous 数值。week 粒度无上期，previous 恒为 null。
+	if hasPreviousWindow {
+		for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
+			ds := d.Format(dayLayout)
+			if ds < s.DataSince {
+				continue
+			}
+			dd := s.Days[ds]
+			if dd == nil {
+				continue
+			}
+			for _, entry := range dd.Models {
+				a := getAgg(entry.ModelID)
+				a.hasPrevious = true
+				if previousCovered {
+					var ok bool
+					a.previous, ok = reports.AddMetrics(a.previous, entry.Metrics)
+					if !ok {
+						return ModelsResponse{}, fmt.Errorf("metrics overflow accumulating previous period for model %d", entry.ModelID)
+					}
 				}
 			}
 		}
@@ -235,15 +195,6 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 	} else {
 		limit := min(q.Top.N, len(candidates))
 		seriesModels = candidates[:limit]
-	}
-
-	// 单次响应格数按实际输出序列数计算：top=all 为活跃模型数 + total；top=N 为前 N + other + total。
-	returnedSeries := len(seriesModels) + 1
-	if includeOther {
-		returnedSeries++
-	}
-	if len(buckets)*returnedSeries > MaxCells {
-		return ModelsResponse{}, ErrCellLimitExceeded
 	}
 
 	numBuckets := len(buckets)
@@ -341,7 +292,6 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		Today:       s.Today,
 		DataSince:   s.DataSince,
 		CostBasis:   CostBasisCurrentCatalog,
-		Range:       q.Range,
 		Granularity: q.Granularity,
 		Top:         q.Top.String(),
 		RankBy:      q.RankBy,
@@ -363,11 +313,7 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 	if err := validateModelDetailQuery(q); err != nil {
 		return ModelDetailResponse{}, err
 	}
-	rangeDays, err := RangeDays(q.Range)
-	if err != nil {
-		return ModelDetailResponse{}, err
-	}
-	buckets, err := s.buildBuckets(rangeDays, q.Granularity)
+	buckets, currentStartDate, err := s.buildGranularityBuckets(q.Granularity)
 	if err != nil {
 		return ModelDetailResponse{}, err
 	}
@@ -407,10 +353,6 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 		setColumnarCell(&bucketCols, bi, acc.metrics, formatModelCost(hasPrice, acc.cost))
 	}
 
-	currentStartDate := s.todayDate.AddDate(0, 0, -rangeDays)
-	previousStartDate := s.todayDate.AddDate(0, 0, -2*rangeDays)
-	previousCovered := previousStartDate.Format(dayLayout) >= s.DataSince
-
 	var currentMetrics reports.Metrics
 	var currentCost leaderboard.ExactCost
 	var currentCacheRead int64
@@ -439,21 +381,24 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 	}
 
 	var prevSummary *MetricsSummary
-	if previousCovered {
-		var prevMetrics reports.Metrics
-		for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
-			entry, found := s.findModelDay(d.Format(dayLayout), modelID)
-			if !found {
-				continue
+	if q.Granularity == GranularityDay {
+		previousStartDate := currentStartDate.AddDate(0, 0, -DayWindowCompleteDays)
+		if previousStartDate.Format(dayLayout) >= s.DataSince {
+			var prevMetrics reports.Metrics
+			for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
+				entry, found := s.findModelDay(d.Format(dayLayout), modelID)
+				if !found {
+					continue
+				}
+				var ok bool
+				prevMetrics, ok = reports.AddMetrics(prevMetrics, entry.Metrics)
+				if !ok {
+					return ModelDetailResponse{}, fmt.Errorf("metrics overflow accumulating model %d previous period", modelID)
+				}
 			}
-			var ok bool
-			prevMetrics, ok = reports.AddMetrics(prevMetrics, entry.Metrics)
-			if !ok {
-				return ModelDetailResponse{}, fmt.Errorf("metrics overflow accumulating model %d previous period", modelID)
-			}
+			formatted := formatSummary(prevMetrics)
+			prevSummary = &formatted
 		}
-		formatted := formatSummary(prevMetrics)
-		prevSummary = &formatted
 	}
 
 	return ModelDetailResponse{
@@ -462,7 +407,6 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 		DataSince:    s.DataSince,
 		CostBasis:    CostBasisCurrentCatalog,
 		Model:        modelName,
-		Range:        q.Range,
 		Granularity:  q.Granularity,
 		Starts:       starts,
 		Partial:      partial,
@@ -476,28 +420,48 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 	}, nil
 }
 
-func (s *Snapshot) buildBuckets(rangeDays int, granularity string) ([]timeBucket, error) {
-	startDate := s.todayDate.AddDate(0, 0, -rangeDays)
-	var buckets []timeBucket
-	for cur := startDate; !cur.After(s.todayDate); {
-		var end time.Time
-		switch granularity {
-		case GranularityDay:
-			end = cur
-		case GranularityWeek:
-			// UTC 自然周以周一为起点、周日为终点；首桶按查询起点自然裁切，末桶截断至 today。
-			offsetFromMon := (int(cur.Weekday()) + 6) % 7
-			end = cur.AddDate(0, 0, 6-offsetFromMon)
-		case GranularityMonth:
-			end = time.Date(cur.Year(), cur.Month()+1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
-		default:
-			return nil, fmt.Errorf("%w: invalid granularity", ErrInvalidParameter)
-		}
+func (s *Snapshot) buildGranularityBuckets(granularity string) ([]timeBucket, time.Time, error) {
+	switch granularity {
+	case GranularityDay:
+		buckets, startDate := s.buildDayBuckets(DayWindowCompleteDays)
+		return buckets, startDate, nil
+	case GranularityWeek:
+		buckets, startDate := s.buildWeekBuckets(WeekWindowCompleteWeeks)
+		return buckets, startDate, nil
+	default:
+		return nil, time.Time{}, fmt.Errorf("%w: invalid granularity", ErrInvalidParameter)
+	}
+}
+
+func (s *Snapshot) buildDayBuckets(completeDays int) ([]timeBucket, time.Time) {
+	startDate := s.todayDate.AddDate(0, 0, -completeDays)
+	buckets := make([]timeBucket, 0, completeDays+1)
+	for cur := startDate; !cur.After(s.todayDate); cur = cur.AddDate(0, 0, 1) {
+		ds := cur.Format(dayLayout)
+		buckets = append(buckets, timeBucket{
+			startStr: ds,
+			days:     []string{ds},
+			partial:  cur.Equal(s.todayDate),
+			final:    s.IsDayFinal(ds),
+			covered:  !cur.Before(s.dataSinceDate),
+		})
+	}
+	return buckets, startDate
+}
+
+// buildWeekBuckets 生成最近 completeWeeks 个完整 UTC 自然周 + 本周共 completeWeeks+1 个桶，
+// 每个桶均从 UTC 周一开始（首桶不截断），末桶截止至 today。
+func (s *Snapshot) buildWeekBuckets(completeWeeks int) ([]timeBucket, time.Time) {
+	startDate := mondayOfWeek(s.todayDate).AddDate(0, 0, -completeWeeks*7)
+	buckets := make([]timeBucket, 0, completeWeeks+1)
+	for cur := startDate; !cur.After(s.todayDate); cur = cur.AddDate(0, 0, 7) {
+		end := cur.AddDate(0, 0, 6)
 		if end.After(s.todayDate) {
 			end = s.todayDate
 		}
 		b := timeBucket{
 			startStr: cur.Format(dayLayout),
+			days:     make([]string, 0, 7),
 			partial:  end.Equal(s.todayDate),
 			final:    true,
 			covered:  !end.Before(s.dataSinceDate),
@@ -510,12 +474,13 @@ func (s *Snapshot) buildBuckets(rangeDays int, granularity string) ([]timeBucket
 			}
 		}
 		buckets = append(buckets, b)
-		if len(buckets) > MaxBuckets {
-			return nil, fmt.Errorf("%w: bucket count exceeds %d", ErrInvalidParameter, MaxBuckets)
-		}
-		cur = end.AddDate(0, 0, 1)
 	}
-	return buckets, nil
+	return buckets, startDate
+}
+
+func mondayOfWeek(d time.Time) time.Time {
+	offsetFromMon := (int(d.Weekday()) + 6) % 7
+	return d.AddDate(0, 0, -offsetFromMon)
 }
 
 func (s *Snapshot) findModelDay(day string, modelID int64) (ModelDayEntry, bool) {

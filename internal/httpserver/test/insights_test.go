@@ -238,8 +238,8 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 	// 3. 校验三个接口的 200 JSON、弱 ETag、Cache-Control、HEAD、304、gzip 与无人数字段。
 	for _, path := range []string{
 		"/v1/insights/overview",
-		"/v1/insights/models?range=30d&top=10&rank_by=tokens",
-		"/v1/insights/models/Opus-Alias?range=30d",
+		"/v1/insights/models?granularity=day&top=10&rank_by=tokens",
+		"/v1/insights/models/Opus-Alias?granularity=day",
 	} {
 		// 普通未压缩 GET。
 		recPlain := httptest.NewRecorder()
@@ -325,7 +325,7 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		}
 	}
 
-	// 4. 默认参数与显式写出默认值产生同一 ETag；别名与规范名产生同一 ETag。
+	// 4. 默认参数、显式默认值与忽略的 range 参数产生同一 ETag；别名与规范名产生同一 ETag；不同 granularity 产生不同 ETag。
 	getETag := func(path string) string {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodHead, path, nil)
@@ -336,25 +336,87 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		}
 		return rec.Header().Get("ETag")
 	}
-	if a, b := getETag("/v1/insights/models"), getETag("/v1/insights/models?range=30d&granularity=day&top=10&rank_by=tokens"); a != b {
+	if a, b := getETag("/v1/insights/models"), getETag("/v1/insights/models?granularity=day&top=10&rank_by=tokens"); a != b {
 		t.Fatalf("default vs explicit models ETag mismatch: %q vs %q", a, b)
+	}
+	if a, b := getETag("/v1/insights/models"), getETag("/v1/insights/models?range=30d"); a != b {
+		t.Fatalf("default vs ignored range=30d models ETag mismatch: %q vs %q", a, b)
+	}
+	if a, b := getETag("/v1/insights/models?granularity=day"), getETag("/v1/insights/models?granularity=week"); a == b {
+		t.Fatalf("day vs week models ETag must differ: %q", a)
 	}
 	if a, b := getETag("/v1/insights/models/claude-opus"), getETag("/v1/insights/models/Opus-Alias"); a != b {
 		t.Fatalf("canonical vs alias model detail ETag mismatch: %q vs %q", a, b)
 	}
+	if a, b := getETag("/v1/insights/models/claude-opus"), getETag("/v1/insights/models/claude-opus?range=30d"); a != b {
+		t.Fatalf("default vs ignored range=30d model detail ETag mismatch: %q vs %q", a, b)
+	}
 
-	// 5. 400 invalid_parameter（含坏查询串、重复参数）与 404 model_not_found 错误信封（带 CORS，不写 ETag）。
+	// 校验响应字段：回显 granularity（及 models 的 top/rank_by），不包含 range；day 返回 31 桶，week 返回 53 个周一桶。
+	{
+		recDay := httptest.NewRecorder()
+		reqDay := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=30d", nil)
+		reqDay.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(recDay, reqDay)
+		if recDay.Code != http.StatusOK {
+			t.Fatalf("GET /v1/insights/models?range=30d status=%d", recDay.Code)
+		}
+		var rawDay map[string]any
+		if err := json.Unmarshal(recDay.Body.Bytes(), &rawDay); err != nil {
+			t.Fatal(err)
+		}
+		if _, hasRange := rawDay["range"]; hasRange {
+			t.Fatalf("models response must omit range field: %v", rawDay["range"])
+		}
+		if rawDay["granularity"] != "day" || rawDay["top"] != "10" || rawDay["rank_by"] != "tokens" {
+			t.Fatalf("models day echo mismatch: gran=%v top=%v rank_by=%v", rawDay["granularity"], rawDay["top"], rawDay["rank_by"])
+		}
+		if starts, ok := rawDay["starts"].([]any); !ok || len(starts) != 31 {
+			t.Fatalf("models day starts len = %d, want 31", len(starts))
+		}
+
+		recWeek := httptest.NewRecorder()
+		reqWeek := httptest.NewRequest(http.MethodGet, "/v1/insights/models/claude-opus?granularity=week", nil)
+		reqWeek.RemoteAddr = "198.51.100.10:1234"
+		router.ServeHTTP(recWeek, reqWeek)
+		if recWeek.Code != http.StatusOK {
+			t.Fatalf("GET model detail week status=%d", recWeek.Code)
+		}
+		var rawDetail map[string]any
+		if err := json.Unmarshal(recWeek.Body.Bytes(), &rawDetail); err != nil {
+			t.Fatal(err)
+		}
+		if _, hasRange := rawDetail["range"]; hasRange {
+			t.Fatalf("model detail response must omit range field: %v", rawDetail["range"])
+		}
+		if rawDetail["granularity"] != "week" || rawDetail["previous"] != nil {
+			t.Fatalf("model detail week mismatch: gran=%v prev=%v", rawDetail["granularity"], rawDetail["previous"])
+		}
+		starts, ok := rawDetail["starts"].([]any)
+		if !ok || len(starts) != 53 {
+			t.Fatalf("model detail week starts len = %d, want 53", len(starts))
+		}
+		for i, item := range starts {
+			d, err := time.Parse("2006-01-02", item.(string))
+			if err != nil || d.Weekday() != time.Monday {
+				t.Fatalf("model detail week bucket %d start %v is not Monday", i, item)
+			}
+		}
+	}
+
+	// 5. 400 invalid_parameter（含坏查询串、重复参数、已移除的 month 粒度）与 404 model_not_found 错误信封（带 CORS，不写 ETag）。
 	for _, tc := range []struct {
 		path   string
 		status int
 		code   string
 	}{
-		{"/v1/insights/models?range=7d", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models?granularity=month", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?top=51", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?rank_by=ttft", http.StatusBadRequest, "invalid_parameter"},
-		{"/v1/insights/models?top=all;range=90d", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models?top=all;x=1", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?granularity=%ZZ", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?top=10&top=10", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/claude-opus?granularity=month", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models/claude-opus?granularity=hour", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models/claude-opus?granularity=day;x=1", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models/claude-opus?granularity=%ZZ", http.StatusBadRequest, "invalid_parameter"},
@@ -397,8 +459,8 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 	}
 }
 
-func TestInsightsCellLimitOverHTTP(t *testing.T) {
-	// 2 个基础模型 + 148 个额外模型 = 150 个活跃模型；1y + day = 366 桶。
+func TestInsightsWeekTopAllManyModelsAndWildcardIfNoneMatch(t *testing.T) {
+	// 2 个基础模型 + 148 个额外模型 = 150 个活跃模型；不再设单次格数上限，week + top=all 返回 200，If-None-Match: * 直接返回 304。
 	_, _, snap := seedInsightsFixture(t, 148)
 	src := &staticInsightsSource{snap: snap}
 
@@ -411,33 +473,34 @@ func TestInsightsCellLimitOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// top=all + 1y + day 超出 50,000 格 -> 400 invalid_parameter（含 If-None-Match: * 也不得误返 304）。
-	for _, inm := range []string{"", "*"} {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=1y&granularity=day&top=all", nil)
-		req.RemoteAddr = "198.51.100.11:1234"
-		if inm != "" {
-			req.Header.Set("If-None-Match", inm)
-		}
-		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("cell-limit exceeded (If-None-Match=%q): status=%d, want 400; body=%q", inm, rec.Code, rec.Body.String())
-		}
-		if rec.Header().Get("ETag") != "" {
-			t.Fatalf("400 cell-limit response must not emit ETag")
-		}
-		if !strings.Contains(rec.Body.String(), "invalid_parameter") || !strings.Contains(strings.ToLower(rec.Body.String()), "granularity") {
-			t.Fatalf("400 cell-limit response missing code or granularity hint: %q", rec.Body.String())
-		}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/insights/models?granularity=week&top=all", nil)
+	req.RemoteAddr = "198.51.100.11:1234"
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("week+top=all with 150 models: status=%d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	var decoded insights.ModelsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded.Starts) != 53 || len(decoded.Series) != 150 || decoded.Other != nil {
+		t.Fatalf("unexpected week+top=all payload: starts=%d series=%d other=%v", len(decoded.Starts), len(decoded.Series), decoded.Other)
 	}
 
-	// top=10 + 1y + day 不受总模型数 150 影响 -> 200 OK。
-	rec10 := httptest.NewRecorder()
-	req10 := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=1y&granularity=day&top=10", nil)
-	req10.RemoteAddr = "198.51.100.11:1234"
-	router.ServeHTTP(rec10, req10)
-	if rec10.Code != http.StatusOK {
-		t.Fatalf("1y+day+top=10 status=%d, want 200; body=%q", rec10.Code, rec10.Body.String())
+	for _, path := range []string{
+		"/v1/insights/overview",
+		"/v1/insights/models?granularity=week&top=all",
+		"/v1/insights/models/claude-opus?granularity=week",
+	} {
+		recStar := httptest.NewRecorder()
+		reqStar := httptest.NewRequest(http.MethodGet, path, nil)
+		reqStar.RemoteAddr = "198.51.100.11:1234"
+		reqStar.Header.Set("If-None-Match", "*")
+		router.ServeHTTP(recStar, reqStar)
+		if recStar.Code != http.StatusNotModified {
+			t.Fatalf("If-None-Match: * on %s status=%d, want 304", path, recStar.Code)
+		}
 	}
 }
 
@@ -519,7 +582,7 @@ func TestInsightsConcurrencyLimitBusyAnd304Bypass(t *testing.T) {
 		go func() {
 			defer doneWG.Done()
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/v1/insights/models?range=30d", nil)
+			req := httptest.NewRequest(http.MethodGet, "/v1/insights/models?granularity=day", nil)
 			req.RemoteAddr = "198.51.100.12:1234"
 			router.ServeHTTP(rec, req)
 			if rec.Code == http.StatusOK {
@@ -645,7 +708,7 @@ func TestInsightsComputeSlotReleasedBeforeResponseWrite(t *testing.T) {
 		}()
 	}
 	launchSlowWriter("/v1/insights/overview", started1, release1)
-	launchSlowWriter("/v1/insights/models?range=30d", started2, release2)
+	launchSlowWriter("/v1/insights/models?granularity=day", started2, release2)
 	defer func() {
 		select {
 		case <-release1:
@@ -673,8 +736,8 @@ func TestInsightsComputeSlotReleasedBeforeResponseWrite(t *testing.T) {
 
 	for _, path := range []string{
 		"/v1/insights/overview",
-		"/v1/insights/models?range=30d",
-		"/v1/insights/models/claude-opus?range=30d",
+		"/v1/insights/models?granularity=day",
+		"/v1/insights/models/claude-opus?granularity=day",
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)

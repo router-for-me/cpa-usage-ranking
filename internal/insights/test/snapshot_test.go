@@ -24,7 +24,8 @@ const sampleCatalogJSON = `{
 func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testing.T) {
 	ctx := context.Background()
 	// today = 2026-12-05, closed_before_day = 2026-12-04（04 与 05 处于可写窗口，03 及之前已封窗）。
-	// since_day 设在 2024-01-01，以验证 first_seen 可读取 731 天窗口之外的历史 model_daily_stats。
+	// 371 天快照窗口为 [2025-11-30 .. 2026-12-05]；since_day 设在 2024-01-01，
+	// 以验证 first_seen 可读取 371 天窗口之外的历史 model_daily_stats。
 	db := openInsightsDB(t, "2024-01-01", "2026-12-04")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
 	opusID, _ := reg.CanonicalID("claude-opus")
@@ -33,9 +34,16 @@ func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testin
 	insertSeat(t, db, 1, 1001)
 	insertSeat(t, db, 2, 1002)
 
-	// 1. 超过 731 天前的历史汇总日：不进入 731 天日数据，但应贡献 first_seen。
+	// 1. 超过 371 天前的历史汇总日（含窗口外紧邻日 2025-11-29）：不进入 371 天日数据，但应贡献 first_seen；
+	//    窗口起点当天（2025-11-30，today - 370）必须加载。
 	insertSummarizedDay(t, db, "2024-02-15", map[int64]reports.Metrics{
 		opusID: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
+	})
+	insertSummarizedDay(t, db, "2025-11-29", map[int64]reports.Metrics{
+		opusID: {TotalTokens: 1111, InputTokens: 600, OutputTokens: 511, RequestCount: 1, SuccessCount: 1},
+	})
+	insertSummarizedDay(t, db, "2025-11-30", map[int64]reports.Metrics{
+		opusID: {TotalTokens: 2222, InputTokens: 1200, OutputTokens: 1022, RequestCount: 2, SuccessCount: 2},
 	})
 
 	// 2. 已汇总且仍残留 daily_stats 的封窗日（2026-12-02）：必须跳过残留明细，不重复计数，且 final=true。
@@ -72,9 +80,15 @@ func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testin
 		t.Fatal(err)
 	}
 
-	// 超过 731 天的 2024-02-15 不应装入 Days 内存表，但 first_seen 必须记录 2024-02-15。
+	// 超过 371 天的 2024-02-15 与 2025-11-29 不应装入 Days 内存表，窗口首日 2025-11-30 必须加载，且 first_seen 记录 2024-02-15。
 	if _, exists := snap.Days["2024-02-15"]; exists {
-		t.Fatal("day older than 731-day window should not be loaded into Snapshot.Days")
+		t.Fatal("day older than 371-day window should not be loaded into Snapshot.Days")
+	}
+	if _, exists := snap.Days["2025-11-29"]; exists {
+		t.Fatal("day 371 days before today should be outside the 371-day inclusive window")
+	}
+	if dStart := snap.Days["2025-11-30"]; dStart == nil || dStart.Total.TotalTokens != 2222 {
+		t.Fatalf("first day of 371-day window (2025-11-30) missing or wrong: %+v", dStart)
 	}
 	if snap.FirstSeen[opusID] != "2024-02-15" {
 		t.Fatalf("claude-opus first_seen = %q, want 2024-02-15", snap.FirstSeen[opusID])

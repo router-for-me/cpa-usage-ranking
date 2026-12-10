@@ -166,15 +166,9 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 			return
 		}
 		etag := snap.ModelsETag(query)
-		if matched, wildcard := parseIfNoneMatch(c.Request.Header, etag); matched {
+		if matched, wildcard := parseIfNoneMatch(c.Request.Header, etag); matched || wildcard {
 			writeNotModified(c, etag)
 			return
-		} else if wildcard {
-			// If-None-Match: * 仅对不超单次格数上限的合法请求返回 304。
-			if exceeded, checkErr := snap.ModelsExceedsCellLimit(query); checkErr == nil && !exceeded {
-				writeNotModified(c, etag)
-				return
-			}
 		}
 		encoded, err, ok := computeEncoded(c, func() (any, error) {
 			return snap.BuildModels(query)
@@ -183,9 +177,6 @@ func MountInsightsWithOptions(router *gin.Engine, source InsightsSource, publicR
 			return
 		}
 		switch {
-		case errors.Is(err, insights.ErrCellLimitExceeded):
-			writeError(c, http.StatusBadRequest, "invalid_parameter", "Requested result exceeds cell limit; use a coarser granularity or smaller top")
-			return
 		case errors.Is(err, insights.ErrInvalidParameter):
 			writeError(c, http.StatusBadRequest, "invalid_parameter", "Invalid insights query parameter")
 			return
