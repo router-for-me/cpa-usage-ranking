@@ -14,7 +14,7 @@ All paths are relative to the deployment's HTTPS origin (for example `https://ra
 | `POST` | `/v1/clients/register/complete` | Same `Bearer <secret>` | Complete registration after GitHub authorization (syncs display name, GitHub `avatar_url`, and explicit fallback `avatar_id`) |
 | `POST` | `/v1/clients/withdraw` | Registered `Bearer <secret>` | Withdraw the entire seat |
 | `PUT` | `/v1/clients/report/{utc_day}` | Registered `Bearer <secret>` | Atomically replace the seat's full cumulative snapshot for one UTC day |
-| `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | None | Fetch the latest published Top-100 leaderboard cache (public read-only CORS enabled) |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | None | Fetch the latest published Top-100 leaderboard cache (public read-only CORS and optional `gzip` enabled) |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/models` | None | Fetch the active canonical model, alias, and reference-price catalog (`ETag` / `304`, public read-only CORS enabled) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the built-in fallback avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch a fallback avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
@@ -309,6 +309,7 @@ GET /v1/leaderboards/{board}/{period}
 - `board`: `overall`, `usage`, `cost`, `cache`, `success`, `ttft`
 - `period`: `today`, `yesterday`, `week` (previous complete Monday-start UTC week), `month` (previous complete UTC calendar month), `year` (current UTC year), `all` (all-time)
 - Supports `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), emitting anonymous read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`, `Access-Control-Expose-Headers: ETag, Retry-After`) so third-party browser dashboards can fetch standings directly. Shares the public read-only API rate limit (`429 public_read_rate_limited` with `Retry-After` and CORS headers) with `/v1/models`.
+- Supports optional `gzip` response compression: `GET` responses of at least `1,024` bytes are compressed when the client sends `Accept-Encoding: gzip` (with non-zero `q`), and `Vary: Accept-Encoding` is always emitted on `GET`/`HEAD`. Requests without `Accept-Encoding: gzip` receive unchanged uncompressed JSON.
 - Extra URL query parameters are ignored (there is no pagination or model filter).
 - `client_id`, `avatar_id`, and `metric` are decimal strings (`usage` is an integer; other metrics have two decimal places); `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` or `null`); `rank` is an integer with competition ranking (`1, 1, 3`). Only `overall` entries include a `details` object (`total_tokens`, `request_count`, `success_rate`, `cache_read_rate`, `ttft_mean_ms`, `latency_mean_ms`).
 - Every entry includes `reporting_clients`: the seat’s distinct public panel slugs in lexical order, or `[]` if none have been reported. These describe the seat, not which panel contributed usage in the selected period.
@@ -323,7 +324,7 @@ GET /v1/leaderboards/{board}/{period}
 ### Fetching the Model Catalog
 
 - `GET` / `HEAD` / `OPTIONS /v1/models` returns the active model catalog JSON verbatim from memory (same schema as `config/models.json`, including `currency`, `price_unit`, and `models` with canonical `model_name`, `alias`, and optional reference `prices`) without disk or SQLite reads.
-- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers. Shares the public read-only API rate limit with `/v1/leaderboards/*` (`GET` and `HEAD`, including `304`, count; `OPTIONS` does not). See [Model, Avatar, and Brand Catalogs](catalogs.md#model-catalog).
+- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers. Served uncompressed to preserve exact bytes, strong `ETag`, `304`, and `Range` semantics. Shares the public read-only API rate limit with `/v1/leaderboards/*` (`GET` and `HEAD`, including `304`, count; `OPTIONS` does not). See [Model, Avatar, and Brand Catalogs](catalogs.md#model-catalog).
 
 ### Completion Signals vs. Non-Guarantees
 

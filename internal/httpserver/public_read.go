@@ -67,6 +67,14 @@ func (p *PublicRead) Mount(router *gin.Engine, path string, handlers ...gin.Hand
 	mountExact(router, http.MethodOptions, path, p.options)
 }
 
+// MountCompressed 在 Mount 基础上额外启用可选 gzip 压缩，供排行榜及后续 Insights 路由复用。
+func (p *PublicRead) MountCompressed(router *gin.Engine, path string, handlers ...gin.HandlerFunc) {
+	chain := make([]gin.HandlerFunc, 0, len(handlers)+1)
+	chain = append(chain, gzipResponse())
+	chain = append(chain, handlers...)
+	p.Mount(router, path, chain...)
+}
+
 func (p *PublicRead) options(c *gin.Context) {
 	setPublicReadCORS(c)
 	c.Status(http.StatusNoContent)

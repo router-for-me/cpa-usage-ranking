@@ -66,6 +66,6 @@ func MountLeaderboards(router *gin.Engine, source leaderboardCache, publicRead *
 			Entries     json.RawMessage `json:"entries"`
 		}{board, period, entry.Start, end, entry.GeneratedAt, boards[board]})
 	}
-	publicRead.Mount(router, "/v1/leaderboards/:board/:period", serve)
+	publicRead.MountCompressed(router, "/v1/leaderboards/:board/:period", serve)
 	return nil
 }
