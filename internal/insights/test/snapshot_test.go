@@ -15,9 +15,9 @@ const sampleCatalogJSON = `{
 	"currency": "USD",
 	"price_unit": "per_million_tokens",
 	"models": [
-		{"model_name": "claude-opus", "alias": ["opus-latest"], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
-		{"model_name": "gpt-5.4-pro", "alias": ["gpt-5.4-pro-2026-03-05"], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}},
-		{"model_name": "glm-5.4", "alias": [], "prices": {"default": {"input": null, "output": null, "cache_read": null, "cache_write": null}}}
+		{"model_name": "model-alpha", "alias": ["model-alpha-latest"], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
+		{"model_name": "model-nocache", "alias": ["model-nocache-dated"], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}},
+		{"model_name": "model-unpriced", "alias": [], "prices": {"default": {"input": null, "output": null, "cache_read": null, "cache_write": null}}}
 	]
 }`
 
@@ -28,8 +28,8 @@ func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testin
 	// 以验证 first_seen 可读取 371 天窗口之外的历史 model_daily_stats。
 	db := openInsightsDB(t, "2024-01-01", "2026-12-04")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
-	opusID, _ := reg.CanonicalID("claude-opus")
-	proID, _ := reg.CanonicalID("gpt-5.4-pro")
+	alphaID, _ := reg.CanonicalID("model-alpha")
+	proID, _ := reg.CanonicalID("model-nocache")
 
 	insertSeat(t, db, 1, 1001)
 	insertSeat(t, db, 2, 1002)
@@ -37,29 +37,29 @@ func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testin
 	// 1. 超过 371 天前的历史汇总日（含窗口外紧邻日 2025-11-29）：不进入 371 天日数据，但应贡献 first_seen；
 	//    窗口起点当天（2025-11-30，today - 370）必须加载。
 	insertSummarizedDay(t, db, "2024-02-15", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
+		alphaID: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
 	})
 	insertSummarizedDay(t, db, "2025-11-29", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 1111, InputTokens: 600, OutputTokens: 511, RequestCount: 1, SuccessCount: 1},
+		alphaID: {TotalTokens: 1111, InputTokens: 600, OutputTokens: 511, RequestCount: 1, SuccessCount: 1},
 	})
 	insertSummarizedDay(t, db, "2025-11-30", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 2222, InputTokens: 1200, OutputTokens: 1022, RequestCount: 2, SuccessCount: 2},
+		alphaID: {TotalTokens: 2222, InputTokens: 1200, OutputTokens: 1022, RequestCount: 2, SuccessCount: 2},
 	})
 
 	// 2. 已汇总且仍残留 daily_stats 的封窗日（2026-12-02）：必须跳过残留明细，不重复计数，且 final=true。
 	insertSummarizedDay(t, db, "2026-12-02", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 5000, InputTokens: 3000, OutputTokens: 2000, RequestCount: 10, SuccessCount: 10, TTFTSumMS: 100, TTFTSamples: 10, LatencySumMS: 500, LatencySamples: 10},
+		alphaID: {TotalTokens: 5000, InputTokens: 3000, OutputTokens: 2000, RequestCount: 10, SuccessCount: 10, TTFTSumMS: 100, TTFTSamples: 10, LatencySumMS: 500, LatencySamples: 10},
 	})
 	insertUnsummarizedSeatDay(t, db, "2026-12-02", 1, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 999999, InputTokens: 999999, RequestCount: 99, SuccessCount: 99},
+		alphaID: {TotalTokens: 999999, InputTokens: 999999, RequestCount: 99, SuccessCount: 99},
 	})
 
 	// 3. 已封窗但尚未汇总的日期（2026-12-03）：从 daily_stats 聚合，但 final 必须仍为 false。
 	insertUnsummarizedSeatDay(t, db, "2026-12-03", 1, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 2000, InputTokens: 1200, OutputTokens: 800, RequestCount: 4, SuccessCount: 4},
+		alphaID: {TotalTokens: 2000, InputTokens: 1200, OutputTokens: 800, RequestCount: 4, SuccessCount: 4},
 	})
 	insertUnsummarizedSeatDay(t, db, "2026-12-03", 2, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 3000, InputTokens: 1800, OutputTokens: 1200, RequestCount: 6, SuccessCount: 5},
+		alphaID: {TotalTokens: 3000, InputTokens: 1800, OutputTokens: 1200, RequestCount: 6, SuccessCount: 5},
 	})
 
 	// 4. 昨天（2026-12-04）与今天（2026-12-05）：未封窗，从 daily_stats 聚合。
@@ -67,7 +67,7 @@ func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testin
 		proID: {TotalTokens: 4000, InputTokens: 3000, OutputTokens: 1000, RequestCount: 5, SuccessCount: 5},
 	})
 	insertUnsummarizedSeatDay(t, db, "2026-12-05", 1, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 1500, InputTokens: 1000, OutputTokens: 500, RequestCount: 3, SuccessCount: 3},
+		alphaID: {TotalTokens: 1500, InputTokens: 1000, OutputTokens: 500, RequestCount: 3, SuccessCount: 3},
 	})
 
 	// 5. 已封窗空日（2026-12-01）：仅有空 daily_reports（无 daily_stats）且无 model_daily_stats，应按零用量定型（final=true）。
@@ -90,11 +90,11 @@ func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testin
 	if dStart := snap.Days["2025-11-30"]; dStart == nil || dStart.Total.TotalTokens != 2222 {
 		t.Fatalf("first day of 371-day window (2025-11-30) missing or wrong: %+v", dStart)
 	}
-	if snap.FirstSeen[opusID] != "2024-02-15" {
-		t.Fatalf("claude-opus first_seen = %q, want 2024-02-15", snap.FirstSeen[opusID])
+	if snap.FirstSeen[alphaID] != "2024-02-15" {
+		t.Fatalf("model-alpha first_seen = %q, want 2024-02-15", snap.FirstSeen[alphaID])
 	}
 	if snap.FirstSeen[proID] != "2026-12-04" {
-		t.Fatalf("gpt-5.4-pro first_seen = %q, want 2026-12-04", snap.FirstSeen[proID])
+		t.Fatalf("model-nocache first_seen = %q, want 2026-12-04", snap.FirstSeen[proID])
 	}
 
 	// 2026-12-02 必须仅取 model_daily_stats（5000 tokens），不得叠加残留 daily_stats（999999）。
@@ -138,7 +138,7 @@ func TestReadSnapshotSkipsResidualDailyStatsAndTracksFinalAndFirstSeen(t *testin
 	}
 	assertNoHeadcountFields(t, mr)
 	dq, _ := insights.ParseModelDetailQuery(nil)
-	dr, err := snap.BuildModelDetail(opusID, "claude-opus", dq)
+	dr, err := snap.BuildModelDetail(alphaID, "model-alpha", dq)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,9 +149,9 @@ func TestServiceRetainsPreviousSnapshotOnRefreshFailure(t *testing.T) {
 	ctx := context.Background()
 	db := openInsightsDB(t, "2026-11-29", "2026-12-01")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
-	opusID, _ := reg.CanonicalID("claude-opus")
+	alphaID, _ := reg.CanonicalID("model-alpha")
 	insertSummarizedDay(t, db, "2026-11-30", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 12345, InputTokens: 10000, OutputTokens: 2345, RequestCount: 7, SuccessCount: 7},
+		alphaID: {TotalTokens: 12345, InputTokens: 10000, OutputTokens: 2345, RequestCount: 7, SuccessCount: 7},
 	})
 
 	now := utcTime("2026-12-02T10:00:00Z")
@@ -204,9 +204,9 @@ func TestServiceRunStaggeredAndRequestRefresh(t *testing.T) {
 	ctx := context.Background()
 	db := openInsightsDB(t, "2026-11-29", "2026-12-01")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
-	opusID, _ := reg.CanonicalID("claude-opus")
+	alphaID, _ := reg.CanonicalID("model-alpha")
 	insertSummarizedDay(t, db, "2026-11-30", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
+		alphaID: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
 	})
 
 	opts := insights.DefaultOptions()
@@ -251,7 +251,7 @@ func TestServiceRunStaggeredAndRequestRefresh(t *testing.T) {
 	// 写入新数据并发送 RequestRefresh，应触发异步更新并改变 ETag。
 	insertSeat(t, db, 1, 1001)
 	insertUnsummarizedSeatDay(t, db, "2026-12-02", 1, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 500, InputTokens: 300, OutputTokens: 200, RequestCount: 1, SuccessCount: 1},
+		alphaID: {TotalTokens: 500, InputTokens: 300, OutputTokens: 200, RequestCount: 1, SuccessCount: 1},
 	})
 	svc.RequestRefresh()
 

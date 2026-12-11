@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,27 +21,27 @@ func TestBucketingDayAndWeekMondayStartCrossYearAndLeapYear(t *testing.T) {
 	// - week：最近 52 个完整周 + 本周 = 53 桶，首桶从 2025-01-13（周一）起，末桶 2026-01-12（周一），无截断首桶。
 	db := openInsightsDB(t, "2024-01-01", "2026-01-14")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
-	opusID, _ := reg.CanonicalID("claude-opus")
+	alphaID, _ := reg.CanonicalID("model-alpha")
 
 	// 往 53 周首桶周一、30 天首日、跨年两日、昨天和今天写入数据。
 	insertSummarizedDay(t, db, "2025-01-13", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 50, InputTokens: 30, OutputTokens: 20, RequestCount: 1, SuccessCount: 1},
+		alphaID: {TotalTokens: 50, InputTokens: 30, OutputTokens: 20, RequestCount: 1, SuccessCount: 1},
 	})
 	insertSummarizedDay(t, db, "2025-12-16", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 100, InputTokens: 60, OutputTokens: 40, RequestCount: 1, SuccessCount: 1},
+		alphaID: {TotalTokens: 100, InputTokens: 60, OutputTokens: 40, RequestCount: 1, SuccessCount: 1},
 	})
 	insertSummarizedDay(t, db, "2025-12-31", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 200, InputTokens: 120, OutputTokens: 80, RequestCount: 2, SuccessCount: 2},
+		alphaID: {TotalTokens: 200, InputTokens: 120, OutputTokens: 80, RequestCount: 2, SuccessCount: 2},
 	})
 	insertSummarizedDay(t, db, "2026-01-01", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 300, InputTokens: 180, OutputTokens: 120, RequestCount: 3, SuccessCount: 3},
+		alphaID: {TotalTokens: 300, InputTokens: 180, OutputTokens: 120, RequestCount: 3, SuccessCount: 3},
 	})
 	insertSeat(t, db, 1, 1001)
 	insertUnsummarizedSeatDay(t, db, "2026-01-14", 1, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 400, InputTokens: 240, OutputTokens: 160, RequestCount: 4, SuccessCount: 4},
+		alphaID: {TotalTokens: 400, InputTokens: 240, OutputTokens: 160, RequestCount: 4, SuccessCount: 4},
 	})
 	insertUnsummarizedSeatDay(t, db, "2026-01-15", 1, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 500, InputTokens: 300, OutputTokens: 200, RequestCount: 5, SuccessCount: 5},
+		alphaID: {TotalTokens: 500, InputTokens: 300, OutputTokens: 200, RequestCount: 5, SuccessCount: 5},
 	})
 
 	snap, err := insights.ReadSnapshot(ctx, db.Reader, reg, utcTime("2026-01-15T06:00:00Z"))
@@ -105,7 +102,7 @@ func TestBucketingDayAndWeekMondayStartCrossYearAndLeapYear(t *testing.T) {
 		t.Fatalf("week models summary = %+v, want current=1050 previous=nil", resWeek.Models)
 	}
 	dqWeek, _ := insights.ParseModelDetailQuery(url.Values{"granularity": {"week"}})
-	detailWeek, err := snap.BuildModelDetail(opusID, "claude-opus", dqWeek)
+	detailWeek, err := snap.BuildModelDetail(alphaID, "model-alpha", dqWeek)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,15 +309,15 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	ctx := context.Background()
 	db := openInsightsDB(t, "2026-11-01", "2026-12-01")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
-	glmID, _ := reg.CanonicalID("glm-5.4")      // 缺价模型，完整日有用量
-	opusID, _ := reg.CanonicalID("claude-opus") // 有价格模型，仅今天有用量
+	unpricedID, _ := reg.CanonicalID("model-unpriced") // 缺价模型，完整日有用量
+	alphaID, _ := reg.CanonicalID("model-alpha")       // 有价格模型，仅今天有用量
 
 	insertSummarizedDay(t, db, "2026-11-30", map[int64]reports.Metrics{
-		glmID: {TotalTokens: 500_000, InputTokens: 300_000, OutputTokens: 200_000, RequestCount: 10, SuccessCount: 10},
+		unpricedID: {TotalTokens: 500_000, InputTokens: 300_000, OutputTokens: 200_000, RequestCount: 10, SuccessCount: 10},
 	})
 	insertSeat(t, db, 1, 1001)
 	insertUnsummarizedSeatDay(t, db, "2026-12-02", 1, map[int64]reports.Metrics{
-		opusID: {TotalTokens: 1_000_000, InputTokens: 600_000, OutputTokens: 400_000, RequestCount: 20, SuccessCount: 20},
+		alphaID: {TotalTokens: 1_000_000, InputTokens: 600_000, OutputTokens: 400_000, RequestCount: 20, SuccessCount: 20},
 	})
 
 	snap, err := insights.ReadSnapshot(ctx, db.Reader, reg, utcTime("2026-12-02T12:00:00Z"))
@@ -328,7 +325,7 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. rank_by=cost&top=1：仅今天出现的有价模型 claude-opus 不得挤掉完整日有用量的缺价模型 glm-5.4。
+	// 1. rank_by=cost&top=1：仅今天出现的有价模型 model-alpha 不得挤掉完整日有用量的缺价模型 model-unpriced。
 	qTop1, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"1"}})
 	if err != nil {
 		t.Fatal(err)
@@ -337,8 +334,8 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resTop1.Series) != 1 || resTop1.Series[0].Model != "glm-5.4" {
-		t.Fatalf("rank_by=cost&top=1 series = %+v, want [glm-5.4]", resTop1.Series)
+	if len(resTop1.Series) != 1 || resTop1.Series[0].Model != "model-unpriced" {
+		t.Fatalf("rank_by=cost&top=1 series = %+v, want [model-unpriced]", resTop1.Series)
 	}
 	last := len(resTop1.Starts) - 1
 	if strVal(resTop1.Other.TotalTokens[last]) != "1000000" || strVal(resTop1.Total.TotalTokens[last]) != "1000000" {
@@ -349,7 +346,7 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 		assertColumnConservation(t, resTop1, i)
 	}
 
-	// 2. 数字 top 大于完整日模型数（top=10）：仍只选完整日有用量的模型，不包含今天才出现的 claude-opus。
+	// 2. 数字 top 大于完整日模型数（top=10）：仍只选完整日有用量的模型，不包含今天才出现的 model-alpha。
 	qTop10, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"10"}})
 	if err != nil {
 		t.Fatal(err)
@@ -358,11 +355,11 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resTop10.Series) != 1 || resTop10.Series[0].Model != "glm-5.4" {
-		t.Fatalf("rank_by=cost&top=10 series = %+v, want only complete-day [glm-5.4]", resTop10.Series)
+	if len(resTop10.Series) != 1 || resTop10.Series[0].Model != "model-unpriced" {
+		t.Fatalf("rank_by=cost&top=10 series = %+v, want only complete-day [model-unpriced]", resTop10.Series)
 	}
 
-	// 3. top=all：仍包含今天活跃的 claude-opus，other 为 null，且完整日模型排在前面。
+	// 3. top=all：仍包含今天活跃的 model-alpha，other 为 null，且完整日模型排在前面。
 	qAll, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"all"}})
 	if err != nil {
 		t.Fatal(err)
@@ -371,7 +368,7 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resAll.Other != nil || len(resAll.Series) != 2 || resAll.Series[0].Model != "glm-5.4" || resAll.Series[1].Model != "claude-opus" {
+	if resAll.Other != nil || len(resAll.Series) != 2 || resAll.Series[0].Model != "model-unpriced" || resAll.Series[1].Model != "model-alpha" {
 		t.Fatalf("rank_by=cost&top=all series=%+v other=%v", resAll.Series, resAll.Other)
 	}
 	for i := range resAll.Starts {
@@ -447,9 +444,9 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	// 场景 A：data_since = 2026-11-29（早于 data_since 的日子必须全为 null，且 previous 为 null）。
 	dbA := openInsightsDB(t, "2026-11-29", "2026-12-01")
 	regA := registerCatalog(t, dbA, sampleCatalogJSON)
-	opusA, _ := regA.CanonicalID("claude-opus")
+	alphaA, _ := regA.CanonicalID("model-alpha")
 	insertSummarizedDay(t, dbA, "2026-11-30", map[int64]reports.Metrics{
-		opusA: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
+		alphaA: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
 	})
 	snapA, err := insights.ReadSnapshot(ctx, dbA.Reader, regA, utcTime("2026-12-02T12:00:00Z"))
 	if err != nil {
@@ -496,17 +493,17 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	}
 
 	// 场景 B：data_since 仅晚于 previousStart 一天（2026-10-04 vs previousStart=2026-10-03），
-	// 上期覆盖不全时 previous 仍必须为 null，但上期与 data_since 相交日期（2026-10-10）有用量的 gpt-5.4-pro
+	// 上期覆盖不全时 previous 仍必须为 null，但上期与 data_since 相交日期（2026-10-10）有用量的 model-nocache
 	// 仍须进入 models[]（current 为零值、previous 为 null），且不得进入 series。
 	dbB := openInsightsDB(t, "2026-10-04", "2026-12-01")
 	regB := registerCatalog(t, dbB, sampleCatalogJSON)
-	opusB, _ := regB.CanonicalID("claude-opus")
-	proB, _ := regB.CanonicalID("gpt-5.4-pro")
+	alphaB, _ := regB.CanonicalID("model-alpha")
+	proB, _ := regB.CanonicalID("model-nocache")
 	insertSummarizedDay(t, dbB, "2026-10-10", map[int64]reports.Metrics{
 		proB: {TotalTokens: 500, InputTokens: 300, OutputTokens: 200, RequestCount: 1, SuccessCount: 1},
 	})
 	insertSummarizedDay(t, dbB, "2026-11-20", map[int64]reports.Metrics{
-		opusB: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
+		alphaB: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
 	})
 	snapB, err := insights.ReadSnapshot(ctx, dbB.Reader, regB, utcTime("2026-12-02T12:00:00Z"))
 	if err != nil {
@@ -519,18 +516,18 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if len(resB.Models) != 2 {
 		t.Fatalf("partial previous coverage models[] len = %d, want 2: %+v", len(resB.Models), resB.Models)
 	}
-	if resB.Models[0].Model != "claude-opus" || resB.Models[0].Current.TotalTokens != "1000" || resB.Models[0].Previous != nil {
-		t.Fatalf("partial previous coverage claude-opus = %+v", resB.Models[0])
+	if resB.Models[0].Model != "model-alpha" || resB.Models[0].Current.TotalTokens != "1000" || resB.Models[0].Previous != nil {
+		t.Fatalf("partial previous coverage model-alpha = %+v", resB.Models[0])
 	}
-	if resB.Models[1].Model != "gpt-5.4-pro" || resB.Models[1].Current.TotalTokens != "0" || resB.Models[1].Current.RequestCount != "0" || resB.Models[1].Previous != nil || strVal(resB.Models[1].FirstSeen) != "2026-10-10" {
-		t.Fatalf("partial previous coverage previous-only gpt-5.4-pro = %+v", resB.Models[1])
+	if resB.Models[1].Model != "model-nocache" || resB.Models[1].Current.TotalTokens != "0" || resB.Models[1].Current.RequestCount != "0" || resB.Models[1].Previous != nil || strVal(resB.Models[1].FirstSeen) != "2026-10-10" {
+		t.Fatalf("partial previous coverage previous-only model-nocache = %+v", resB.Models[1])
 	}
-	if len(resB.Series) != 1 || resB.Series[0].Model != "claude-opus" {
+	if len(resB.Series) != 1 || resB.Series[0].Model != "model-alpha" {
 		t.Fatalf("previous-only model must not enter series: %+v", resB.Series)
 	}
 
 	// 场景 C：data_since == previousStart（2026-10-03）刚好完整覆盖上期：
-	// 仅在上期活跃的 gpt-5.4-pro 必须进入 models[]，且 current 全为 "0"，previous 为非空真实值。
+	// 仅在上期活跃的 model-nocache 必须进入 models[]，且 current 全为 "0"，previous 为非空真实值。
 	if _, err := dbB.Writer.Exec(`UPDATE insights_state SET since_day = '2026-10-03' WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
@@ -545,20 +542,20 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if len(resC.Models) != 2 {
 		t.Fatalf("models[] union len = %d, want 2: %+v", len(resC.Models), resC.Models)
 	}
-	if resC.Models[0].Model != "claude-opus" || resC.Models[0].Previous == nil || resC.Models[0].Previous.TotalTokens != "0" {
-		t.Fatalf("claude-opus current-only summary = %+v", resC.Models[0])
+	if resC.Models[0].Model != "model-alpha" || resC.Models[0].Previous == nil || resC.Models[0].Previous.TotalTokens != "0" {
+		t.Fatalf("model-alpha current-only summary = %+v", resC.Models[0])
 	}
-	if resC.Models[1].Model != "gpt-5.4-pro" || resC.Models[1].Current.TotalTokens != "0" || resC.Models[1].Previous == nil || resC.Models[1].Previous.TotalTokens != "500" {
-		t.Fatalf("gpt-5.4-pro previous-only summary = %+v", resC.Models[1])
+	if resC.Models[1].Model != "model-nocache" || resC.Models[1].Current.TotalTokens != "0" || resC.Models[1].Previous == nil || resC.Models[1].Previous.TotalTokens != "500" {
+		t.Fatalf("model-nocache previous-only summary = %+v", resC.Models[1])
 	}
 	if strVal(resC.Models[1].FirstSeen) != "2026-10-10" {
-		t.Fatalf("gpt-5.4-pro first_seen = %s, want 2026-10-10", strVal(resC.Models[1].FirstSeen))
+		t.Fatalf("model-nocache first_seen = %s, want 2026-10-10", strVal(resC.Models[1].FirstSeen))
 	}
 	dqDay, err := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	detailC, err := snapC.BuildModelDetail(proB, "gpt-5.4-pro", dqDay)
+	detailC, err := snapC.BuildModelDetail(proB, "model-nocache", dqDay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,41 +563,29 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 		detailC.Previous.TotalTokens != "500" || detailC.Previous.InputTokens != "300" ||
 		detailC.Previous.OutputTokens != "200" || detailC.Previous.RequestCount != "1" ||
 		detailC.Previous.SuccessCount != "1" {
-		t.Fatalf("gpt-5.4-pro detail day previous = current:%+v previous:%+v", detailC.Current, detailC.Previous)
+		t.Fatalf("model-nocache detail day previous = current:%+v previous:%+v", detailC.Current, detailC.Previous)
 	}
 }
 
-func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) {
-	ctx := context.Background()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot resolve test path")
-	}
-	catalogPath := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "config", "models.json")
-	rawCatalog, err := os.ReadFile(catalogPath)
-	if err != nil {
-		t.Fatalf("read shipped models.json: %v", err)
-	}
+// aliasPricingCatalogJSON 是自包含的测试目录：规范名降级为别名、cache_read 缺价两种情形均在此显式构造，
+// 不依赖仓库里随时会调价或补价的 config/models.json。
+const aliasPricingCatalogJSON = `{"currency":"USD","price_unit":"per_million_tokens","models":[
+	{"model_name":"model-renamed-v2","alias":["model-renamed-v1"],"prices":{"default":{"input":"0.3","output":"1.2","cache_read":"0.006","cache_write":null}}},
+	{"model_name":"model-nocache","alias":[],"prices":{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null}}}
+]}`
 
-	// 1. 新库（models 表中只有当前规范名 deepseek-v4.1-flash，没有历史规范名 deepseek-v4-flash）：
-	//    查询 deepseek-v4-flash（不区分大小写）应通过目录别名解析到 deepseek-v4.1-flash。
+func TestModelResolutionHistoricalCanonicalAndMissingPrices(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. 新库（models 表中只有当前规范名 model-renamed-v2，没有历史规范名 model-renamed-v1）：
+	//    查询 model-renamed-v1（不区分大小写）应通过目录别名解析到 model-renamed-v2。
 	dbFresh := openInsightsDB(t, "2026-11-29", "2026-12-01")
-	regFresh := registerCatalog(t, dbFresh, string(rawCatalog))
-	ds41ID, ok := regFresh.CanonicalID("deepseek-v4.1-flash")
-	if !ok {
-		t.Fatal("shipped catalog missing deepseek-v4.1-flash")
-	}
-	proID, ok := regFresh.CanonicalID("gpt-5.4-pro")
-	if !ok {
-		t.Fatal("shipped catalog missing gpt-5.4-pro")
-	}
-	glmUnpricedID, ok := regFresh.CanonicalID("glm-5.4")
-	if !ok {
-		t.Fatal("shipped catalog missing glm-5.4")
-	}
+	regFresh := registerCatalog(t, dbFresh, aliasPricingCatalogJSON)
+	renamedV2ID, _ := regFresh.CanonicalID("model-renamed-v2")
+	proID, _ := regFresh.CanonicalID("model-nocache")
 
 	insertSummarizedDay(t, dbFresh, "2026-11-30", map[int64]reports.Metrics{
-		ds41ID: {
+		renamedV2ID: {
 			TotalTokens: 1_500_000, InputTokens: 1_000_000, OutputTokens: 500_000,
 			CacheReadTokens: 1_000_000, RequestCount: 10, SuccessCount: 10,
 		},
@@ -608,29 +593,24 @@ func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) 
 			TotalTokens: 1_100_000, InputTokens: 1_000_000, OutputTokens: 100_000,
 			CacheReadTokens: 600_000, RequestCount: 5, SuccessCount: 5,
 		},
-		glmUnpricedID: {
-			TotalTokens: 500_000, InputTokens: 400_000, OutputTokens: 100_000,
-			CacheReadTokens: 200_000, RequestCount: 4, SuccessCount: 4,
-		},
 	})
 
 	snapFresh, err := insights.ReadSnapshot(ctx, dbFresh.Reader, regFresh, utcTime("2026-12-02T12:00:00Z"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, name, found := snapFresh.ResolveModel("DeepSeek-V4-Flash")
-	if !found || id != ds41ID || name != "deepseek-v4.1-flash" {
-		t.Fatalf("fresh DB alias resolve deepseek-v4-flash = (%d, %q, %v), want (%d, deepseek-v4.1-flash, true)", id, name, found, ds41ID)
+	id, name, found := snapFresh.ResolveModel("Model-Renamed-V1")
+	if !found || id != renamedV2ID || name != "model-renamed-v2" {
+		t.Fatalf("fresh DB alias resolve model-renamed-v1 = (%d, %q, %v), want (%d, model-renamed-v2, true)", id, name, found, renamedV2ID)
 	}
 	if _, _, found := snapFresh.ResolveModel("nonexistent-model-xyz"); found {
 		t.Fatal("unknown model should not resolve")
 	}
 
-	// 验证真实 shipped models.json 下的花费与缓存节省口径：
-	// - gpt-5.4-pro: input=30, output=180, cache_read=null -> cost=48.00，cache_savings 必须为 null！
-	// - deepseek-v4.1-flash: input=0.3, output=1.2, cache_read=0.006 -> cost = 1M*0.006 + 0.5M*1.2 = $0.606 -> "0.61",
+	// 花费与缓存节省口径（单价来自上方测试目录）：
+	// - model-nocache: input=30, output=180, cache_read=null -> cost=48.00，cache_savings 必须为 null！
+	// - model-renamed-v2: input=0.3, output=1.2, cache_read=0.006 -> cost = 1M*0.006 + 0.5M*1.2 = $0.606 -> "0.61",
 	//   cache_savings = 1M * (0.3 - 0.006) / 1M = $0.294 -> "0.29"
-	// - glm-5.4: 全缺价 -> cost=null, cache_savings=null；但全站 total.cost 仍合计已定价模型（48.00 + 0.606 = 48.61）。
 	qDay, _ := insights.ParseModelsQuery(url.Values{"granularity": {"day"}})
 	resFresh, err := snapFresh.BuildModels(qDay)
 	if err != nil {
@@ -640,16 +620,13 @@ func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) 
 	for _, m := range resFresh.Models {
 		byModel[m.Model] = m
 	}
-	if strVal(byModel["gpt-5.4-pro"].Cost) != "48.00" || byModel["gpt-5.4-pro"].CacheSavings != nil {
-		t.Fatalf("gpt-5.4-pro cost=%s cache_savings=%s, want cost=48.00 cache_savings=null",
-			strVal(byModel["gpt-5.4-pro"].Cost), strVal(byModel["gpt-5.4-pro"].CacheSavings))
+	if strVal(byModel["model-nocache"].Cost) != "48.00" || byModel["model-nocache"].CacheSavings != nil {
+		t.Fatalf("model-nocache cost=%s cache_savings=%s, want cost=48.00 cache_savings=null",
+			strVal(byModel["model-nocache"].Cost), strVal(byModel["model-nocache"].CacheSavings))
 	}
-	if strVal(byModel["deepseek-v4.1-flash"].Cost) != "0.61" || strVal(byModel["deepseek-v4.1-flash"].CacheSavings) != "0.29" {
-		t.Fatalf("deepseek-v4.1-flash cost=%s cache_savings=%s, want 0.61 / 0.29",
-			strVal(byModel["deepseek-v4.1-flash"].Cost), strVal(byModel["deepseek-v4.1-flash"].CacheSavings))
-	}
-	if byModel["glm-5.4"].Cost != nil || byModel["glm-5.4"].CacheSavings != nil {
-		t.Fatalf("glm-5.4 must have null cost and cache_savings: %+v", byModel["glm-5.4"])
+	if strVal(byModel["model-renamed-v2"].Cost) != "0.61" || strVal(byModel["model-renamed-v2"].CacheSavings) != "0.29" {
+		t.Fatalf("model-renamed-v2 cost=%s cache_savings=%s, want 0.61 / 0.29",
+			strVal(byModel["model-renamed-v2"].Cost), strVal(byModel["model-renamed-v2"].CacheSavings))
 	}
 	// 检查 2026-11-30 当天 total.cost = 48.00 + 0.606 = 48.606 -> "48.61"。
 	for i, day := range resFresh.Starts {
@@ -658,30 +635,30 @@ func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) 
 		}
 	}
 
-	// 2. 历史库：models 表中同时存在历史规范名 deepseek-v4-flash 与新规范名 deepseek-v4.1-flash。
+	// 2. 历史库：models 表中同时存在历史规范名 model-renamed-v1 与新规范名 model-renamed-v2。
 	//    按 §3.5，必须先匹配 models 表的规范名，返回历史行（且因已从目录降级为别名，历史 ID 无定价，cost/cache_savings 为 null）。
-	var oldFlashID int64
-	if err := dbFresh.Writer.QueryRow(`INSERT INTO models(model_name) VALUES('deepseek-v4-flash') RETURNING id`).Scan(&oldFlashID); err != nil {
+	var renamedV1ID int64
+	if err := dbFresh.Writer.QueryRow(`INSERT INTO models(model_name) VALUES('model-renamed-v1') RETURNING id`).Scan(&renamedV1ID); err != nil {
 		t.Fatal(err)
 	}
 	insertSummarizedDay(t, dbFresh, "2026-11-29", map[int64]reports.Metrics{
-		oldFlashID: {TotalTokens: 7777, InputTokens: 5000, OutputTokens: 2777, RequestCount: 3, SuccessCount: 3},
+		renamedV1ID: {TotalTokens: 7777, InputTokens: 5000, OutputTokens: 2777, RequestCount: 3, SuccessCount: 3},
 	})
 	snapHist, err := insights.ReadSnapshot(ctx, dbFresh.Reader, regFresh, utcTime("2026-12-02T12:00:00Z"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	hid, hname, hfound := snapHist.ResolveModel("DeepSeek-V4-Flash")
-	if !hfound || hid != oldFlashID || hname != "deepseek-v4-flash" {
-		t.Fatalf("historical canonical deepseek-v4-flash must match models table first: got (%d, %q, %v), want (%d, deepseek-v4-flash, true)",
-			hid, hname, hfound, oldFlashID)
+	hid, hname, hfound := snapHist.ResolveModel("Model-Renamed-V1")
+	if !hfound || hid != renamedV1ID || hname != "model-renamed-v1" {
+		t.Fatalf("historical canonical model-renamed-v1 must match models table first: got (%d, %q, %v), want (%d, model-renamed-v1, true)",
+			hid, hname, hfound, renamedV1ID)
 	}
 	dq, _ := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
 	detail, err := snapHist.BuildModelDetail(hid, hname, dq)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if detail.Model != "deepseek-v4-flash" || detail.Current.TotalTokens != "7777" || detail.Cost != nil || detail.CacheSavings != nil {
+	if detail.Model != "model-renamed-v1" || detail.Current.TotalTokens != "7777" || detail.Cost != nil || detail.CacheSavings != nil {
 		t.Fatalf("historical model detail = %+v", detail)
 	}
 }
@@ -826,12 +803,12 @@ func TestNonUSDCatalogProducesNullCostsAndOnlyUnpricedDayReturnsNullTotalCost(t 
 		t.Fatalf("EUR catalog model cost/savings must be null: %+v", resEUR.Models)
 	}
 
-	// 2. USD 目录但当天仅有缺价模型 glm-5.4 产生用量：全站当天 cost 为 null（不能伪报 "0.00"）。
+	// 2. USD 目录但当天仅有缺价模型 model-unpriced 产生用量：全站当天 cost 为 null（不能伪报 "0.00"）。
 	dbUnpriced := openInsightsDB(t, "2026-11-29", "2026-12-01")
 	regUnpriced := registerCatalog(t, dbUnpriced, sampleCatalogJSON)
-	glmID, _ := regUnpriced.CanonicalID("glm-5.4")
+	unpricedID, _ := regUnpriced.CanonicalID("model-unpriced")
 	insertSummarizedDay(t, dbUnpriced, "2026-11-30", map[int64]reports.Metrics{
-		glmID: {TotalTokens: 500_000, InputTokens: 300_000, OutputTokens: 200_000, RequestCount: 5, SuccessCount: 5},
+		unpricedID: {TotalTokens: 500_000, InputTokens: 300_000, OutputTokens: 200_000, RequestCount: 5, SuccessCount: 5},
 	})
 	snapUnpriced, err := insights.ReadSnapshot(ctx, dbUnpriced.Reader, regUnpriced, utcTime("2026-12-02T12:00:00Z"))
 	if err != nil {
@@ -857,15 +834,15 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 	// 周桶 [2026-11-30..2026-12-06] 跨越 data_since：11-30..12-02 在 data_since 之前，12-03..12-06 在 data_since 之后 -> 必须汇总 12-03..12-06 而非 null。
 	db := openInsightsDB(t, "2026-12-03", "2026-12-05")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
-	opusID, _ := reg.CanonicalID("claude-opus")
-	proID, _ := reg.CanonicalID("gpt-5.4-pro")
+	alphaID, _ := reg.CanonicalID("model-alpha")
+	proID, _ := reg.CanonicalID("model-nocache")
 
-	// claude-opus 单日 800 input tokens * $5/1M = $0.004 -> 单日格式化 "0.00"，两天未舍入累加为 $0.008 -> 周桶与完整日合计 "0.01"。
+	// model-alpha 单日 800 input tokens * $5/1M = $0.004 -> 单日格式化 "0.00"，两天未舍入累加为 $0.008 -> 周桶与完整日合计 "0.01"。
 	insertSummarizedDay(t, db, "2026-12-03", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 800, InputTokens: 800, RequestCount: 1, SuccessCount: 1},
+		alphaID: {TotalTokens: 800, InputTokens: 800, RequestCount: 1, SuccessCount: 1},
 	})
 	insertSummarizedDay(t, db, "2026-12-04", map[int64]reports.Metrics{
-		opusID: {TotalTokens: 800, InputTokens: 800, RequestCount: 1, SuccessCount: 1},
+		alphaID: {TotalTokens: 800, InputTokens: 800, RequestCount: 1, SuccessCount: 1},
 	})
 
 	snap, err := insights.ReadSnapshot(ctx, db.Reader, reg, utcTime("2026-12-06T12:00:00Z"))
@@ -897,9 +874,9 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 		t.Fatalf("unrounded multi-day model cost = %+v, want 0.01", resWeek.Models)
 	}
 
-	// 单模型详情：gpt-5.4-pro 存在于目录但零用量 -> first_seen=null, current 全零, cost="0.00", cache_savings=null。
+	// 单模型详情：model-nocache 存在于目录但零用量 -> first_seen=null, current 全零, cost="0.00", cache_savings=null。
 	dq, _ := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
-	detail, err := snap.BuildModelDetail(proID, "gpt-5.4-pro", dq)
+	detail, err := snap.BuildModelDetail(proID, "model-nocache", dq)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -922,9 +899,9 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 		"currency": "USD",
 		"price_unit": "per_million_tokens",
 		"models": [
-			{"model_name": "claude-opus", "alias": ["opus-latest"], "prices": {"default": {"input": "6", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
-			{"model_name": "gpt-5.4-pro", "alias": ["gpt-5.4-pro-2026-03-05"], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}},
-			{"model_name": "glm-5.4", "alias": [], "prices": {"default": {"input": null, "output": null, "cache_read": null, "cache_write": null}}}
+			{"model_name": "model-alpha", "alias": ["model-alpha-latest"], "prices": {"default": {"input": "6", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
+			{"model_name": "model-nocache", "alias": ["model-nocache-dated"], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}},
+			{"model_name": "model-unpriced", "alias": [], "prices": {"default": {"input": null, "output": null, "cache_read": null, "cache_write": null}}}
 		]
 	}`)
 	snapUpdated, err := insights.ReadSnapshot(ctx, db.Reader, regUpdated, utcTime("2026-12-06T12:00:00Z"))

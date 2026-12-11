@@ -68,8 +68,8 @@ func seedInsightsFixture(t *testing.T, modelCount int) (*storage.DB, *models.Reg
 
 	var b strings.Builder
 	b.WriteString(`{"currency":"USD","price_unit":"per_million_tokens","models":[`)
-	b.WriteString(`{"model_name":"claude-opus","alias":["opus-alias"],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},`)
-	b.WriteString(`{"model_name":"gpt-5.4-pro","alias":["gpt-5.4-pro-2026-03-05"],"prices":{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null}}}`)
+	b.WriteString(`{"model_name":"model-alpha","alias":["model-alpha-alias"],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},`)
+	b.WriteString(`{"model_name":"model-nocache","alias":["model-nocache-dated"],"prices":{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null}}}`)
 	for i := 0; i < modelCount; i++ {
 		fmt.Fprintf(&b, `,{"model_name":"extra-model-%03d","alias":[],"prices":{"default":{"input":"1","output":"2","cache_read":"0.1","cache_write":null}}}`, i)
 	}
@@ -84,8 +84,8 @@ func seedInsightsFixture(t *testing.T, modelCount int) (*storage.DB, *models.Reg
 		t.Fatal(err)
 	}
 
-	opusID, _ := reg.CanonicalID("claude-opus")
-	proID, _ := reg.CanonicalID("gpt-5.4-pro")
+	alphaID, _ := reg.CanonicalID("model-alpha")
+	proID, _ := reg.CanonicalID("model-nocache")
 
 	insertModelDaily := func(day string, modelID, total, inp, out, cr, req, suc int64) {
 		if _, err := db.Writer.Exec(`INSERT INTO model_daily_stats(
@@ -99,7 +99,7 @@ func seedInsightsFixture(t *testing.T, modelCount int) (*storage.DB, *models.Reg
 		}
 	}
 
-	// 2026-11-30 已汇总：写入 claude-opus、gpt-5.4-pro 及可选的 extra 模型。
+	// 2026-11-30 已汇总：写入 model-alpha、model-nocache 及可选的 extra 模型。
 	var sumTotal, sumInp, sumOut, sumCR, sumReq, sumSuc int64
 	addDay := func(id, total, inp, out, cr, req, suc int64) {
 		insertModelDaily("2026-11-30", id, total, inp, out, cr, req, suc)
@@ -110,7 +110,7 @@ func seedInsightsFixture(t *testing.T, modelCount int) (*storage.DB, *models.Reg
 		sumReq += req
 		sumSuc += suc
 	}
-	addDay(opusID, 1_500_000, 1_000_000, 500_000, 600_000, 50, 49)
+	addDay(alphaID, 1_500_000, 1_000_000, 500_000, 600_000, 50, 49)
 	addDay(proID, 1_100_000, 1_000_000, 100_000, 400_000, 20, 20)
 	for i := 0; i < modelCount; i++ {
 		id, _ := reg.CanonicalID(fmt.Sprintf("extra-model-%03d", i))
@@ -127,7 +127,7 @@ func seedInsightsFixture(t *testing.T, modelCount int) (*storage.DB, *models.Reg
 	}
 	if _, err := db.Writer.Exec(`INSERT INTO daily_stats VALUES
 		('2026-12-02',1,0,300000,200000,100000,50000,0,10000,10,10,1000,10,4000,10),
-		('2026-12-02',1,?,300000,200000,100000,50000,0,10000,10,10,1000,10,4000,10)`, opusID); err != nil {
+		('2026-12-02',1,?,300000,200000,100000,50000,0,10000,10,10,1000,10,4000,10)`, alphaID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -183,7 +183,7 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 	}
 
 	// 1. 首份快照就绪前，三个接口均返回 503 insights_unavailable，带 CORS 头且不写 ETag。
-	for _, path := range []string{"/v1/insights/overview", "/v1/insights/models", "/v1/insights/models/claude-opus"} {
+	for _, path := range []string{"/v1/insights/overview", "/v1/insights/models", "/v1/insights/models/model-alpha"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.RemoteAddr = "198.51.100.10:1234"
@@ -209,7 +209,7 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 	src.set(snap, nil)
 
 	// 2. OPTIONS 预检返回 204 + CORS；非只读方法返回 405；尾随斜杠返回 404。
-	for _, path := range []string{"/v1/insights/overview", "/v1/insights/models", "/v1/insights/models/claude-opus"} {
+	for _, path := range []string{"/v1/insights/overview", "/v1/insights/models", "/v1/insights/models/model-alpha"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodOptions, path, nil)
 		req.RemoteAddr = "198.51.100.10:1234"
@@ -239,7 +239,7 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 	for _, path := range []string{
 		"/v1/insights/overview",
 		"/v1/insights/models?granularity=day&top=10&rank_by=tokens",
-		"/v1/insights/models/Opus-Alias?granularity=day",
+		"/v1/insights/models/Model-Alpha-Alias?granularity=day",
 	} {
 		// 普通未压缩 GET。
 		recPlain := httptest.NewRecorder()
@@ -345,10 +345,10 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 	if a, b := getETag("/v1/insights/models?granularity=day"), getETag("/v1/insights/models?granularity=week"); a == b {
 		t.Fatalf("day vs week models ETag must differ: %q", a)
 	}
-	if a, b := getETag("/v1/insights/models/claude-opus"), getETag("/v1/insights/models/Opus-Alias"); a != b {
+	if a, b := getETag("/v1/insights/models/model-alpha"), getETag("/v1/insights/models/Model-Alpha-Alias"); a != b {
 		t.Fatalf("canonical vs alias model detail ETag mismatch: %q vs %q", a, b)
 	}
-	if a, b := getETag("/v1/insights/models/claude-opus"), getETag("/v1/insights/models/claude-opus?range=30d"); a != b {
+	if a, b := getETag("/v1/insights/models/model-alpha"), getETag("/v1/insights/models/model-alpha?range=30d"); a != b {
 		t.Fatalf("default vs ignored range=30d model detail ETag mismatch: %q vs %q", a, b)
 	}
 
@@ -376,7 +376,7 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		}
 
 		recWeek := httptest.NewRecorder()
-		reqWeek := httptest.NewRequest(http.MethodGet, "/v1/insights/models/claude-opus?granularity=week", nil)
+		reqWeek := httptest.NewRequest(http.MethodGet, "/v1/insights/models/model-alpha?granularity=week", nil)
 		reqWeek.RemoteAddr = "198.51.100.10:1234"
 		router.ServeHTTP(recWeek, reqWeek)
 		if recWeek.Code != http.StatusOK {
@@ -416,11 +416,11 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		{"/v1/insights/models?top=all;x=1", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?granularity=%ZZ", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models?top=10&top=10", http.StatusBadRequest, "invalid_parameter"},
-		{"/v1/insights/models/claude-opus?granularity=month", http.StatusBadRequest, "invalid_parameter"},
-		{"/v1/insights/models/claude-opus?granularity=hour", http.StatusBadRequest, "invalid_parameter"},
-		{"/v1/insights/models/claude-opus?granularity=day;x=1", http.StatusBadRequest, "invalid_parameter"},
-		{"/v1/insights/models/claude-opus?granularity=%ZZ", http.StatusBadRequest, "invalid_parameter"},
-		{"/v1/insights/models/claude-opus?granularity=day&granularity=day", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/model-alpha?granularity=month", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/model-alpha?granularity=hour", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/model-alpha?granularity=day;x=1", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/model-alpha?granularity=%ZZ", http.StatusBadRequest, "invalid_parameter"},
+		{"/v1/insights/models/model-alpha?granularity=day&granularity=day", http.StatusBadRequest, "invalid_parameter"},
 		{"/v1/insights/models/does-not-exist", http.StatusNotFound, "model_not_found"},
 	} {
 		rec := httptest.NewRecorder()
@@ -447,7 +447,7 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 	// 不认识的参数在查询串格式合法时应忽略（两个模型接口）。
 	for _, path := range []string{
 		"/v1/insights/models?unknown_param=123",
-		"/v1/insights/models/claude-opus?unknown_param=123",
+		"/v1/insights/models/model-alpha?unknown_param=123",
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -491,7 +491,7 @@ func TestInsightsWeekTopAllManyModelsAndWildcardIfNoneMatch(t *testing.T) {
 	for _, path := range []string{
 		"/v1/insights/overview",
 		"/v1/insights/models?granularity=week&top=all",
-		"/v1/insights/models/claude-opus?granularity=week",
+		"/v1/insights/models/model-alpha?granularity=week",
 	} {
 		recStar := httptest.NewRecorder()
 		reqStar := httptest.NewRequest(http.MethodGet, path, nil)
@@ -737,7 +737,7 @@ func TestInsightsComputeSlotReleasedBeforeResponseWrite(t *testing.T) {
 	for _, path := range []string{
 		"/v1/insights/overview",
 		"/v1/insights/models?granularity=day",
-		"/v1/insights/models/claude-opus?granularity=day",
+		"/v1/insights/models/model-alpha?granularity=day",
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -805,5 +805,5 @@ func TestInsightsSharesPublicReadRateLimit(t *testing.T) {
 	}
 	// 第 4 次跨端点触发共享 429 public_read_rate_limited（含 Retry-After 与 CORS）。
 	assertPublicReadRateLimited(t, send(http.MethodGet, "/v1/insights/models", nil), false)
-	assertPublicReadRateLimited(t, send(http.MethodHead, "/v1/insights/models/claude-opus", nil), true)
+	assertPublicReadRateLimited(t, send(http.MethodHead, "/v1/insights/models/model-alpha", nil), true)
 }
