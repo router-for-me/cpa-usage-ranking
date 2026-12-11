@@ -1,0 +1,529 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { SessionProvider } from '../../admin/SessionProvider'
+import { setLocale } from '../../i18n'
+import type { ColumnarMetrics, MetricsSummary, ModelsResponse, OverviewResponse } from '../api'
+import { clearInsightsCache } from '../cache'
+
+const chartMocks = vi.hoisted(() => ({
+  barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+  doughnutCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+}))
+
+vi.mock('react-chartjs-2', () => ({
+  Bar: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.barCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+    })
+    return <canvas data-testid="insights-bar-canvas" aria-label={props['aria-label']} />
+  },
+  Doughnut: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.doughnutCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+    })
+    return <canvas data-testid="insights-donut-canvas" aria-label={props['aria-label']} />
+  },
+  Line: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.lineCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+    })
+    return <canvas data-testid="insights-sparkline-canvas" aria-label={props['aria-label']} />
+  },
+}))
+
+import InsightsApp from '../InsightsApp'
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ETag: 'W/"test-etag"' },
+  })
+
+function makeColumnar(len: number, overrides: Partial<ColumnarMetrics> = {}): ColumnarMetrics {
+  const fill = (v: string | null = '0') => Array.from({ length: len }, () => v)
+  return {
+    total_tokens: fill('0'),
+    input_tokens: fill('0'),
+    output_tokens: fill('0'),
+    cache_read_tokens: fill('0'),
+    cache_write_tokens: fill('0'),
+    reasoning_tokens: fill('0'),
+    request_count: fill('0'),
+    success_count: fill('0'),
+    ttft_sum_ms: fill('0.000'),
+    ttft_samples: fill('0'),
+    latency_sum_ms: fill('0.000'),
+    latency_samples: fill('0'),
+    cost: fill('0.00'),
+    ...overrides,
+  }
+}
+
+function makeSummary(overrides: Partial<MetricsSummary> = {}): MetricsSummary {
+  return {
+    total_tokens: '0',
+    input_tokens: '0',
+    output_tokens: '0',
+    cache_read_tokens: '0',
+    cache_write_tokens: '0',
+    reasoning_tokens: '0',
+    request_count: '0',
+    success_count: '0',
+    ttft_sum_ms: '0.000',
+    ttft_samples: '0',
+    latency_sum_ms: '0.000',
+    latency_samples: '0',
+    ...overrides,
+  }
+}
+
+function makeOverviewFixture(): OverviewResponse {
+  return {
+    generated_at: '2026-12-02T12:30:00Z',
+    today: '2026-12-02',
+    data_since: '2026-11-30',
+    cost_basis: 'current_catalog',
+    starts: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+    partial: [false, false, false, true],
+    final: [true, true, false, false],
+    days: {
+      ...makeColumnar(4, {
+        // 含 > 2^53 的整数计数，验证 BigInt 展示不丢精度。
+        total_tokens: [null, '9007199254740993', '18014398509481986', '350000'],
+        request_count: [null, '100', '150', '25'],
+        success_count: [null, '98', '149', '25'],
+        cost: [null, '20.00', '30.00', '4.25'],
+      }),
+      model_count: [null, '10', '12', '4'],
+    },
+  }
+}
+
+function makeModelsFixture(
+  granularity: 'day' | 'week' = 'day',
+  rankBy: 'tokens' | 'requests' | 'cost' = 'tokens',
+): ModelsResponse {
+  const isWeek = granularity === 'week'
+  const starts = isWeek
+    ? ['2026-11-16', '2026-11-23', '2026-11-30']
+    : ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']
+  const partial = isWeek ? [false, false, true] : [false, false, false, true]
+  const finalFlags = isWeek ? [true, false, false] : [true, true, false, false]
+  const len = starts.length
+
+  return {
+    generated_at: '2026-12-02T12:30:00Z',
+    today: '2026-12-02',
+    data_since: '2026-11-30',
+    cost_basis: 'current_catalog',
+    granularity,
+    top: '10',
+    rank_by: rankBy,
+    starts,
+    partial,
+    final: finalFlags,
+    total: makeColumnar(len, {
+      total_tokens: isWeek ? [null, '600000', '100000'] : [null, '400000', '600000', '100000'],
+      request_count: isWeek ? [null, '60', '10'] : [null, '40', '60', '10'],
+      cost: isWeek ? [null, '60.00', '10.00'] : [null, '40.00', '60.00', '10.00'],
+    }),
+    series: [
+      {
+        model: 'model-alpha',
+        ...makeColumnar(len, {
+          total_tokens: isWeek ? [null, '360000', '60000'] : [null, '240000', '360000', '60000'],
+          request_count: isWeek ? [null, '30', '6'] : [null, '20', '30', '6'],
+          cost: isWeek ? [null, '36.00', '6.00'] : [null, '24.00', '36.00', '6.00'],
+        }),
+      },
+      {
+        model: 'model-beta',
+        ...makeColumnar(len, {
+          total_tokens: isWeek ? [null, '180000', '40000'] : [null, '120000', '180000', '40000'],
+          request_count: isWeek ? [null, '25', '4'] : [null, '15', '25', '4'],
+          cost: isWeek ? [null, '18.00', '4.00'] : [null, '12.00', '18.00', '4.00'],
+        }),
+      },
+    ],
+    other: makeColumnar(len, {
+      total_tokens: isWeek ? [null, '60000', '0'] : [null, '40000', '60000', '0'],
+      request_count: isWeek ? [null, '5', '0'] : [null, '5', '5', '0'],
+      cost: isWeek ? [null, '6.00', '0.00'] : [null, '4.00', '6.00', '0.00'],
+    }),
+    models: [
+      {
+        model: 'model-alpha',
+        current: makeSummary({
+          total_tokens: '600000',
+          input_tokens: '400000',
+          cache_read_tokens: '200000',
+          request_count: '50',
+          success_count: '49',
+          ttft_sum_ms: '10000.000',
+          ttft_samples: '50',
+          latency_sum_ms: '50000.000',
+          latency_samples: '50',
+        }),
+        previous: isWeek ? null : makeSummary({ total_tokens: '400000', request_count: '40' }),
+        first_seen: '2026-11-30',
+        cost: '60.00',
+        cache_savings: '1.50',
+      },
+      {
+        model: 'model-beta',
+        current: makeSummary({
+          total_tokens: '300000',
+          input_tokens: '200000',
+          cache_read_tokens: '40000',
+          request_count: '40',
+          success_count: '38',
+          ttft_sum_ms: '4000.000',
+          ttft_samples: '40',
+          latency_sum_ms: '24000.000',
+          latency_samples: '40',
+        }),
+        previous: null,
+        first_seen: '2026-11-30',
+        cost: '30.00',
+        cache_savings: null,
+      },
+      {
+        model: 'model-gamma',
+        current: makeSummary({
+          total_tokens: '100000',
+          input_tokens: '80000',
+          cache_read_tokens: '0',
+          request_count: '10',
+          success_count: '10',
+          ttft_sum_ms: '1500.000',
+          ttft_samples: '10',
+          latency_sum_ms: '8000.000',
+          latency_samples: '10',
+        }),
+        previous: isWeek ? null : makeSummary({ total_tokens: '200000', request_count: '20' }),
+        first_seen: '2026-11-30',
+        cost: null,
+        cache_savings: null,
+      },
+    ],
+  }
+}
+
+function renderInsights(props: { active?: boolean; onSelectModel?: (model: string) => void } = {}) {
+  return render(
+    <SessionProvider>
+      <InsightsApp {...props} />
+    </SessionProvider>,
+  )
+}
+
+afterEach(() => {
+  chartMocks.barCalls.length = 0
+  chartMocks.doughnutCalls.length = 0
+  chartMocks.lineCalls.length = 0
+  clearInsightsCache()
+  setLocale('en')
+  vi.unstubAllGlobals()
+})
+
+describe('InsightsApp sections, interactions, caching and accessibility', () => {
+  it('renders KPI cards, Top Models, Period Share, and sortable Model Rankings without headcount or outer data-board', async () => {
+    const requestedUrls: string[] = []
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      requestedUrls.push(url)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: true, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        const rankBy = (parsed.searchParams.get('rank_by') ?? 'tokens') as 'tokens' | 'requests' | 'cost'
+        return Promise.resolve(jsonResponse(makeModelsFixture(gran, rankBy)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const onSelectModel = vi.fn()
+    const user = userEvent.setup()
+    const { container } = renderInsights({ onSelectModel })
+
+    // 等待数据加载并验证顶部更新时间戳与无最外层 data-board。
+    expect(await screen.findByText('Updated 2026-12-02 12:30:00 UTC')).toBeVisible()
+    const shell = container.querySelector('.insights-shell')
+    expect(shell).not.toHaveAttribute('data-board')
+
+    // ① KPI 5 张卡：昨日值、涨跌、今日进行中、14 天小折线、BigInt 精确数值。
+    const kpiSection = screen.getByRole('region', { name: 'Daily overview KPIs' })
+    expect(within(kpiSection).getByText('Yesterday (2026-12-01 UTC) vs. prior day')).toBeVisible()
+    const tokensCard = kpiSection.querySelector('[data-kpi="tokens"]') as HTMLElement
+    expect(within(tokensCard).getByText('18014398.51 B')).toBeVisible()
+    expect(within(tokensCard).getByTitle('18,014,398,509,481,986')).toBeVisible()
+    expect(within(tokensCard).getByText('+100.0%')).toBeVisible()
+    expect(within(tokensCard).getByText('Today (in progress): 350.00 K')).toBeVisible()
+
+    const costCard = kpiSection.querySelector('[data-kpi="cost"]') as HTMLElement
+    expect(within(costCard).getByText('$30.00')).toBeVisible()
+    expect(within(costCard).getByText('Today (in progress): $4.25')).toBeVisible()
+    expect(screen.getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
+
+    // ② Top Models：半透明「今天进行中」说明与堆叠柱渲染。
+    expect(screen.getByText('Translucent bar: today (in progress)')).toBeVisible()
+    expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
+
+    // ④ 本期份额：中心显示完整日总量（1.00 M，不含今日的 100 K）。
+    const shareCard = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card') as HTMLElement
+    expect(within(shareCard).getByText('1.00 M')).toBeVisible()
+    expect(within(shareCard).getByText('60.0%')).toBeVisible()
+    expect(within(shareCard).getByText('30.0%')).toBeVisible()
+    expect(within(shareCard).getByText('10.0%')).toBeVisible()
+
+    // ⑤ 排行表：单个 tbody，11 列，model-beta previous 为 null 显示「—」，预留行点击回调生效。
+    const rankingTable = screen.getByRole('table')
+    expect(rankingTable.querySelectorAll('tbody')).toHaveLength(1)
+    expect(within(rankingTable).getAllByRole('columnheader')).toHaveLength(11)
+
+    const bodyRows = within(rankingTable).getAllByRole('row').slice(1)
+    expect(bodyRows).toHaveLength(3)
+    expect(bodyRows[0]).toHaveTextContent('model-alpha')
+    expect(bodyRows[0]).toHaveTextContent('+50.0%')
+    expect(bodyRows[1]).toHaveTextContent('model-beta')
+    expect(bodyRows[1]).toHaveTextContent('—')
+    expect(bodyRows[2]).toHaveTextContent('model-gamma')
+    expect(bodyRows[2]).toHaveTextContent('-50.0%')
+
+    // 键盘和点击排序（点击 TTFT 列头按升序排列：model-beta 100ms < model-gamma 150ms < model-alpha 200ms）。
+    const ttftHeaderBtn = within(rankingTable).getByRole('button', { name: /TTFT/ })
+    ttftHeaderBtn.focus()
+    await user.keyboard('{Enter}')
+    const sortedAscRows = within(rankingTable).getAllByRole('row').slice(1)
+    expect(sortedAscRows[0]).toHaveTextContent('model-beta')
+    expect(sortedAscRows[1]).toHaveTextContent('model-gamma')
+    expect(sortedAscRows[2]).toHaveTextContent('model-alpha')
+    expect(ttftHeaderBtn.closest('th')).toHaveAttribute('aria-sort', 'ascending')
+
+    // 再按一次切降序。
+    await user.click(ttftHeaderBtn)
+    const sortedDescRows = within(rankingTable).getAllByRole('row').slice(1)
+    expect(sortedDescRows[0]).toHaveTextContent('model-alpha')
+    expect(ttftHeaderBtn.closest('th')).toHaveAttribute('aria-sort', 'descending')
+
+    // 预留的点击行入口。
+    await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-alpha details' }))
+    expect(onSelectModel).toHaveBeenCalledWith('model-alpha')
+
+    // 公开范围：页面不出现任何人数或座位数据字段。
+    expect(container.textContent).not.toMatch(/seat_count|user_count|seats|registered users/i)
+    expect(requestedUrls.some((u) => u.includes('/v1/insights/overview'))).toBe(true)
+  })
+
+  it('refetches on rank_by and granularity switch, skips network on value/percent and linear/log toggles, and reuses 60s cache', async () => {
+    const modelRequests: string[] = []
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        modelRequests.push(url)
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        const rankBy = (parsed.searchParams.get('rank_by') ?? 'tokens') as 'tokens' | 'requests' | 'cost'
+        return Promise.resolve(jsonResponse(makeModelsFixture(gran, rankBy)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    renderInsights()
+    await screen.findByTestId('insights-bar-canvas')
+    expect(modelRequests).toEqual(['/v1/insights/models?granularity=day&top=10&rank_by=tokens'])
+
+    // 切换「数值 / 百分比」与「线性 / 对数」只重画，不请求接口，且 updateMode 为 'none'。
+    await user.click(screen.getByRole('button', { name: '%' }))
+    expect(modelRequests).toHaveLength(1)
+    expect(chartMocks.barCalls.at(-1)?.updateMode).toBe('none')
+
+    await user.click(screen.getByRole('button', { name: 'Log' }))
+    expect(modelRequests).toHaveLength(1)
+    const logCall = chartMocks.barCalls.at(-1)!
+    expect(logCall.updateMode).toBe('none')
+    expect((logCall.options.scales as { y: { type: string } }).y.type).toBe('logarithmic')
+
+    // 切换指标（Tokens -> Requests）带 rank_by=requests 重新请求。
+    const metricGroup = screen.getByRole('group', { name: 'Metric' })
+    await user.click(within(metricGroup).getByRole('button', { name: 'Requests' }))
+    await waitFor(() => {
+      expect(modelRequests).toEqual([
+        '/v1/insights/models?granularity=day&top=10&rank_by=tokens',
+        '/v1/insights/models?granularity=day&top=10&rank_by=requests',
+      ])
+    })
+
+    // 切换到「全部」（granularity=week）：重新请求，且排行表环比恒为「—」。
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    await waitFor(() => {
+      expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=requests')
+    })
+    expect(await screen.findByText('Translucent bar: this week (in progress)')).toBeVisible()
+
+    const rankingTable = screen.getByRole('table')
+    const weekRows = within(rankingTable).getAllByRole('row').slice(1)
+    for (const row of weekRows) {
+      const cells = within(row).getAllByRole('cell')
+      expect(cells[4]).toHaveTextContent('—')
+    }
+
+    // 60s 内切回「30 天」直接复用缓存，零新增请求。
+    const countBeforeReturn = modelRequests.length
+    await user.click(screen.getByRole('button', { name: '30 Days' }))
+    expect(await screen.findByText('Translucent bar: today (in progress)')).toBeVisible()
+    expect(modelRequests).toHaveLength(countBeforeReturn)
+  })
+
+  it('rolls back active control highlight when a switch fetch fails and retries cleanly', async () => {
+    let failCost = true
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const rankBy = (parsed.searchParams.get('rank_by') ?? 'tokens') as 'tokens' | 'requests' | 'cost'
+        if (rankBy === 'cost' && failCost) {
+          return Promise.resolve(jsonResponse({ error: { code: 'insights_busy', message: 'busy' } }, 503))
+        }
+        return Promise.resolve(jsonResponse(makeModelsFixture('day', rankBy)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    renderInsights()
+    await screen.findByTestId('insights-bar-canvas')
+
+    const metricGroup = screen.getByRole('group', { name: 'Metric' })
+    const tokensBtn = within(metricGroup).getByRole('button', { name: 'Tokens' })
+    const costBtn = within(metricGroup).getByRole('button', { name: 'Cost' })
+    expect(tokensBtn).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(costBtn)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Insights server is busy computing')
+    // 失败后按钮高亮回退到当前仍展示的 Tokens。
+    expect(tokensBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(costBtn).toHaveAttribute('aria-pressed', 'false')
+
+    failCost = false
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+    expect(costBtn).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('shows card-level empty states independently when only today has data or no data exists', async () => {
+    const onlyTodayOverview: OverviewResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-12-02',
+      cost_basis: 'current_catalog',
+      starts: ['2026-12-01', '2026-12-02'],
+      partial: [false, true],
+      final: [true, false],
+      days: {
+        ...makeColumnar(2, {
+          total_tokens: [null, '50000'],
+          request_count: [null, '5'],
+          success_count: [null, '5'],
+          cost: [null, '0.50'],
+        }),
+        model_count: [null, '1'],
+      },
+    }
+    const onlyTodayModels: ModelsResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-12-02',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-12-01', '2026-12-02'],
+      partial: [false, true],
+      final: [true, false],
+      total: makeColumnar(2, { total_tokens: [null, '50000'] }),
+      series: [],
+      other: makeColumnar(2, { total_tokens: [null, '50000'] }),
+      models: [],
+    }
+
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(onlyTodayOverview))
+      }
+      return Promise.resolve(jsonResponse(onlyTodayModels))
+    }))
+
+    renderInsights()
+
+    // KPI 显示今日进行中；Top Models 展示今日半透明柱；④ 本期份额与 ⑤ 排行表各自显示完整日空态。
+    expect(await screen.findByText('Today (in progress): 50.00 K')).toBeVisible()
+    expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
+    expect(screen.getByText('No complete-day share yet')).toBeVisible()
+    expect(screen.getByText('No model rankings yet')).toBeVisible()
+  })
+
+  it('prefetches sibling granularity on hover and renders localized Chinese copy', async () => {
+    setLocale('zh')
+    const modelRequests: string[] = []
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        modelRequests.push(url)
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeModelsFixture(gran, 'tokens')))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    renderInsights()
+    expect(await screen.findByText('半透明柱：今天（进行中）')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
+
+    const allButton = screen.getByRole('button', { name: '全部' })
+    fireEvent.pointerEnter(allButton)
+    await waitFor(() => {
+      expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=tokens')
+    })
+  })
+})
