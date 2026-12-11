@@ -268,7 +268,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const kpiSection = screen.getByRole('region', { name: 'Daily overview KPIs' })
     expect(within(kpiSection).getByText('Yesterday (2026-12-01 UTC) vs. prior day')).toBeVisible()
     const tokensCard = kpiSection.querySelector('[data-kpi="tokens"]') as HTMLElement
-    expect(within(tokensCard).getByText('18014398.51 B')).toBeVisible()
+    expect(within(tokensCard).getByText('18014.40 T')).toBeVisible()
     expect(within(tokensCard).getByTitle('18,014,398,509,481,986')).toBeVisible()
     expect(within(tokensCard).getByText('+100.0%')).toBeVisible()
     expect(within(tokensCard).getByText('Today (in progress): 350.00 K')).toBeVisible()

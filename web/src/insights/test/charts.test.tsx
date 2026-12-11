@@ -158,9 +158,15 @@ describe('insights chart registry, theme and lifecycle', () => {
 
   it('formats axis labels, UTC week ranges, and strictly lower log bounds', () => {
     expect(formatAxisNumber(1_500_000, 'tokens', false)).toBe('1.5M')
+    expect(formatAxisNumber(999_999_999_999, 'tokens', false)).toBe('1000B')
+    expect(formatAxisNumber(1_000_000_000_000, 'tokens', false)).toBe('1T')
+    expect(formatAxisNumber(1_250_000_000_000, 'tokens', false, 250_000_000_000)).toBe('1.25T')
+    expect(formatAxisNumber(2_400_000_000_000, 'requests', false)).toBe('2.4T')
     expect(formatAxisNumber(0.1, 'tokens', false)).toBe('0.1')
     expect(formatAxisNumber(250, 'cost', false)).toBe('$250')
     expect(formatAxisNumber(0.25, 'cost', false)).toBe('$0.25')
+    // 金额坐标轴保持 K/M，不启用 T。
+    expect(formatAxisNumber(1_000_000_000_000, 'cost', false)).toBe('$1000000M')
     expect(formatAxisNumber(50, 'tokens', true)).toBe('50%')
     expect(formatBucketTitle('2026-12-01', 'day')).toBe('2026-12-01 UTC')
     expect(formatBucketTitle('2026-11-30', 'week')).toBe('2026-11-30 – 2026-12-06 UTC')

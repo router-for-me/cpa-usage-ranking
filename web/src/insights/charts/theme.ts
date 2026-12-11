@@ -181,6 +181,13 @@ export function formatAxisNumber(
   }
   if (value === 0) return '0'
   if (value > 0 && value < 1) return String(Number(value.toFixed(2)))
+  if (value >= 1_000_000_000_000) {
+    return formatCompactAxis(
+      value / 1_000_000_000_000,
+      tickStep !== undefined ? tickStep / 1_000_000_000_000 : undefined,
+      'T',
+    )
+  }
   if (value >= 1_000_000_000) {
     return formatCompactAxis(
       value / 1_000_000_000,
