@@ -298,10 +298,16 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(bodyRows).toHaveLength(3)
     expect(bodyRows[0]).toHaveTextContent('model-alpha')
     expect(bodyRows[0]).toHaveTextContent('+50.0%')
+    expect(within(bodyRows[0]).getAllByRole('cell')[7]).toHaveTextContent('200 ms')
+    expect(within(bodyRows[0]).getAllByRole('cell')[8]).toHaveTextContent('1.00 s')
     expect(bodyRows[1]).toHaveTextContent('model-beta')
     expect(bodyRows[1]).toHaveTextContent('—')
+    expect(within(bodyRows[1]).getAllByRole('cell')[7]).toHaveTextContent('100 ms')
+    expect(within(bodyRows[1]).getAllByRole('cell')[8]).toHaveTextContent('600 ms')
     expect(bodyRows[2]).toHaveTextContent('model-gamma')
     expect(bodyRows[2]).toHaveTextContent('-50.0%')
+    expect(within(bodyRows[2]).getAllByRole('cell')[7]).toHaveTextContent('150 ms')
+    expect(within(bodyRows[2]).getAllByRole('cell')[8]).toHaveTextContent('800 ms')
 
     // 键盘和点击排序（点击 TTFT 列头按升序排列：model-beta 100ms < model-gamma 150ms < model-alpha 200ms）。
     const ttftHeaderBtn = within(rankingTable).getByRole('button', { name: /TTFT/ })
@@ -525,5 +531,42 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=tokens')
     })
+  })
+
+  it('formats TTFT and Latency columns consistently with integer ms and fixed two-decimal seconds', async () => {
+    const fixture = makeModelsFixture('day', 'tokens')
+    fixture.models[0].current = makeSummary({
+      ...fixture.models[0].current,
+      ttft_sum_ms: '1794.000',
+      ttft_samples: '10',
+      latency_sum_ms: '29000.000',
+      latency_samples: '10',
+    })
+    fixture.models[1].current = makeSummary({
+      ...fixture.models[1].current,
+      ttft_sum_ms: '12000.000',
+      ttft_samples: '10',
+      latency_sum_ms: '13900.000',
+      latency_samples: '10',
+    })
+
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(fixture))
+    }))
+
+    renderInsights()
+    const rankingTable = await screen.findByRole('table')
+    const rows = within(rankingTable).getAllByRole('row').slice(1)
+    expect(within(rows[0]).getAllByRole('cell')[7]).toHaveTextContent('179 ms')
+    expect(within(rows[0]).getAllByRole('cell')[8]).toHaveTextContent('2.90 s')
+    expect(within(rows[1]).getAllByRole('cell')[7]).toHaveTextContent('1.20 s')
+    expect(within(rows[1]).getAllByRole('cell')[8]).toHaveTextContent('1.39 s')
   })
 })

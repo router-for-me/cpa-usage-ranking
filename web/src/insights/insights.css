@@ -371,7 +371,14 @@
 }
 
 .insights-chart-canvas--bar {
-  height: 340px;
+  flex: 1 1 340px;
+  min-height: 340px;
+}
+
+/* 柱状图 canvas 脱离常规流，随拉伸后的卡片高度双向自适应且不锁死收缩尺寸。 */
+.insights-chart-canvas--bar > canvas {
+  position: absolute;
+  inset: 0;
 }
 
 .insights-share-body {
@@ -840,8 +847,96 @@
 }
 
 @media (max-width: 560px) {
+  .insights-kpi-grid {
+    gap: 10px;
+  }
+
+  .insights-kpi-card {
+    padding: 11px 11px 10px;
+    gap: 8px;
+    border-radius: 15px;
+  }
+
+  .insights-kpi-head {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .insights-kpi-label {
+    font-size: 11.5px;
+    line-height: 1.25;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .insights-delta {
+    padding: 1px 5px;
+    font-size: 10.5px;
+  }
+
+  .insights-kpi-value-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-height: 0;
+  }
+
+  .insights-kpi-value {
+    font-size: clamp(17px, 4.8vw, 20px);
+    letter-spacing: -0.45px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .insights-sparkline-wrap {
+    width: 100%;
+    height: 28px;
+  }
+
+  .insights-kpi-today {
+    margin-top: auto;
+    align-items: flex-start;
+    gap: 5px;
+    padding-top: 6px;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  .insights-kpi-today > span:last-child {
+    min-width: 0;
+  }
+
+  .insights-kpi-today .insights-live-dot {
+    margin-top: 4.5px;
+  }
+
+  /* 奇数张 KPI 卡时，最后一张独占整行并恢复左右排布，避免窄屏右下角留空。 */
+  .insights-kpi-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .insights-kpi-card:last-child:nth-child(odd) .insights-kpi-value-row {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  .insights-kpi-card:last-child:nth-child(odd) .insights-sparkline-wrap {
+    width: 92px;
+    height: 32px;
+  }
+
   .insights-chart-canvas--bar {
-    height: 300px;
+    flex-basis: 300px;
+    min-height: 300px;
   }
 
   .insights-share-legend {
@@ -850,11 +945,5 @@
 
   .insights-control-bar {
     width: 100%;
-  }
-}
-
-@media (max-width: 460px) {
-  .insights-kpi-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

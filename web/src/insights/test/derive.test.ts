@@ -13,6 +13,7 @@ import {
   deriveRankingRows,
   deriveTopModelsChartData,
   formatDelta,
+  formatDurationMs,
   formatPercent,
   sortRankingRows,
 } from '../derive'
@@ -103,6 +104,31 @@ describe('insights derive calculations', () => {
     expect(formatDelta(0, '%')).toBe('0.0%')
     expect(formatDelta(0.5, 'pp')).toBe('+0.50 pp')
     expect(formatDelta(null)).toBe('—')
+  })
+
+  it('formats insights durations with integer ms and fixed two-decimal seconds while preserving thresholds', () => {
+    expect(formatDurationMs(null)).toBe('—')
+    expect(formatDurationMs(Number.NaN)).toBe('—')
+    expect(formatDurationMs(-1)).toBe('—')
+    expect(formatDurationMs(0)).toBe('0 ms')
+    expect(formatDurationMs(0.01)).toBe('<1 ms')
+    expect(formatDurationMs(0.99)).toBe('<1 ms')
+    expect(formatDurationMs(12)).toBe('12 ms')
+    expect(formatDurationMs(12.5)).toBe('13 ms')
+    expect(formatDurationMs(179.4)).toBe('179 ms')
+    expect(formatDurationMs(999.49)).toBe('999 ms')
+    expect(formatDurationMs(999.5)).toBe('1.00 s')
+    expect(formatDurationMs(1000)).toBe('1.00 s')
+    expect(formatDurationMs(1200)).toBe('1.20 s')
+    expect(formatDurationMs(1390)).toBe('1.39 s')
+    expect(formatDurationMs(2900)).toBe('2.90 s')
+    expect(formatDurationMs(9999.99)).toBe('10.00 s')
+    expect(formatDurationMs(12345)).toBe('12.35 s')
+    expect(formatDurationMs(59994)).toBe('59.99 s')
+    expect(formatDurationMs(59995)).toBe('1 m')
+    expect(formatDurationMs(60000)).toBe('1 m')
+    expect(formatDurationMs(61000)).toBe('1 m 01 s')
+    expect(formatDurationMs(3661000)).toBe('1 h 01 m')
   })
 
   it('derives overview KPIs using yesterday vs prior day, 14-day complete sparkline, and today in-progress', () => {

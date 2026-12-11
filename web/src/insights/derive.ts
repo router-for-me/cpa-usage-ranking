@@ -1,4 +1,4 @@
-import { parseCurrencyCents } from '../formatMetrics'
+import { formatDuration, parseCurrencyCents } from '../formatMetrics'
 import type { Locale } from '../i18n'
 import type {
   ColumnarMetrics,
@@ -188,6 +188,24 @@ export function formatCentsToDecimal(cents: bigint): string {
   const whole = cents / 100n
   const frac = cents % 100n
   return `${whole.toString()}.${frac.toString().padStart(2, '0')}`
+}
+
+// 统一格式化 Insights 毫秒时长（排行表 TTFT / 延迟及后续指标卡与提示框共用）：
+// 毫秒取整、秒统一保留 2 位小数（不裁尾部 0），保持既有 ms / s / m 切换阈值。
+export function formatDurationMs(value: number | null): string {
+  if (value === null || !Number.isFinite(value) || value < 0) return '—'
+  if (value === 0) return '0 ms'
+  if (value < 1) return '<1 ms'
+  const roundedMs = Math.round(value)
+  if (roundedMs < 1000) return `${roundedMs} ms`
+  const centiSeconds = Math.round(value / 10)
+  if (centiSeconds < 6000) {
+    const whole = Math.floor(centiSeconds / 100)
+    const frac = String(centiSeconds % 100).padStart(2, '0')
+    return `${whole}.${frac} s`
+  }
+  const normalized = value < 60000 ? '60000' : BigInt(Math.floor(value)).toString()
+  return formatDuration(normalized)
 }
 
 function rateToString(rate: number | null): string | null {

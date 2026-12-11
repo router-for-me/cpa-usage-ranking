@@ -1,11 +1,12 @@
 import { memo, useDeferredValue, useMemo, useState, type CSSProperties } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
-import { exactMetric, formatCount, formatCurrency, formatDuration } from '../../formatMetrics'
+import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { InsightsGranularity, ModelsResponse } from '../api'
 import {
   deriveRankingRows,
   formatDelta,
+  formatDurationMs,
   formatPercent,
   sortRankingRows,
   type ModelRankingRow,
@@ -38,7 +39,7 @@ function deltaToneClass(delta: number | null): string {
 function formatMsCell(value: number | null): { text: string; title?: string } {
   if (value === null) return { text: '—' }
   return {
-    text: formatDuration(value.toFixed(2)),
+    text: formatDurationMs(value),
     title: `${value.toFixed(1)} ms`,
   }
 }
