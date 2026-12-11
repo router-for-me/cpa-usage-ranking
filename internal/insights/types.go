@@ -32,8 +32,6 @@ var (
 	ErrUnavailable = errors.New("insights snapshot unavailable")
 	// ErrInvalidParameter 表示请求参数取值或组合非法。
 	ErrInvalidParameter = errors.New("invalid insights parameter")
-	// ErrModelNotFound 表示查询的模型在历史字典与当前目录中均不存在。
-	ErrModelNotFound = errors.New("insights model not found")
 	// ErrRunning 表示后台刷新 worker 已在运行。
 	ErrRunning = errors.New("insights worker already running")
 )

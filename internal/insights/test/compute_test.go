@@ -554,6 +554,20 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if strVal(resC.Models[1].FirstSeen) != "2026-10-10" {
 		t.Fatalf("gpt-5.4-pro first_seen = %s, want 2026-10-10", strVal(resC.Models[1].FirstSeen))
 	}
+	dqDay, err := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detailC, err := snapC.BuildModelDetail(proB, "gpt-5.4-pro", dqDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detailC.Current.TotalTokens != "0" || detailC.Previous == nil ||
+		detailC.Previous.TotalTokens != "500" || detailC.Previous.InputTokens != "300" ||
+		detailC.Previous.OutputTokens != "200" || detailC.Previous.RequestCount != "1" ||
+		detailC.Previous.SuccessCount != "1" {
+		t.Fatalf("gpt-5.4-pro detail day previous = current:%+v previous:%+v", detailC.Current, detailC.Previous)
+	}
 }
 
 func TestModelResolutionAliasesHistoricalDeepSeekAndMissingPrices(t *testing.T) {
