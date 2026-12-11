@@ -6,6 +6,7 @@ export const en = {
     homeAria: 'CPA Usage Ranking Home',
     pageNav: 'Page navigation',
     leaderboards: 'Leaderboards',
+    insights: 'Insights',
     login: 'Sign in',
     console: 'Console',
     languageGroup: 'Language',
@@ -27,6 +28,10 @@ export const en = {
     railTopLeader: 'Current #1',
     railContenders: (count: number) => `${count} contenders`,
     railAwaiting: 'Awaiting live snapshots',
+  },
+  insights: {
+    eyebrow: 'MODEL INSIGHTS',
+    title: 'Insights',
   },
   boards: {
     usage: { label: 'Token Usage', metric: 'Tokens', unit: 'tokens' },
@@ -240,6 +245,7 @@ export const zh: Messages = {
     homeAria: 'CPA Usage Ranking 首页',
     pageNav: '页面导航',
     leaderboards: '排行榜',
+    insights: '洞察',
     login: '登录',
     console: '控制台',
     languageGroup: '语言切换',
@@ -261,6 +267,10 @@ export const zh: Messages = {
     railTopLeader: '当前榜首',
     railContenders: (count) => `${count} 位在榜`,
     railAwaiting: '等待实时上报快照',
+  },
+  insights: {
+    eyebrow: 'MODEL INSIGHTS',
+    title: '洞察',
   },
   boards: {
     usage: { label: 'Token 用量', metric: 'Token 用量', unit: 'tokens' },
