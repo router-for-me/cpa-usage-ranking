@@ -564,12 +564,9 @@ export function deriveRankingRows(
 
   const rows: ModelRankingRow[] = []
   for (const item of models.models) {
+    // 接口 models[] 只返回本期完整日有用量的模型，这里直接按原样展示。
     const tokensBigInt = parseBigInt(item.current.total_tokens) ?? 0n
     const requestsBigInt = parseBigInt(item.current.request_count) ?? 0n
-    // ⑤ 排行表统一只展示本期有用量（Tokens 或请求数大于 0）的模型，与 previous 是否为 null 无关。
-    if (tokensBigInt === 0n && requestsBigInt === 0n) {
-      continue
-    }
     const vendor = classifyModelVendor(item.model)
     const prevTokens = item.previous ? parseBigInt(item.previous.total_tokens) : null
     rows.push({
