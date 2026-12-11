@@ -304,6 +304,7 @@
 }
 
 .insights-kpi-today {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -315,6 +316,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.insights-kpi-today-prefix,
+.insights-kpi-today-value {
+  white-space: nowrap;
 }
 
 .insights-live-dot {
@@ -927,17 +933,83 @@
 }
 
 @media (max-width: 780px) {
-  /* 2 列网格；重置中等宽度跨列规则，奇数张 KPI 卡时最后一张占满整行。 */
+  /* 窄屏 3 列网格（1+1+3）：大卡片（--large：Tokens、估算花费）跨满整行，小卡片（--compact）各占 1 列。 */
   .insights-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
   }
 
-  .insights-kpi-card:nth-child(n) {
-    grid-column: auto;
-  }
-
-  .insights-kpi-card:last-child:nth-child(odd) {
+  .insights-kpi-card.insights-kpi-card--large {
     grid-column: 1 / -1;
+  }
+
+  .insights-kpi-card.insights-kpi-card--compact {
+    grid-column: span 1;
+  }
+
+  .insights-kpi-card--large .insights-kpi-label,
+  .insights-kpi-card--large .insights-kpi-today {
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .insights-kpi-card--compact {
+    padding: 12px 12px 11px;
+    gap: 7px;
+  }
+
+  /* 小卡片按「指标名 → 数值 → 涨跌 → 小折线 → 底部今日」纵向堆叠。 */
+  .insights-kpi-card--compact .insights-kpi-head,
+  .insights-kpi-card--compact .insights-kpi-value-row {
+    display: contents;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-label {
+    order: 1;
+    line-height: 1.25;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-value {
+    order: 2;
+    font-size: clamp(17px, 2.8vw, 20px);
+    letter-spacing: -0.45px;
+    white-space: nowrap;
+  }
+
+  .insights-kpi-card--compact .insights-delta {
+    order: 3;
+    align-self: flex-start;
+  }
+
+  .insights-kpi-card--compact .insights-sparkline-wrap {
+    order: 4;
+    width: 100%;
+    height: 24px;
+    min-width: 0;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today {
+    order: 5;
+    align-items: flex-start;
+    gap: 5px;
+    padding-top: 7px;
+    line-height: 1.3;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today-text {
+    min-width: 0;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today .insights-live-dot {
+    margin-top: 4.5px;
   }
 
   .insights-panel-head {
@@ -965,86 +1037,68 @@
 
 @media (max-width: 560px) {
   .insights-kpi-grid {
-    gap: 10px;
+    gap: clamp(6px, 2vw, 8px);
   }
 
   .insights-kpi-card {
-    padding: 11px 11px 10px;
-    gap: 8px;
     border-radius: 15px;
   }
 
-  .insights-kpi-head {
-    flex-wrap: wrap;
-    gap: 4px;
+  .insights-kpi-card--large {
+    padding: 12px 13px 11px;
+    gap: 8px;
   }
 
-  .insights-kpi-label {
-    font-size: 11.5px;
-    line-height: 1.25;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
+  .insights-kpi-card--large .insights-kpi-value-row {
+    min-height: 34px;
   }
 
-  .insights-delta {
-    padding: 1px 5px;
-    font-size: 10.5px;
+  .insights-kpi-card--large .insights-kpi-value {
+    font-size: clamp(20px, 5.6vw, 23px);
+    letter-spacing: -0.5px;
   }
 
-  .insights-kpi-value-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    min-height: 0;
-  }
-
-  .insights-kpi-value {
-    font-size: clamp(17px, 4.8vw, 20px);
-    letter-spacing: -0.45px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .insights-sparkline-wrap {
-    width: 100%;
-    height: 28px;
-  }
-
-  .insights-kpi-today {
-    margin-top: auto;
-    align-items: flex-start;
-    gap: 5px;
-    padding-top: 6px;
-    font-size: 11px;
-    line-height: 1.35;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
-  }
-
-  .insights-kpi-today > span:last-child {
-    min-width: 0;
-  }
-
-  .insights-kpi-today .insights-live-dot {
-    margin-top: 4.5px;
-  }
-
-  /* 奇数张 KPI 卡已在 <=780px 占满整行；窄屏下恢复该卡内部左右排布。 */
-  .insights-kpi-card:last-child:nth-child(odd) .insights-kpi-value-row {
-    flex-direction: row;
-    align-items: flex-end;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px 12px;
-  }
-
-  .insights-kpi-card:last-child:nth-child(odd) .insights-sparkline-wrap {
-    width: 92px;
+  .insights-kpi-card--large .insights-sparkline-wrap {
+    width: clamp(92px, 34%, 148px);
     height: 32px;
+  }
+
+  .insights-kpi-card--large .insights-kpi-today {
+    padding-top: 7px;
+    font-size: 11px;
+  }
+
+  .insights-kpi-card--compact {
+    padding: 10px clamp(7px, 2.4vw, 11px) 9px;
+    gap: 6px;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-label {
+    font-size: clamp(10.5px, 3vw, 11.5px);
+    line-height: 1.22;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-value {
+    font-size: clamp(14.5px, 4.3vw, 18px);
+    letter-spacing: -0.45px;
+  }
+
+  .insights-kpi-card--compact .insights-delta {
+    padding: 1px 5px;
+    font-size: clamp(9.5px, 2.7vw, 10.5px);
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today {
+    gap: 4px;
+    padding-top: 6px;
+    font-size: clamp(10px, 2.8vw, 11px);
+    line-height: 1.3;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today .insights-live-dot {
+    width: 5px;
+    height: 5px;
+    margin-top: 4px;
   }
 
   .insights-chart-canvas--bar {

@@ -295,7 +295,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const user = userEvent.setup()
     const { container } = renderInsights({ onSelectModel })
 
-    // 加载态同样在 .insights-kpi-grid 内按新顺序渲染 5 张占位 KPI 卡，保持相同网格排布。
+    // 加载态同样在 .insights-kpi-grid 内按新顺序与大/小卡片分类渲染 5 张占位 KPI 卡，保持相同网格排布。
     const loadingKpiCards = Array.from(
       container.querySelectorAll<HTMLElement>('.insights-kpi-grid > .insights-kpi-card'),
     )
@@ -306,6 +306,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       'requests',
       'successRate',
     ])
+    expect(loadingKpiCards.map((card) => (
+      card.classList.contains('insights-kpi-card--large') ? 'large' : 'compact'
+    ))).toEqual(['large', 'large', 'compact', 'compact', 'compact'])
 
     // 等待数据加载并验证顶部更新时间戳与无最外层 data-board。
     expect(await screen.findByText('Updated 2026-12-02 12:30:00 UTC')).toBeVisible()
@@ -331,14 +334,35 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       'Success Rate',
     ])
     const tokensCard = kpiSection.querySelector('[data-kpi="tokens"]') as HTMLElement
+    expect(tokensCard).toHaveClass('insights-kpi-card--large')
     expect(within(tokensCard).getByText('18014.40 T')).toBeVisible()
     expect(within(tokensCard).getByTitle('18,014,398,509,481,986')).toBeVisible()
     expect(within(tokensCard).getByText('+100.0%')).toBeVisible()
     expect(within(tokensCard).getByText('Today (in progress): 350.00 K')).toBeVisible()
+    expect(tokensCard.querySelector('.insights-kpi-today .sr-only')).toBeNull()
 
     const costCard = kpiSection.querySelector('[data-kpi="cost"]') as HTMLElement
+    expect(costCard).toHaveClass('insights-kpi-card--large')
     expect(within(costCard).getByText('$30.00')).toBeVisible()
     expect(within(costCard).getByText('Today (in progress): $4.25')).toBeVisible()
+    expect(costCard.querySelector('.insights-kpi-today .sr-only')).toBeNull()
+
+    // 小卡片（活跃模型、请求数、成功率）视觉展示短文案「Today …」，读屏文本提供完整「Today (in progress): …」。
+    const modelsCard = kpiSection.querySelector('[data-kpi="models"]') as HTMLElement
+    expect(modelsCard).toHaveClass('insights-kpi-card--compact')
+    expect(modelsCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('Today 4')
+    expect(modelsCard.querySelector('.insights-kpi-today-text')).toHaveAttribute('aria-hidden', 'true')
+    expect(modelsCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 4')
+
+    const requestsCard = kpiSection.querySelector('[data-kpi="requests"]') as HTMLElement
+    expect(requestsCard).toHaveClass('insights-kpi-card--compact')
+    expect(requestsCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('Today 25')
+    expect(requestsCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 25')
+
+    const successRateCard = kpiSection.querySelector('[data-kpi="successRate"]') as HTMLElement
+    expect(successRateCard).toHaveClass('insights-kpi-card--compact')
+    expect(successRateCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('Today 100.00%')
+    expect(successRateCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 100.00%')
     expect(screen.getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
 
     // ② Top Models：半透明「今天进行中」说明与堆叠柱渲染。
@@ -646,6 +670,21 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       Array.from(zhKpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card .insights-kpi-label'))
         .map((node) => node.textContent),
     ).toEqual(['Tokens', '估算花费', '活跃模型', '请求数', '成功率'])
+    // 中文大卡片保留「今日进行中：…」，小卡片展示短文案「今日 …」并用读屏文本保留完整含义。
+    const zhTokensCard = zhKpiSection.querySelector('[data-kpi="tokens"]') as HTMLElement
+    expect(within(zhTokensCard).getByText('今日进行中：350.00 K')).toBeVisible()
+    const zhCostCard = zhKpiSection.querySelector('[data-kpi="cost"]') as HTMLElement
+    expect(within(zhCostCard).getByText('今日进行中：$4.25')).toBeVisible()
+    const zhModelsCard = zhKpiSection.querySelector('[data-kpi="models"]') as HTMLElement
+    expect(zhModelsCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('今日 4')
+    expect(zhModelsCard.querySelector('.insights-kpi-today-text')).toHaveAttribute('aria-hidden', 'true')
+    expect(zhModelsCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：4')
+    const zhRequestsCard = zhKpiSection.querySelector('[data-kpi="requests"]') as HTMLElement
+    expect(zhRequestsCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('今日 25')
+    expect(zhRequestsCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：25')
+    const zhSuccessCard = zhKpiSection.querySelector('[data-kpi="successRate"]') as HTMLElement
+    expect(zhSuccessCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('今日 100.00%')
+    expect(zhSuccessCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：100.00%')
     expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
 

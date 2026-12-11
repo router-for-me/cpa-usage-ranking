@@ -19,6 +19,7 @@ interface KpiCardSpec {
   metric: KpiMetric
   kind: 'count' | 'currency' | 'percent'
   color: string
+  size: 'large' | 'compact'
 }
 
 function formatKpiValue(raw: string | null, kind: KpiCardSpec['kind']): string {
@@ -43,11 +44,11 @@ export const KpiSection = memo(function KpiSection({
   const kpis = useMemo(() => deriveOverviewKpis(overview), [overview])
 
   const cards = useMemo<KpiCardSpec[]>(() => [
-    { id: 'tokens', label: m.insights.kpiTokens, metric: kpis.tokens, kind: 'count', color: '#7c3aed' },
-    { id: 'cost', label: m.insights.kpiCost, metric: kpis.cost, kind: 'currency', color: '#f05228' },
-    { id: 'models', label: m.insights.kpiModels, metric: kpis.models, kind: 'count', color: '#3b82f6' },
-    { id: 'requests', label: m.insights.kpiRequests, metric: kpis.requests, kind: 'count', color: '#06b6d4' },
-    { id: 'successRate', label: m.insights.kpiSuccessRate, metric: kpis.successRate, kind: 'percent', color: '#10b981' },
+    { id: 'tokens', label: m.insights.kpiTokens, metric: kpis.tokens, kind: 'count', color: '#7c3aed', size: 'large' },
+    { id: 'cost', label: m.insights.kpiCost, metric: kpis.cost, kind: 'currency', color: '#f05228', size: 'large' },
+    { id: 'models', label: m.insights.kpiModels, metric: kpis.models, kind: 'count', color: '#3b82f6', size: 'compact' },
+    { id: 'requests', label: m.insights.kpiRequests, metric: kpis.requests, kind: 'count', color: '#06b6d4', size: 'compact' },
+    { id: 'successRate', label: m.insights.kpiSuccessRate, metric: kpis.successRate, kind: 'percent', color: '#10b981', size: 'compact' },
   ], [kpis, m.insights])
 
   const animationKey = overview ? `overview:${overview.generated_at}` : 'overview:empty'
@@ -89,7 +90,7 @@ export const KpiSection = memo(function KpiSection({
             return (
               <SpotlightCard
                 key={card.id}
-                className="insights-kpi-card"
+                className={`insights-kpi-card insights-kpi-card--${card.size}`}
                 data-kpi={card.id}
               >
                 <div className="insights-kpi-head">
@@ -119,7 +120,18 @@ export const KpiSection = memo(function KpiSection({
                 {todayText !== null && (
                   <p className="insights-kpi-today">
                     <span className="insights-live-dot" aria-hidden="true" />
-                    <span>{m.insights.kpiTodayInProgress(todayText)}</span>
+                    {card.size === 'compact' ? (
+                      <>
+                        <span className="insights-kpi-today-text" aria-hidden="true">
+                          <span className="insights-kpi-today-prefix">{m.insights.kpiTodayShort}</span>
+                          {' '}
+                          <span className="insights-kpi-today-value">{todayText}</span>
+                        </span>
+                        <span className="sr-only">{m.insights.kpiTodayInProgress(todayText)}</span>
+                      </>
+                    ) : (
+                      <span className="insights-kpi-today-text">{m.insights.kpiTodayInProgress(todayText)}</span>
+                    )}
                   </p>
                 )}
               </SpotlightCard>
