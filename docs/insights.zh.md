@@ -8,7 +8,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 
 - **仅返回全站原始汇总**：Insights 计入全部被接受的上报数据（不区分席位封禁、隐藏或退出状态），仅返回 12 个原始指标与按当前目录估算的花费（及各模型的缓存节省）。比例、份额、均值与环比等派生指标由调用方自行计算。
 - **不公开任何人数或单席数据**：座位数、去重用户数、注册总数以及任何单个席位的数据均不会出现在 Insights 公开响应中。
-- **HTTP 方法与响应头**：三个接口均支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），附带公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Expose-Headers: ETag, Retry-After`），与排行榜及 `/v1/models` 共用公开只读限流（`429 public_read_rate_limited`），响应头固定返回 `Cache-Control: no-cache`，并在 `GET` 响应体不小于 `1,024` 字节且客户端接受 `gzip` 时启用可选压缩（通过限流的 `GET`/`HEAD` 均携带 `Vary: Accept-Encoding`）。
+- **HTTP 方法与响应头**：三个接口均支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），附带公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Expose-Headers: ETag, Retry-After`），与排行榜及 `/v1/models` 共用公开只读限流（`429 public_read_rate_limited`），仅在 `200` 和 `304` 响应上返回 `Cache-Control: no-cache`（`400`、`404`、`429`、`503` 等错误响应沿用全局默认的 `Cache-Control: no-store`），并在 `GET` 响应体不小于 `1,024` 字节且客户端接受 `gzip` 时启用可选压缩（通过限流的 `GET`/`HEAD` 均携带 `Vary: Accept-Encoding`）。
 - **版本兼容约定（`/v1`）**：`/v1` 范围内仅做向后兼容的新增（新增响应字段或新增允许的参数取值），不修改、不删除已有字段的名称与语义；调用方应忽略不认识的扩展字段。若未来存在不兼容变更，将另开 `/v2`。
 
 ## 公共格式与统计口径
@@ -40,7 +40,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 - 快照刷新时预先计算每个 `(day, model)` 的未舍入定点花费，跨日、跨模型汇总时先无损累加，仅在最终格式化时四舍五入至 `0.01 USD`。全站 `total.cost` 与 `overview.days.cost` 均为各已定价模型花费之和，不从全站合计反推；无价格或已从目录下架的模型自身花费为 `null`（若某日仅有缺价模型产生用量，该日汇总 `cost` 也为 `null`）。
 - **`cache_savings`（缓存节省）** 按查询区间的完整日计算：
   $$\text{cache\_read\_tokens} \times \frac{\text{default.input} - \text{default.cache\_read}}{1{,}000{,}000}$$
-  与总花费不同，缓存节省严格按**原始目录字段**判断是否缺价：只要目录中 `default.input` 或 `default.cache_read` 任一为 `null`（例如 `gpt-5.4-pro`），该模型的 `cache_savings` 即为 `null`。
+  与总花费不同，缓存节省严格按**原始目录字段**判断是否缺价：只要目录中 `default.input` 或 `default.cache_read` 任一为 `null`，该模型的 `cache_savings` 即为 `null`。
 
 ### 缓存验证、限流与保护边界
 
@@ -61,35 +61,29 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
   "today": "2026-12-02",
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
-  "starts": [
-    "2025-12-02",
-    "2026-11-29",
-    "2026-11-30",
-    "2026-12-01",
-    "2026-12-02"
-  ],
-  "partial": [false, false, false, false, true],
-  "final": [true, true, true, false, false],
+  "starts": ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"],
+  "partial": [false, false, false, true],
+  "final": [true, true, false, false],
   "days": {
-    "total_tokens": [null, null, "2600000", "1800000", "300000"],
-    "input_tokens": [null, null, "2000000", "1300000", "200000"],
-    "output_tokens": [null, null, "600000", "500000", "100000"],
-    "cache_read_tokens": [null, null, "1000000", "700000", "50000"],
-    "cache_write_tokens": [null, null, "0", "20000", "0"],
-    "reasoning_tokens": [null, null, "120000", "90000", "10000"],
-    "request_count": [null, null, "70", "52", "10"],
-    "success_count": [null, null, "69", "51", "10"],
-    "ttft_sum_ms": [null, null, "2401.000", "1950.500", "1000.000"],
-    "ttft_samples": [null, null, "69", "51", "10"],
-    "latency_sum_ms": [null, null, "10000.500", "8200.250", "4000.000"],
-    "latency_samples": [null, null, "69", "51", "10"],
-    "model_count": [null, null, "2", "2", "1"],
-    "cost": [null, null, "62.80", "24.15", "3.28"]
+    "total_tokens": [null, "2600000", "1800000", "300000"],
+    "input_tokens": [null, "2000000", "1300000", "200000"],
+    "output_tokens": [null, "600000", "500000", "100000"],
+    "cache_read_tokens": [null, "1000000", "700000", "50000"],
+    "cache_write_tokens": [null, "0", "40000", "0"],
+    "reasoning_tokens": [null, "120000", "90000", "10000"],
+    "request_count": [null, "70", "52", "10"],
+    "success_count": [null, "69", "51", "10"],
+    "ttft_sum_ms": [null, "2401.000", "1950.500", "1000.000"],
+    "ttft_samples": [null, "69", "51", "10"],
+    "latency_sum_ms": [null, "10000.500", "8200.250", "4000.000"],
+    "latency_samples": [null, "69", "51", "10"],
+    "model_count": [null, "2", "2", "1"],
+    "cost": [null, "62.80", "44.80", "3.28"]
   }
 }
 ```
 
-*（实际响应恒包含全部 `366` 个连续 UTC 日期；上例省略了中间 `data_since` 之前的 `null` 日期以便阅读。）*
+*（实际响应恒包含全部 `366` 个连续 UTC 日期 `[today - 365, today]`；上例省略了 `2026-11-29` 之前早于 `data_since` 的 `null` 日期以便阅读。）*
 
 ## `GET /v1/insights/models`
 
@@ -123,101 +117,101 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
   "partial": [false, false, false, true],
   "final": [true, true, false, false],
   "total": {
-    "total_tokens": [null, "2600000", "0", "300000"],
-    "input_tokens": [null, "2000000", "0", "200000"],
-    "output_tokens": [null, "600000", "0", "100000"],
-    "cache_read_tokens": [null, "1000000", "0", "50000"],
-    "cache_write_tokens": [null, "0", "0", "0"],
-    "reasoning_tokens": [null, "200", "0", "10000"],
-    "request_count": [null, "70", "0", "10"],
-    "success_count": [null, "69", "0", "10"],
-    "ttft_sum_ms": [null, "2401.000", "0.000", "1000.000"],
-    "ttft_samples": [null, "69", "0", "10"],
-    "latency_sum_ms": [null, "10000.500", "0.000", "4000.000"],
-    "latency_samples": [null, "69", "0", "10"],
-    "cost": [null, "62.80", "0.00", "3.28"]
+    "total_tokens": [null, "2600000", "1800000", "300000"],
+    "input_tokens": [null, "2000000", "1300000", "200000"],
+    "output_tokens": [null, "600000", "500000", "100000"],
+    "cache_read_tokens": [null, "1000000", "700000", "50000"],
+    "cache_write_tokens": [null, "0", "40000", "0"],
+    "reasoning_tokens": [null, "120000", "90000", "10000"],
+    "request_count": [null, "70", "52", "10"],
+    "success_count": [null, "69", "51", "10"],
+    "ttft_sum_ms": [null, "2401.000", "1950.500", "1000.000"],
+    "ttft_samples": [null, "69", "51", "10"],
+    "latency_sum_ms": [null, "10000.500", "8200.250", "4000.000"],
+    "latency_samples": [null, "69", "51", "10"],
+    "cost": [null, "62.80", "44.80", "3.28"]
   },
   "series": [
     {
-      "model": "claude-opus",
-      "total_tokens": [null, "1500000", "0", "300000"],
-      "input_tokens": [null, "1000000", "0", "200000"],
-      "output_tokens": [null, "500000", "0", "100000"],
-      "cache_read_tokens": [null, "600000", "0", "50000"],
-      "cache_write_tokens": [null, "0", "0", "0"],
-      "reasoning_tokens": [null, "100", "0", "10000"],
-      "request_count": [null, "50", "0", "10"],
-      "success_count": [null, "49", "0", "10"],
-      "ttft_sum_ms": [null, "1200.500", "0.000", "1000.000"],
-      "ttft_samples": [null, "49", "0", "10"],
-      "latency_sum_ms": [null, "5000.250", "0.000", "4000.000"],
-      "latency_samples": [null, "49", "0", "10"],
-      "cost": [null, "14.80", "0.00", "3.28"]
+      "model": "model-alpha",
+      "total_tokens": [null, "1500000", "1200000", "300000"],
+      "input_tokens": [null, "1000000", "800000", "200000"],
+      "output_tokens": [null, "500000", "400000", "100000"],
+      "cache_read_tokens": [null, "600000", "500000", "50000"],
+      "cache_write_tokens": [null, "0", "40000", "0"],
+      "reasoning_tokens": [null, "100000", "60000", "10000"],
+      "request_count": [null, "50", "40", "10"],
+      "success_count": [null, "49", "39", "10"],
+      "ttft_sum_ms": [null, "1200.500", "1350.500", "1000.000"],
+      "ttft_samples": [null, "49", "39", "10"],
+      "latency_sum_ms": [null, "5000.250", "5800.250", "4000.000"],
+      "latency_samples": [null, "49", "39", "10"],
+      "cost": [null, "14.80", "11.80", "3.28"]
     }
   ],
   "other": {
-    "total_tokens": [null, "1100000", "0", "0"],
-    "input_tokens": [null, "1000000", "0", "0"],
-    "output_tokens": [null, "100000", "0", "0"],
-    "cache_read_tokens": [null, "400000", "0", "0"],
+    "total_tokens": [null, "1100000", "600000", "0"],
+    "input_tokens": [null, "1000000", "500000", "0"],
+    "output_tokens": [null, "100000", "100000", "0"],
+    "cache_read_tokens": [null, "400000", "200000", "0"],
     "cache_write_tokens": [null, "0", "0", "0"],
-    "reasoning_tokens": [null, "100", "0", "0"],
-    "request_count": [null, "20", "0", "0"],
-    "success_count": [null, "20", "0", "0"],
-    "ttft_sum_ms": [null, "1200.500", "0.000", "0.000"],
-    "ttft_samples": [null, "20", "0", "0"],
-    "latency_sum_ms": [null, "5000.250", "0.000", "0.000"],
-    "latency_samples": [null, "20", "0", "0"],
-    "cost": [null, "48.00", "0.00", "0.00"]
+    "reasoning_tokens": [null, "20000", "30000", "0"],
+    "request_count": [null, "20", "12", "0"],
+    "success_count": [null, "20", "12", "0"],
+    "ttft_sum_ms": [null, "1200.500", "600.000", "0.000"],
+    "ttft_samples": [null, "20", "12", "0"],
+    "latency_sum_ms": [null, "5000.250", "2400.000", "0.000"],
+    "latency_samples": [null, "20", "12", "0"],
+    "cost": [null, "48.00", "33.00", "0.00"]
   },
   "models": [
     {
-      "model": "claude-opus",
+      "model": "model-alpha",
       "current": {
-        "total_tokens": "1500000",
-        "input_tokens": "1000000",
-        "output_tokens": "500000",
-        "cache_read_tokens": "600000",
-        "cache_write_tokens": "0",
-        "reasoning_tokens": "100",
-        "request_count": "50",
-        "success_count": "49",
-        "ttft_sum_ms": "1200.500",
-        "ttft_samples": "49",
-        "latency_sum_ms": "5000.250",
-        "latency_samples": "49"
+        "total_tokens": "2700000",
+        "input_tokens": "1800000",
+        "output_tokens": "900000",
+        "cache_read_tokens": "1100000",
+        "cache_write_tokens": "40000",
+        "reasoning_tokens": "160000",
+        "request_count": "90",
+        "success_count": "88",
+        "ttft_sum_ms": "2551.000",
+        "ttft_samples": "88",
+        "latency_sum_ms": "10800.500",
+        "latency_samples": "88"
       },
       "previous": null,
       "first_seen": "2026-11-30",
-      "cost": "14.80",
-      "cache_savings": "2.70"
+      "cost": "26.60",
+      "cache_savings": "4.95"
     },
     {
-      "model": "gpt-5.4-pro",
+      "model": "model-nocache",
       "current": {
-        "total_tokens": "1100000",
-        "input_tokens": "1000000",
-        "output_tokens": "100000",
-        "cache_read_tokens": "400000",
+        "total_tokens": "1700000",
+        "input_tokens": "1500000",
+        "output_tokens": "200000",
+        "cache_read_tokens": "600000",
         "cache_write_tokens": "0",
-        "reasoning_tokens": "100",
-        "request_count": "20",
-        "success_count": "20",
-        "ttft_sum_ms": "1200.500",
-        "ttft_samples": "20",
-        "latency_sum_ms": "5000.250",
-        "latency_samples": "20"
+        "reasoning_tokens": "50000",
+        "request_count": "32",
+        "success_count": "32",
+        "ttft_sum_ms": "1800.500",
+        "ttft_samples": "32",
+        "latency_sum_ms": "7400.250",
+        "latency_samples": "32"
       },
       "previous": null,
       "first_seen": "2026-11-30",
-      "cost": "48.00",
+      "cost": "81.00",
       "cache_savings": null
     }
   ]
 }
 ```
 
-*（`granularity=day` 实际返回全部 `31` 天 `[today - 30, today]`；上例省略了 `2026-11-29` 之前的 `null` 日期。）*
+*（`granularity=day` 实际返回全部 `31` 个连续 UTC 日期 `[today - 30, today]`；上例省略了 `2026-11-29` 之前早于 `data_since` 的 `null` 日期以便阅读。）*
 
 ## `GET /v1/insights/models/{model}`
 
@@ -237,43 +231,45 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
   "today": "2026-12-02",
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
-  "model": "claude-opus",
+  "model": "model-alpha",
   "granularity": "day",
   "starts": ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"],
   "partial": [false, false, false, true],
   "final": [true, true, false, false],
   "buckets": {
-    "total_tokens": [null, "1500000", "0", "300000"],
-    "input_tokens": [null, "1000000", "0", "200000"],
-    "output_tokens": [null, "500000", "0", "100000"],
-    "cache_read_tokens": [null, "600000", "0", "50000"],
-    "cache_write_tokens": [null, "0", "0", "0"],
-    "reasoning_tokens": [null, "100", "0", "10000"],
-    "request_count": [null, "50", "0", "10"],
-    "success_count": [null, "49", "0", "10"],
-    "ttft_sum_ms": [null, "1200.500", "0.000", "1000.000"],
-    "ttft_samples": [null, "49", "0", "10"],
-    "latency_sum_ms": [null, "5000.250", "0.000", "4000.000"],
-    "latency_samples": [null, "49", "0", "10"],
-    "cost": [null, "14.80", "0.00", "3.28"]
+    "total_tokens": [null, "1500000", "1200000", "300000"],
+    "input_tokens": [null, "1000000", "800000", "200000"],
+    "output_tokens": [null, "500000", "400000", "100000"],
+    "cache_read_tokens": [null, "600000", "500000", "50000"],
+    "cache_write_tokens": [null, "0", "40000", "0"],
+    "reasoning_tokens": [null, "100000", "60000", "10000"],
+    "request_count": [null, "50", "40", "10"],
+    "success_count": [null, "49", "39", "10"],
+    "ttft_sum_ms": [null, "1200.500", "1350.500", "1000.000"],
+    "ttft_samples": [null, "49", "39", "10"],
+    "latency_sum_ms": [null, "5000.250", "5800.250", "4000.000"],
+    "latency_samples": [null, "49", "39", "10"],
+    "cost": [null, "14.80", "11.80", "3.28"]
   },
   "current": {
-    "total_tokens": "1500000",
-    "input_tokens": "1000000",
-    "output_tokens": "500000",
-    "cache_read_tokens": "600000",
-    "cache_write_tokens": "0",
-    "reasoning_tokens": "100",
-    "request_count": "50",
-    "success_count": "49",
-    "ttft_sum_ms": "1200.500",
-    "ttft_samples": "49",
-    "latency_sum_ms": "5000.250",
-    "latency_samples": "49"
+    "total_tokens": "2700000",
+    "input_tokens": "1800000",
+    "output_tokens": "900000",
+    "cache_read_tokens": "1100000",
+    "cache_write_tokens": "40000",
+    "reasoning_tokens": "160000",
+    "request_count": "90",
+    "success_count": "88",
+    "ttft_sum_ms": "2551.000",
+    "ttft_samples": "88",
+    "latency_sum_ms": "10800.500",
+    "latency_samples": "88"
   },
   "previous": null,
   "first_seen": "2026-11-30",
-  "cost": "14.80",
-  "cache_savings": "2.70"
+  "cost": "26.60",
+  "cache_savings": "4.95"
 }
 ```
+
+*（`granularity=day` 实际返回全部 `31` 个连续 UTC 日期 `[today - 30, today]`；上例省略了 `2026-11-29` 之前早于 `data_since` 的 `null` 日期以便阅读。）*

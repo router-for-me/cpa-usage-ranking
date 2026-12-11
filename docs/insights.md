@@ -8,7 +8,7 @@ The Insights API exposes anonymous, read-only, site-wide AI usage and performanc
 
 - **Site-wide raw aggregates only**: Insights counts all accepted reports regardless of seat moderation or withdrawal flags, and publishes only the 12 raw metrics plus catalog-based estimated cost (and per-model cache savings). Derived ratios, shares, and period-over-period percentages are computed by callers.
 - **No headcount or per-seat data**: Seat counts, unique user counts, registration totals, and per-seat breakdowns are never returned by any Insights endpoint.
-- **HTTP methods and headers**: All three endpoints accept `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), share the public read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Expose-Headers: ETag, Retry-After`), share the public read rate limit (`429 public_read_rate_limited`), emit `Cache-Control: no-cache`, and support optional `gzip` response compression for `GET` responses of at least `1,024` bytes (`Vary: Accept-Encoding` is emitted on admitted `GET`/`HEAD` responses).
+- **HTTP methods and headers**: All three endpoints accept `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), share the public read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Expose-Headers: ETag, Retry-After`), share the public read rate limit (`429 public_read_rate_limited`), emit `Cache-Control: no-cache` on `200` and `304` responses (error responses such as `400`, `404`, `429`, and `503` keep the global default `Cache-Control: no-store`), and support optional `gzip` response compression for `GET` responses of at least `1,024` bytes (`Vary: Accept-Encoding` is emitted on admitted `GET`/`HEAD` responses).
 - **Versioning & compatibility (`/v1`)**: Within `/v1`, changes are strictly additive (new response fields or new accepted parameter values); existing field names and semantics are never modified or removed. Clients should ignore unknown JSON fields. Any breaking change will be introduced under `/v2`.
 
 ## Shared Format and Semantics
@@ -40,7 +40,7 @@ All three endpoints use a columnar layout:
 - Per-`(day, model)` costs are pre-computed as unrounded fixed-point values during snapshot refresh, summed across days and models without intermediate rounding, and rounded half-up to `0.01 USD` only when formatted. Site `total.cost` and `overview.days.cost` are sums of per-model costs (never back-calculated from site totals); unpriced/delisted models have `cost: null` and are omitted from aggregate cost sums (if a day has usage exclusively from unpriced models, the aggregate `cost` is `null`).
 - **`cache_savings`** is computed over complete days in the selected period as:
   $$\text{cache\_read\_tokens} \times \frac{\text{default.input} - \text{default.cache\_read}}{1{,}000{,}000}$$
-  Unlike total `cost`, `cache_savings` checks the **raw catalog fields** without fallback: if either `default.input` or `default.cache_read` is `null` in the catalog (for example `gpt-5.4-pro`), `cache_savings` is `null`.
+  Unlike total `cost`, `cache_savings` checks the **raw catalog fields** without fallback: if either `default.input` or `default.cache_read` is `null` in the catalog, `cache_savings` is `null`.
 
 ### Caching, Limits, and Errors
 
@@ -61,35 +61,29 @@ Returns the site-wide daily totals for the last `366` UTC days (`today - 365` th
   "today": "2026-12-02",
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
-  "starts": [
-    "2025-12-02",
-    "2026-11-29",
-    "2026-11-30",
-    "2026-12-01",
-    "2026-12-02"
-  ],
-  "partial": [false, false, false, false, true],
-  "final": [true, true, true, false, false],
+  "starts": ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"],
+  "partial": [false, false, false, true],
+  "final": [true, true, false, false],
   "days": {
-    "total_tokens": [null, null, "2600000", "1800000", "300000"],
-    "input_tokens": [null, null, "2000000", "1300000", "200000"],
-    "output_tokens": [null, null, "600000", "500000", "100000"],
-    "cache_read_tokens": [null, null, "1000000", "700000", "50000"],
-    "cache_write_tokens": [null, null, "0", "20000", "0"],
-    "reasoning_tokens": [null, null, "120000", "90000", "10000"],
-    "request_count": [null, null, "70", "52", "10"],
-    "success_count": [null, null, "69", "51", "10"],
-    "ttft_sum_ms": [null, null, "2401.000", "1950.500", "1000.000"],
-    "ttft_samples": [null, null, "69", "51", "10"],
-    "latency_sum_ms": [null, null, "10000.500", "8200.250", "4000.000"],
-    "latency_samples": [null, null, "69", "51", "10"],
-    "model_count": [null, null, "2", "2", "1"],
-    "cost": [null, null, "62.80", "24.15", "3.28"]
+    "total_tokens": [null, "2600000", "1800000", "300000"],
+    "input_tokens": [null, "2000000", "1300000", "200000"],
+    "output_tokens": [null, "600000", "500000", "100000"],
+    "cache_read_tokens": [null, "1000000", "700000", "50000"],
+    "cache_write_tokens": [null, "0", "40000", "0"],
+    "reasoning_tokens": [null, "120000", "90000", "10000"],
+    "request_count": [null, "70", "52", "10"],
+    "success_count": [null, "69", "51", "10"],
+    "ttft_sum_ms": [null, "2401.000", "1950.500", "1000.000"],
+    "ttft_samples": [null, "69", "51", "10"],
+    "latency_sum_ms": [null, "10000.500", "8200.250", "4000.000"],
+    "latency_samples": [null, "69", "51", "10"],
+    "model_count": [null, "2", "2", "1"],
+    "cost": [null, "62.80", "44.80", "3.28"]
   }
 }
 ```
 
-*(Production responses always contain all `366` consecutive UTC dates; intermediate pre-`data_since` `null` days are abridged above for readability.)*
+*(Production responses always contain all `366` consecutive UTC dates `[today - 365, today]`; earlier pre-`data_since` `null` days before `2026-11-29` are abridged above for readability.)*
 
 ## `GET /v1/insights/models`
 
@@ -123,101 +117,101 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
   "partial": [false, false, false, true],
   "final": [true, true, false, false],
   "total": {
-    "total_tokens": [null, "2600000", "0", "300000"],
-    "input_tokens": [null, "2000000", "0", "200000"],
-    "output_tokens": [null, "600000", "0", "100000"],
-    "cache_read_tokens": [null, "1000000", "0", "50000"],
-    "cache_write_tokens": [null, "0", "0", "0"],
-    "reasoning_tokens": [null, "200", "0", "10000"],
-    "request_count": [null, "70", "0", "10"],
-    "success_count": [null, "69", "0", "10"],
-    "ttft_sum_ms": [null, "2401.000", "0.000", "1000.000"],
-    "ttft_samples": [null, "69", "0", "10"],
-    "latency_sum_ms": [null, "10000.500", "0.000", "4000.000"],
-    "latency_samples": [null, "69", "0", "10"],
-    "cost": [null, "62.80", "0.00", "3.28"]
+    "total_tokens": [null, "2600000", "1800000", "300000"],
+    "input_tokens": [null, "2000000", "1300000", "200000"],
+    "output_tokens": [null, "600000", "500000", "100000"],
+    "cache_read_tokens": [null, "1000000", "700000", "50000"],
+    "cache_write_tokens": [null, "0", "40000", "0"],
+    "reasoning_tokens": [null, "120000", "90000", "10000"],
+    "request_count": [null, "70", "52", "10"],
+    "success_count": [null, "69", "51", "10"],
+    "ttft_sum_ms": [null, "2401.000", "1950.500", "1000.000"],
+    "ttft_samples": [null, "69", "51", "10"],
+    "latency_sum_ms": [null, "10000.500", "8200.250", "4000.000"],
+    "latency_samples": [null, "69", "51", "10"],
+    "cost": [null, "62.80", "44.80", "3.28"]
   },
   "series": [
     {
-      "model": "claude-opus",
-      "total_tokens": [null, "1500000", "0", "300000"],
-      "input_tokens": [null, "1000000", "0", "200000"],
-      "output_tokens": [null, "500000", "0", "100000"],
-      "cache_read_tokens": [null, "600000", "0", "50000"],
-      "cache_write_tokens": [null, "0", "0", "0"],
-      "reasoning_tokens": [null, "100", "0", "10000"],
-      "request_count": [null, "50", "0", "10"],
-      "success_count": [null, "49", "0", "10"],
-      "ttft_sum_ms": [null, "1200.500", "0.000", "1000.000"],
-      "ttft_samples": [null, "49", "0", "10"],
-      "latency_sum_ms": [null, "5000.250", "0.000", "4000.000"],
-      "latency_samples": [null, "49", "0", "10"],
-      "cost": [null, "14.80", "0.00", "3.28"]
+      "model": "model-alpha",
+      "total_tokens": [null, "1500000", "1200000", "300000"],
+      "input_tokens": [null, "1000000", "800000", "200000"],
+      "output_tokens": [null, "500000", "400000", "100000"],
+      "cache_read_tokens": [null, "600000", "500000", "50000"],
+      "cache_write_tokens": [null, "0", "40000", "0"],
+      "reasoning_tokens": [null, "100000", "60000", "10000"],
+      "request_count": [null, "50", "40", "10"],
+      "success_count": [null, "49", "39", "10"],
+      "ttft_sum_ms": [null, "1200.500", "1350.500", "1000.000"],
+      "ttft_samples": [null, "49", "39", "10"],
+      "latency_sum_ms": [null, "5000.250", "5800.250", "4000.000"],
+      "latency_samples": [null, "49", "39", "10"],
+      "cost": [null, "14.80", "11.80", "3.28"]
     }
   ],
   "other": {
-    "total_tokens": [null, "1100000", "0", "0"],
-    "input_tokens": [null, "1000000", "0", "0"],
-    "output_tokens": [null, "100000", "0", "0"],
-    "cache_read_tokens": [null, "400000", "0", "0"],
+    "total_tokens": [null, "1100000", "600000", "0"],
+    "input_tokens": [null, "1000000", "500000", "0"],
+    "output_tokens": [null, "100000", "100000", "0"],
+    "cache_read_tokens": [null, "400000", "200000", "0"],
     "cache_write_tokens": [null, "0", "0", "0"],
-    "reasoning_tokens": [null, "100", "0", "0"],
-    "request_count": [null, "20", "0", "0"],
-    "success_count": [null, "20", "0", "0"],
-    "ttft_sum_ms": [null, "1200.500", "0.000", "0.000"],
-    "ttft_samples": [null, "20", "0", "0"],
-    "latency_sum_ms": [null, "5000.250", "0.000", "0.000"],
-    "latency_samples": [null, "20", "0", "0"],
-    "cost": [null, "48.00", "0.00", "0.00"]
+    "reasoning_tokens": [null, "20000", "30000", "0"],
+    "request_count": [null, "20", "12", "0"],
+    "success_count": [null, "20", "12", "0"],
+    "ttft_sum_ms": [null, "1200.500", "600.000", "0.000"],
+    "ttft_samples": [null, "20", "12", "0"],
+    "latency_sum_ms": [null, "5000.250", "2400.000", "0.000"],
+    "latency_samples": [null, "20", "12", "0"],
+    "cost": [null, "48.00", "33.00", "0.00"]
   },
   "models": [
     {
-      "model": "claude-opus",
+      "model": "model-alpha",
       "current": {
-        "total_tokens": "1500000",
-        "input_tokens": "1000000",
-        "output_tokens": "500000",
-        "cache_read_tokens": "600000",
-        "cache_write_tokens": "0",
-        "reasoning_tokens": "100",
-        "request_count": "50",
-        "success_count": "49",
-        "ttft_sum_ms": "1200.500",
-        "ttft_samples": "49",
-        "latency_sum_ms": "5000.250",
-        "latency_samples": "49"
+        "total_tokens": "2700000",
+        "input_tokens": "1800000",
+        "output_tokens": "900000",
+        "cache_read_tokens": "1100000",
+        "cache_write_tokens": "40000",
+        "reasoning_tokens": "160000",
+        "request_count": "90",
+        "success_count": "88",
+        "ttft_sum_ms": "2551.000",
+        "ttft_samples": "88",
+        "latency_sum_ms": "10800.500",
+        "latency_samples": "88"
       },
       "previous": null,
       "first_seen": "2026-11-30",
-      "cost": "14.80",
-      "cache_savings": "2.70"
+      "cost": "26.60",
+      "cache_savings": "4.95"
     },
     {
-      "model": "gpt-5.4-pro",
+      "model": "model-nocache",
       "current": {
-        "total_tokens": "1100000",
-        "input_tokens": "1000000",
-        "output_tokens": "100000",
-        "cache_read_tokens": "400000",
+        "total_tokens": "1700000",
+        "input_tokens": "1500000",
+        "output_tokens": "200000",
+        "cache_read_tokens": "600000",
         "cache_write_tokens": "0",
-        "reasoning_tokens": "100",
-        "request_count": "20",
-        "success_count": "20",
-        "ttft_sum_ms": "1200.500",
-        "ttft_samples": "20",
-        "latency_sum_ms": "5000.250",
-        "latency_samples": "20"
+        "reasoning_tokens": "50000",
+        "request_count": "32",
+        "success_count": "32",
+        "ttft_sum_ms": "1800.500",
+        "ttft_samples": "32",
+        "latency_sum_ms": "7400.250",
+        "latency_samples": "32"
       },
       "previous": null,
       "first_seen": "2026-11-30",
-      "cost": "48.00",
+      "cost": "81.00",
       "cache_savings": null
     }
   ]
 }
 ```
 
-*(For `granularity=day`, `starts` contains all `31` days `[today - 30, today]`; earlier `null` days before `2026-11-29` are abridged above.)*
+*(For `granularity=day`, `starts` contains all `31` consecutive UTC dates `[today - 30, today]`; earlier pre-`data_since` `null` days before `2026-11-29` are abridged above for readability.)*
 
 ## `GET /v1/insights/models/{model}`
 
@@ -237,43 +231,45 @@ Returns bucketed usage and complete-day period summaries for a single model.
   "today": "2026-12-02",
   "data_since": "2026-11-30",
   "cost_basis": "current_catalog",
-  "model": "claude-opus",
+  "model": "model-alpha",
   "granularity": "day",
   "starts": ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"],
   "partial": [false, false, false, true],
   "final": [true, true, false, false],
   "buckets": {
-    "total_tokens": [null, "1500000", "0", "300000"],
-    "input_tokens": [null, "1000000", "0", "200000"],
-    "output_tokens": [null, "500000", "0", "100000"],
-    "cache_read_tokens": [null, "600000", "0", "50000"],
-    "cache_write_tokens": [null, "0", "0", "0"],
-    "reasoning_tokens": [null, "100", "0", "10000"],
-    "request_count": [null, "50", "0", "10"],
-    "success_count": [null, "49", "0", "10"],
-    "ttft_sum_ms": [null, "1200.500", "0.000", "1000.000"],
-    "ttft_samples": [null, "49", "0", "10"],
-    "latency_sum_ms": [null, "5000.250", "0.000", "4000.000"],
-    "latency_samples": [null, "49", "0", "10"],
-    "cost": [null, "14.80", "0.00", "3.28"]
+    "total_tokens": [null, "1500000", "1200000", "300000"],
+    "input_tokens": [null, "1000000", "800000", "200000"],
+    "output_tokens": [null, "500000", "400000", "100000"],
+    "cache_read_tokens": [null, "600000", "500000", "50000"],
+    "cache_write_tokens": [null, "0", "40000", "0"],
+    "reasoning_tokens": [null, "100000", "60000", "10000"],
+    "request_count": [null, "50", "40", "10"],
+    "success_count": [null, "49", "39", "10"],
+    "ttft_sum_ms": [null, "1200.500", "1350.500", "1000.000"],
+    "ttft_samples": [null, "49", "39", "10"],
+    "latency_sum_ms": [null, "5000.250", "5800.250", "4000.000"],
+    "latency_samples": [null, "49", "39", "10"],
+    "cost": [null, "14.80", "11.80", "3.28"]
   },
   "current": {
-    "total_tokens": "1500000",
-    "input_tokens": "1000000",
-    "output_tokens": "500000",
-    "cache_read_tokens": "600000",
-    "cache_write_tokens": "0",
-    "reasoning_tokens": "100",
-    "request_count": "50",
-    "success_count": "49",
-    "ttft_sum_ms": "1200.500",
-    "ttft_samples": "49",
-    "latency_sum_ms": "5000.250",
-    "latency_samples": "49"
+    "total_tokens": "2700000",
+    "input_tokens": "1800000",
+    "output_tokens": "900000",
+    "cache_read_tokens": "1100000",
+    "cache_write_tokens": "40000",
+    "reasoning_tokens": "160000",
+    "request_count": "90",
+    "success_count": "88",
+    "ttft_sum_ms": "2551.000",
+    "ttft_samples": "88",
+    "latency_sum_ms": "10800.500",
+    "latency_samples": "88"
   },
   "previous": null,
   "first_seen": "2026-11-30",
-  "cost": "14.80",
-  "cache_savings": "2.70"
+  "cost": "26.60",
+  "cache_savings": "4.95"
 }
 ```
+
+*(For `granularity=day`, `starts` contains all `31` consecutive UTC dates `[today - 30, today]`; earlier pre-`data_since` `null` days before `2026-11-29` are abridged above for readability.)*
