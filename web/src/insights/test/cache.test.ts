@@ -9,6 +9,7 @@ import {
 import {
   INSIGHTS_FRESH_MS,
   INSIGHTS_STALE_MS,
+  cancelInsightsPrefetch,
   clearInsightsCache,
   getCachedInsights,
   invalidateInsightsCache,
@@ -17,6 +18,7 @@ import {
   overviewCacheKey,
   prefetchInsightsWith,
   setCachedInsights,
+  startInsightsPrefetch,
 } from '../cache'
 
 function emptyColumnar(len: number): ColumnarMetrics {
@@ -141,6 +143,41 @@ describe('insights cache and API client', () => {
 
     invalidateInsightsCache()
     expect(getCachedInsights<ModelsResponse>(key)).toBeNull()
+  })
+
+  it('cancels unawaited prefetches via handle while preserving requests with active waiters', async () => {
+    const key = modelsCacheKey('week', 'cost', 10)
+    const signals: AbortSignal[] = []
+    let resolveSecond!: (val: ModelsResponse) => void
+    const fetcher = vi.fn((signal: AbortSignal) => {
+      signals.push(signal)
+      return new Promise<ModelsResponse>((resolve, reject) => {
+        resolveSecond = resolve
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    })
+
+    // 1. 发起预取后若无人等待，调用 cancel 会立即中止底层请求；重复预取不拥有取消句柄。
+    const first = startInsightsPrefetch(key, fetcher)!
+    expect(first.cancel).not.toBeNull()
+    const duplicate = startInsightsPrefetch(key, fetcher)!
+    expect(duplicate.promise).toBe(first.promise)
+    expect(duplicate.cancel).toBeNull()
+
+    first.cancel!()
+    expect(signals[0].aborted).toBe(true)
+
+    // 2. 再次发起预取并有前台调用方 join 后，取消预取不会中止正在被等待的请求。
+    const second = startInsightsPrefetch(key, fetcher)!
+    const waiter = new AbortController()
+    const joined = joinInFlightInsights<ModelsResponse>(key, waiter.signal)!
+    expect(cancelInsightsPrefetch(key, second.promise)).toBe(false)
+    second.cancel!()
+    expect(signals[1].aborted).toBe(false)
+
+    const payload = makeModels('week', 'cost')
+    resolveSecond(payload)
+    await expect(joined).resolves.toEqual(payload)
   })
 
   it('fetches overview and models without cache: no-store so browser ETag validation works', async () => {

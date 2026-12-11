@@ -5,6 +5,7 @@ import {
   overviewCacheKey,
   prefetchInsightsWith,
   setCachedInsights,
+  startInsightsPrefetch,
   modelDetailCacheKey,
 } from './cache'
 
@@ -335,9 +336,10 @@ export function prefetchInsightsModels(
   granularity: InsightsGranularity,
   rankBy: InsightsRankBy,
   top: InsightsTop = 10,
-): void {
-  void prefetchInsightsWith(
+): (() => void) | null {
+  const started = startInsightsPrefetch(
     modelsCacheKey(granularity, rankBy, top),
     (signal) => fetchInsightsModels({ granularity, rankBy, top }, signal),
   )
+  return started?.cancel ?? null
 }

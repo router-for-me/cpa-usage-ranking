@@ -359,9 +359,53 @@ export function deriveTopModelsChartData(
   const rankBy = models.rank_by
   const len = models.starts.length
   const totalRawArr = extractBucketArray(models.total, rankBy)
-  const totalExactArr = totalRawArr.map((v) => toExactIntegerUnit(v, rankBy))
   const bucketTotalsNumeric = totalRawArr.map((v) => parseDecimal(v))
   const colorMap = buildModelColorMap(models.series.map((s) => s.model))
+
+  const rawSeriesList: Array<{
+    key: string
+    label: string
+    color: string
+    isOther: boolean
+    rawValues: (string | null)[]
+  }> = models.series.map((entry) => ({
+    key: entry.model,
+    label: entry.model,
+    color: colorMap.get(entry.model) ?? OTHER_MODEL_COLOR,
+    isOther: false,
+    rawValues: extractBucketArray(entry, rankBy),
+  }))
+
+  if (models.other) {
+    const otherRaw = extractBucketArray(models.other, rankBy)
+    const hasPositiveOther = otherRaw.some((v) => {
+      const n = parseDecimal(v)
+      return n !== null && n > 0
+    })
+    if (hasPositiveOther) {
+      rawSeriesList.push({
+        key: '__other__',
+        label: otherLabel,
+        color: OTHER_MODEL_COLOR,
+        isOther: true,
+        rawValues: otherRaw,
+      })
+    }
+  }
+
+  // 百分比分母按该桶实际展示分项（series + other）之和计算，
+  // 避免花费按分单独舍入后各项除以接口合计导致总百分比超过 100%；金额合计仍保留接口原值。
+  const percentDenExactArr: bigint[] = new Array(len).fill(0n)
+  if (valueMode === 'percent') {
+    for (const item of rawSeriesList) {
+      for (let i = 0; i < len; i++) {
+        const exact = toExactIntegerUnit(item.rawValues[i], rankBy)
+        if (exact !== null && exact > 0n) {
+          percentDenExactArr[i] += exact
+        }
+      }
+    }
+  }
 
   const mapSeriesValues = (rawArr: (string | null)[]): (number | null)[] => {
     const out: (number | null)[] = new Array(len)
@@ -373,7 +417,7 @@ export function deriveTopModelsChartData(
       }
       if (valueMode === 'percent') {
         const numExact = toExactIntegerUnit(raw, rankBy)
-        const denExact = totalExactArr[i]
+        const denExact = percentDenExactArr[i]
         const pct = computeRatioPercent(numExact, denExact)
         if (pct === null) {
           out[i] = null
@@ -397,35 +441,14 @@ export function deriveTopModelsChartData(
     return out
   }
 
-  const items: TopModelsSeriesItem[] = models.series.map((entry) => {
-    const rawValues = extractBucketArray(entry, rankBy)
-    return {
-      key: entry.model,
-      label: entry.model,
-      color: colorMap.get(entry.model) ?? OTHER_MODEL_COLOR,
-      isOther: false,
-      values: mapSeriesValues(rawValues),
-      rawValues,
-    }
-  })
-
-  if (models.other) {
-    const otherRaw = extractBucketArray(models.other, rankBy)
-    const hasPositiveOther = otherRaw.some((v) => {
-      const n = parseDecimal(v)
-      return n !== null && n > 0
-    })
-    if (hasPositiveOther) {
-      items.push({
-        key: '__other__',
-        label: otherLabel,
-        color: OTHER_MODEL_COLOR,
-        isOther: true,
-        values: mapSeriesValues(otherRaw),
-        rawValues: otherRaw,
-      })
-    }
-  }
+  const items: TopModelsSeriesItem[] = rawSeriesList.map((entry) => ({
+    key: entry.key,
+    label: entry.label,
+    color: entry.color,
+    isOther: entry.isOther,
+    values: mapSeriesValues(entry.rawValues),
+    rawValues: entry.rawValues,
+  }))
 
   const hasAnyData =
     items.length > 0
@@ -543,8 +566,8 @@ export function deriveRankingRows(
   for (const item of models.models) {
     const tokensBigInt = parseBigInt(item.current.total_tokens) ?? 0n
     const requestsBigInt = parseBigInt(item.current.request_count) ?? 0n
-    // 上一期覆盖不足（previous === null）时，跳过本期无用量的残留模型行。
-    if (tokensBigInt === 0n && requestsBigInt === 0n && item.previous === null) {
+    // ⑤ 排行表统一只展示本期有用量（Tokens 或请求数大于 0）的模型，与 previous 是否为 null 无关。
+    if (tokensBigInt === 0n && requestsBigInt === 0n) {
       continue
     }
     const vendor = classifyModelVendor(item.model)

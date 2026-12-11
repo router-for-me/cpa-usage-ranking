@@ -34,13 +34,15 @@ export function SiteHeader({ admin = false, current, board }: { admin?: boolean;
         <div className="header-actions">
           <LanguageSwitcher />
           <nav aria-label={m.nav.pageNav}>
-            <Link
-              className={activePage === 'leaderboards' ? 'nav-current' : undefined}
-              aria-current={activePage === 'leaderboards' ? 'page' : undefined}
-              href="/"
-            >
-              {m.nav.leaderboards}
-            </Link>
+            {activePage === 'leaderboards' ? (
+              <a className="nav-current" href="#ranking" aria-current="page">
+                {m.nav.leaderboards}
+              </a>
+            ) : (
+              <Link href="/">
+                {m.nav.leaderboards}
+              </Link>
+            )}
             <Link
               className={activePage === 'insights' ? 'nav-current' : undefined}
               aria-current={activePage === 'insights' ? 'page' : undefined}

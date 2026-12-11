@@ -65,6 +65,7 @@ describe('insights lazy routing and state retention', () => {
 
     const initialNav = screen.getByRole('navigation', { name: 'Page navigation' })
     expect(within(initialNav).getByRole('link', { name: 'Leaderboards' })).toHaveAttribute('aria-current', 'page')
+    expect(within(initialNav).getByRole('link', { name: 'Leaderboards' })).toHaveAttribute('href', '#ranking')
     expect(within(initialNav).getByRole('link', { name: 'Insights' })).not.toHaveAttribute('aria-current')
 
     await user.click(within(initialNav).getByRole('link', { name: 'Insights' }))
@@ -81,6 +82,7 @@ describe('insights lazy routing and state retention', () => {
     expect(within(insightsNav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Leaderboards', 'Insights', 'Sign in'])
     expect(within(insightsNav).getByRole('link', { name: 'Insights' })).toHaveAttribute('aria-current', 'page')
     expect(within(insightsNav).getByRole('link', { name: 'Leaderboards' })).not.toHaveAttribute('aria-current')
+    expect(within(insightsNav).getByRole('link', { name: 'Leaderboards' })).toHaveAttribute('href', '/')
 
     await user.click(screen.getByRole('button', { name: 'Counter: 0' }))
     expect(screen.getByRole('button', { name: 'Counter: 1' })).toBeVisible()
@@ -93,6 +95,8 @@ describe('insights lazy routing and state retention', () => {
 
     // Return to Insights: preserved state without remounting.
     const returnNav = screen.getByRole('navigation', { name: 'Page navigation' })
+    expect(within(returnNav).getByRole('link', { name: 'Leaderboards' })).toHaveAttribute('href', '#ranking')
+    expect(within(returnNav).getByRole('link', { name: 'Leaderboards' })).toHaveAttribute('aria-current', 'page')
     await user.click(within(returnNav).getByRole('link', { name: 'Insights' }))
     expect(await screen.findByRole('button', { name: 'Counter: 1' })).toBeVisible()
     expect(lazySpy.mounts).toBe(1)

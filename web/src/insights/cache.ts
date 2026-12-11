@@ -189,16 +189,45 @@ function attachWaiter<T extends SnapshotLike>(
   })
 }
 
-export function prefetchInsightsWith<T extends SnapshotLike>(
+// 参照 leaderboardCache 的中止语义：仅取消当前无人等待（waiters === 0）的纯后台预取。
+export function cancelInsightsPrefetch(
+  key: string,
+  expectedPromise?: Promise<unknown> | null,
+): boolean {
+  syncFetchScope()
+  const entry = inFlight.get(key)
+  if (!entry || entry.waiters > 0) return false
+  if (expectedPromise !== undefined && entry.promise !== expectedPromise) return false
+  inFlight.delete(key)
+  entry.controller.abort()
+  return true
+}
+
+export function startInsightsPrefetch<T extends SnapshotLike>(
   key: string,
   fetcher: (signal: AbortSignal) => Promise<T>,
-): Promise<T> | null {
+): { promise: Promise<T>; cancel: (() => void) | null } | null {
   syncFetchScope()
   const cached = getCachedInsights<T>(key)
   if (cached?.fresh) return null
   const existing = inFlight.get(key)
-  if (existing) return existing.promise as Promise<T>
-  return createInFlightEntry(key, fetcher).promise as Promise<T>
+  if (existing) {
+    return { promise: existing.promise as Promise<T>, cancel: null }
+  }
+  const entry = createInFlightEntry(key, fetcher)
+  return {
+    promise: entry.promise as Promise<T>,
+    cancel: () => {
+      cancelInsightsPrefetch(key, entry.promise)
+    },
+  }
+}
+
+export function prefetchInsightsWith<T extends SnapshotLike>(
+  key: string,
+  fetcher: (signal: AbortSignal) => Promise<T>,
+): Promise<T> | null {
+  return startInsightsPrefetch(key, fetcher)?.promise ?? null
 }
 
 export function joinInFlightInsights<T extends SnapshotLike>(

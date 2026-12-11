@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '../../admin/SessionProvider'
 import { setLocale } from '../../i18n'
 import type { ColumnarMetrics, MetricsSummary, ModelsResponse, OverviewResponse } from '../api'
-import { clearInsightsCache } from '../cache'
+import { clearInsightsCache, joinInFlightInsights, modelsCacheKey } from '../cache'
 
 const chartMocks = vi.hoisted(() => ({
   barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
@@ -623,5 +623,141 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(within(rows[0]).getAllByRole('cell')[8]).toHaveTextContent('2.90 s')
     expect(within(rows[1]).getAllByRole('cell')[7]).toHaveTextContent('1.20 s')
     expect(within(rows[1]).getAllByRole('cell')[8]).toHaveTextContent('1.39 s')
+  })
+
+  it('clears pending hover prefetch timer and aborts unawaited prefetches when leaving Insights', async () => {
+    const weekSignals: AbortSignal[] = []
+    let blockWeek = true
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('granularity=week')) {
+        const signal = init!.signal as AbortSignal
+        weekSignals.push(signal)
+        if (blockWeek) {
+          return new Promise<Response>((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+          })
+        }
+        return Promise.resolve(jsonResponse(makeModelsFixture('week', 'tokens')))
+      }
+      return Promise.resolve(jsonResponse(makeModelsFixture('day', 'tokens')))
+    }))
+
+    const { rerender } = render(
+      <SessionProvider>
+        <InsightsApp active={true} />
+      </SessionProvider>,
+    )
+    await screen.findByTestId('insights-bar-canvas')
+
+    // 1. 悬停「All」后立刻切离 Insights（active=false），45ms 悬停定时器被清除，不会发起 week 请求。
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    rerender(
+      <SessionProvider>
+        <InsightsApp active={false} />
+      </SessionProvider>,
+    )
+    await new Promise((resolve) => window.setTimeout(resolve, 100))
+    expect(weekSignals).toHaveLength(0)
+
+    // 2. 回到 Insights 并触发预取，当请求仍在途且无其他等待方时离开，预取被立即取消。
+    rerender(
+      <SessionProvider>
+        <InsightsApp active={true} />
+      </SessionProvider>,
+    )
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    await waitFor(() => expect(weekSignals).toHaveLength(1))
+    expect(weekSignals[0].aborted).toBe(false)
+
+    rerender(
+      <SessionProvider>
+        <InsightsApp active={false} />
+      </SessionProvider>,
+    )
+    expect(weekSignals[0].aborted).toBe(true)
+
+    // 3. 若预取已有其他调用方在等待，离开 Insights 时保留该在途请求不被误中止。
+    rerender(
+      <SessionProvider>
+        <InsightsApp active={true} />
+      </SessionProvider>,
+    )
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    await waitFor(() => expect(weekSignals).toHaveLength(2))
+    const externalWaiter = new AbortController()
+    const joined = joinInFlightInsights(modelsCacheKey('week', 'tokens', 10), externalWaiter.signal)
+    expect(joined).not.toBeNull()
+
+    rerender(
+      <SessionProvider>
+        <InsightsApp active={false} />
+      </SessionProvider>,
+    )
+    expect(weekSignals[1].aborted).toBe(false)
+
+    // 清理外部等待者，避免用例间悬挂。
+    blockWeek = false
+    externalWaiter.abort()
+    await expect(joined).rejects.toBeDefined()
+  })
+
+  it('aborts an already-dispatched idle prefetch when leaving Insights', async () => {
+    vi.useFakeTimers()
+    try {
+      const weekSignals: AbortSignal[] = []
+      vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('/v1/admin/session')) {
+          return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+        }
+        if (url.includes('/v1/insights/overview')) {
+          return Promise.resolve(jsonResponse(makeOverviewFixture()))
+        }
+        if (url.includes('granularity=week')) {
+          const signal = init!.signal as AbortSignal
+          weekSignals.push(signal)
+          return new Promise<Response>((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+          })
+        }
+        return Promise.resolve(jsonResponse(makeModelsFixture('day', 'tokens')))
+      }))
+
+      const { rerender } = render(
+        <SessionProvider>
+          <InsightsApp active={true} />
+        </SessionProvider>,
+      )
+
+      // 推进微任务完成初始 day 快照加载，再推进 1000ms 触发空闲预取 week。
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
+
+      await act(async () => {
+        vi.advanceTimersByTime(1_050)
+      })
+      expect(weekSignals).toHaveLength(1)
+      expect(weekSignals[0].aborted).toBe(false)
+
+      // 空闲预取已发出但在途时离开 Insights，预取被立即取消。
+      rerender(
+        <SessionProvider>
+          <InsightsApp active={false} />
+        </SessionProvider>,
+      )
+      expect(weekSignals[0].aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

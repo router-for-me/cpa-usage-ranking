@@ -58,6 +58,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
   const granularityRef = useRef<HTMLFieldSetElement | null>(null)
   const granularityThumbRef = useRef<HTMLSpanElement | null>(null)
   const hoverPrefetchTimerRef = useRef<number | null>(null)
+  const pendingPrefetchesRef = useRef<Map<string, () => void>>(new Map())
 
   useSlidingIndicator(granularityRef, granularityThumbRef, activeSelection.granularity, locale)
 
@@ -68,19 +69,47 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
     }
   }, [])
 
+  const cancelPendingPrefetches = useCallback(() => {
+    for (const cancel of pendingPrefetchesRef.current.values()) {
+      cancel()
+    }
+    pendingPrefetchesRef.current.clear()
+  }, [])
+
+  const runModelsPrefetch = useCallback(
+    (targetGranularity: InsightsGranularity, targetRankBy: InsightsRankBy) => {
+      const cancel = prefetchInsightsModels(targetGranularity, targetRankBy)
+      if (cancel) {
+        pendingPrefetchesRef.current.set(`${targetGranularity}:${targetRankBy}`, cancel)
+      }
+    },
+    [],
+  )
+
   const scheduleGranularityPrefetch = useCallback(
     (targetGranularity: InsightsGranularity, rankBy: InsightsRankBy) => {
       cancelHoverPrefetch()
       if (!active) return
       hoverPrefetchTimerRef.current = window.setTimeout(() => {
         hoverPrefetchTimerRef.current = null
-        prefetchInsightsModels(targetGranularity, rankBy)
+        runModelsPrefetch(targetGranularity, rankBy)
       }, HOVER_PREFETCH_DELAY_MS)
     },
-    [active, cancelHoverPrefetch],
+    [active, cancelHoverPrefetch, runModelsPrefetch],
   )
 
-  useEffect(() => cancelHoverPrefetch, [cancelHoverPrefetch])
+  // 离开 Insights（active 变为 false）或卸载时，清除悬停定时器并取消本页发起且无人等待的预取请求。
+  useEffect(() => {
+    if (!active) {
+      cancelHoverPrefetch()
+      cancelPendingPrefetches()
+      return
+    }
+    return () => {
+      cancelHoverPrefetch()
+      cancelPendingPrefetches()
+    }
+  }, [active, cancelHoverPrefetch, cancelPendingPrefetches])
 
   // 当前粒度数据稳定后，利用空闲时间预取另一档 granularity，实现 30 天 / 全部瞬切。
   const modelsSettled = Boolean(
@@ -96,7 +125,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
     let idleId: number | null = null
     const timer = window.setTimeout(() => {
       const warmSibling = () => {
-        prefetchInsightsModels(sibling, selection.rankBy)
+        runModelsPrefetch(sibling, selection.rankBy)
       }
       if (typeof window.requestIdleCallback === 'function') {
         idleId = window.requestIdleCallback(warmSibling, { timeout: 1_500 })
@@ -110,7 +139,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
         window.cancelIdleCallback(idleId)
       }
     }
-  }, [modelsSettled, selection.granularity, selection.rankBy])
+  }, [modelsSettled, runModelsPrefetch, selection.granularity, selection.rankBy])
 
   const selectQuery = useCallback(
     (change: Partial<{ granularity: InsightsGranularity; rankBy: InsightsRankBy }>) => {

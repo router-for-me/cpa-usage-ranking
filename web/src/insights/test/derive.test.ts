@@ -218,6 +218,42 @@ describe('insights derive calculations', () => {
     expect(pctLinear.series[2].values).toEqual([null, 0, 50, 0])
   })
 
+  it('uses displayed series + other sum as percent denominator for sub-cent rounded costs while preserving API raw totals', () => {
+    const models: ModelsResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-12-01',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'cost',
+      starts: ['2026-12-01', '2026-12-02'],
+      partial: [false, true],
+      final: [true, false],
+      // 接口分项与合计各自按分舍入：桶 0 两模型各 $0.01 而合计 $0.01；桶 1 含其他共 3 项各 $0.01 而合计 $0.02。
+      total: makeColumnar(2, { cost: ['0.01', '0.02'] }),
+      series: [
+        { model: 'model-alpha', ...makeColumnar(2, { cost: ['0.01', '0.01'] }) },
+        { model: 'model-beta', ...makeColumnar(2, { cost: ['0.01', '0.01'] }) },
+      ],
+      other: makeColumnar(2, { cost: ['0.00', '0.01'] }),
+      models: [],
+    }
+
+    const pct = deriveTopModelsChartData(models, 'percent', 'linear', 'Other')
+    expect(pct.series.map((s) => s.values)).toEqual([
+      [50, 33.33],
+      [50, 33.33],
+      [0, 33.33],
+    ])
+    // 桶 0 与桶 1 的百分比合计均不超过 100%，且 bucketTotalsRaw 仍保留接口原值。
+    const bucket0Sum = pct.series.reduce((acc, s) => acc + (s.values[0] ?? 0), 0)
+    const bucket1Sum = pct.series.reduce((acc, s) => acc + (s.values[1] ?? 0), 0)
+    expect(bucket0Sum).toBeLessThanOrEqual(100)
+    expect(bucket1Sum).toBeLessThanOrEqual(100)
+    expect(pct.bucketTotalsRaw).toEqual(['0.01', '0.02'])
+  })
+
   it('derives complete-day Period Share and sortable Ranking Rows', () => {
     const models: ModelsResponse = {
       generated_at: '2026-12-02T12:00:00Z',
@@ -330,5 +366,75 @@ describe('insights derive calculations', () => {
       'model-alpha',
       'model-beta',
     ])
+  })
+
+  it('excludes models with zero current-period usage from ranking rows regardless of previous data', () => {
+    const models: ModelsResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-10-01',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-12-01', '2026-12-02'],
+      partial: [false, true],
+      final: [false, false],
+      total: makeColumnar(2),
+      series: [{ model: 'model-active', ...makeColumnar(2) }],
+      other: null,
+      models: [
+        {
+          model: 'model-active',
+          current: makeSummary({ total_tokens: '800', request_count: '10', success_count: '10' }),
+          previous: makeSummary({ total_tokens: '400', request_count: '5' }),
+          first_seen: '2026-10-01',
+          cost: '1.00',
+          cache_savings: null,
+        },
+        {
+          // 本期无用量但上期有用量（previous !== null）：同样必须跳过，不再展示环比 -100% 的空行。
+          model: 'model-retired',
+          current: makeSummary({ total_tokens: '0', request_count: '0' }),
+          previous: makeSummary({ total_tokens: '500', request_count: '8' }),
+          first_seen: '2026-10-01',
+          cost: '0.00',
+          cache_savings: null,
+        },
+        {
+          // 本期无用量且 previous === null：跳过。
+          model: 'model-empty',
+          current: makeSummary({ total_tokens: '0', request_count: '0' }),
+          previous: null,
+          first_seen: '2026-11-01',
+          cost: null,
+          cache_savings: null,
+        },
+        {
+          // 本期 Tokens 为 0 但请求数 > 0：按本期有用量保留。
+          model: 'model-requests-only',
+          current: makeSummary({ total_tokens: '0', request_count: '3', success_count: '0' }),
+          previous: makeSummary({ total_tokens: '200', request_count: '2' }),
+          first_seen: '2026-10-15',
+          cost: null,
+          cache_savings: null,
+        },
+        {
+          model: 'model-secondary',
+          current: makeSummary({ total_tokens: '200', request_count: '0' }),
+          previous: null,
+          first_seen: '2026-11-15',
+          cost: null,
+          cache_savings: null,
+        },
+      ],
+    }
+
+    const rows = deriveRankingRows(models, 'en')
+    expect(rows.map((r) => r.model)).toEqual(['model-active', 'model-requests-only', 'model-secondary'])
+    // 份额分母仍为本期全站合计（800 + 0 + 200 = 1000）。
+    expect(rows.find((r) => r.model === 'model-active')?.sharePercent).toBe(80)
+    expect(rows.find((r) => r.model === 'model-secondary')?.sharePercent).toBe(20)
+    expect(rows.find((r) => r.model === 'model-requests-only')?.sharePercent).toBe(0)
   })
 })
