@@ -367,4 +367,68 @@ describe('insights derive calculations', () => {
       'model-beta',
     ])
   })
+
+  it('sorts share column by exact tokens even when long-tail shares round to 0.0%', () => {
+    const models: ModelsResponse = {
+      generated_at: '2026-12-02T00:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-11-01',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      cost_basis: 'current_catalog',
+      starts: ['2026-12-01'],
+      partial: [false],
+      final: [false],
+      total: makeColumnar(1),
+      series: [],
+      other: makeColumnar(1),
+      models: [
+        {
+          model: 'model-giant',
+          current: makeSummary({ total_tokens: '100000000000', request_count: '10000' }),
+          previous: null,
+          first_seen: '2026-11-01',
+          cost: null,
+          cache_savings: null,
+        },
+        // 故意倒序插入 12 个长尾模型（1,000–12,000），它们的 sharePercent 均四舍五入为 0.0%。
+        ...Array.from({ length: 12 }, (_, idx) => {
+          const rank = 12 - idx
+          return {
+            model: `model-tail-${String(rank).padStart(2, '0')}`,
+            current: makeSummary({ total_tokens: String(rank * 1000), request_count: '1' }),
+            previous: null,
+            first_seen: '2026-11-01',
+            cost: null,
+            cache_savings: null,
+          }
+        }),
+      ],
+    }
+
+    const rows = deriveRankingRows(models, 'en')
+    const tailRows = rows.filter((r) => r.model !== 'model-giant')
+    expect(tailRows).toHaveLength(12)
+    expect(tailRows.every((r) => r.sharePercent === 0)).toBe(true)
+
+    const ascTop10 = sortRankingRows(rows, 'share', 'asc').slice(0, 10)
+    expect(ascTop10.map((r) => r.model)).toEqual([
+      'model-tail-01',
+      'model-tail-02',
+      'model-tail-03',
+      'model-tail-04',
+      'model-tail-05',
+      'model-tail-06',
+      'model-tail-07',
+      'model-tail-08',
+      'model-tail-09',
+      'model-tail-10',
+    ])
+
+    const descOrder = sortRankingRows(rows, 'share', 'desc')
+    expect(descOrder[0].model).toBe('model-giant')
+    expect(descOrder[1].model).toBe('model-tail-12')
+    expect(descOrder[descOrder.length - 1].model).toBe('model-tail-01')
+  })
 })

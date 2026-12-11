@@ -626,10 +626,9 @@ export function sortRankingRows(
         cmp = sortDir === 'asc' ? cmp : -cmp
         break
       case 'tokens':
-        cmp = compareNullableBigInt(a.tokensBigInt, b.tokensBigInt, sortDir)
-        break
       case 'share':
-        cmp = compareNullableNumber(a.sharePercent, b.sharePercent, sortDir)
+        // 份额分母均为总 Tokens，直接按精确 BigInt 排序可避免长尾 0.0% 并列后按降序回退。
+        cmp = compareNullableBigInt(a.tokensBigInt, b.tokensBigInt, sortDir)
         break
       case 'delta':
         cmp = compareNullableNumber(a.deltaPercent, b.deltaPercent, sortDir)
