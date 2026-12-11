@@ -297,7 +297,7 @@
 }
 
 .insights-sparkline-wrap {
-  width: 82px;
+  width: clamp(82px, 34%, 192px);
   height: 34px;
   flex-shrink: 0;
   position: relative;
@@ -901,8 +901,17 @@
 
 /* Responsive Breakpoints */
 @media (max-width: 1240px) {
+  /* 5 张 KPI 卡按 2+3 排满（6 列网格：前 2 张跨 3 列、后 3 张跨 2 列）；增减卡片时需同步调整跨列规则。 */
   .insights-kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .insights-kpi-card:nth-child(-n + 2) {
+    grid-column: span 3;
+  }
+
+  .insights-kpi-card:nth-child(n + 3) {
+    grid-column: span 2;
   }
 }
 
@@ -918,8 +927,17 @@
 }
 
 @media (max-width: 780px) {
+  /* 2 列网格；重置中等宽度跨列规则，奇数张 KPI 卡时最后一张占满整行。 */
   .insights-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .insights-kpi-card:nth-child(n) {
+    grid-column: auto;
+  }
+
+  .insights-kpi-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .insights-panel-head {
@@ -1015,11 +1033,7 @@
     margin-top: 4.5px;
   }
 
-  /* 奇数张 KPI 卡时，最后一张独占整行并恢复左右排布，避免窄屏右下角留空。 */
-  .insights-kpi-card:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-
+  /* 奇数张 KPI 卡已在 <=780px 占满整行；窄屏下恢复该卡内部左右排布。 */
   .insights-kpi-card:last-child:nth-child(odd) .insights-kpi-value-row {
     flex-direction: row;
     align-items: flex-end;

@@ -44,10 +44,10 @@ export const KpiSection = memo(function KpiSection({
 
   const cards = useMemo<KpiCardSpec[]>(() => [
     { id: 'tokens', label: m.insights.kpiTokens, metric: kpis.tokens, kind: 'count', color: '#7c3aed' },
-    { id: 'requests', label: m.insights.kpiRequests, metric: kpis.requests, kind: 'count', color: '#06b6d4' },
-    { id: 'models', label: m.insights.kpiModels, metric: kpis.models, kind: 'count', color: '#3b82f6' },
-    { id: 'successRate', label: m.insights.kpiSuccessRate, metric: kpis.successRate, kind: 'percent', color: '#10b981' },
     { id: 'cost', label: m.insights.kpiCost, metric: kpis.cost, kind: 'currency', color: '#f05228' },
+    { id: 'models', label: m.insights.kpiModels, metric: kpis.models, kind: 'count', color: '#3b82f6' },
+    { id: 'requests', label: m.insights.kpiRequests, metric: kpis.requests, kind: 'count', color: '#06b6d4' },
+    { id: 'successRate', label: m.insights.kpiSuccessRate, metric: kpis.successRate, kind: 'percent', color: '#10b981' },
   ], [kpis, m.insights])
 
   const animationKey = overview ? `overview:${overview.generated_at}` : 'overview:empty'

@@ -295,14 +295,41 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const user = userEvent.setup()
     const { container } = renderInsights({ onSelectModel })
 
+    // 加载态同样在 .insights-kpi-grid 内按新顺序渲染 5 张占位 KPI 卡，保持相同网格排布。
+    const loadingKpiCards = Array.from(
+      container.querySelectorAll<HTMLElement>('.insights-kpi-grid > .insights-kpi-card'),
+    )
+    expect(loadingKpiCards.map((card) => card.dataset.kpi)).toEqual([
+      'tokens',
+      'cost',
+      'models',
+      'requests',
+      'successRate',
+    ])
+
     // 等待数据加载并验证顶部更新时间戳与无最外层 data-board。
     expect(await screen.findByText('Updated 2026-12-02 12:30:00 UTC')).toBeVisible()
     const shell = container.querySelector('.insights-shell')
     expect(shell).not.toHaveAttribute('data-board')
 
-    // ① KPI 5 张卡：昨日值、涨跌、今日进行中、14 天小折线、BigInt 精确数值。
+    // ① KPI 5 张卡：按 Tokens → 估算花费 → 活跃模型 → 请求数 → 成功率 顺序渲染，含昨日值、涨跌、今日进行中、14 天小折线与 BigInt 精确数值。
     const kpiSection = screen.getByRole('region', { name: 'Daily overview KPIs' })
     expect(within(kpiSection).getByText('Yesterday (2026-12-01 UTC) vs. prior day')).toBeVisible()
+    const kpiCards = Array.from(kpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card'))
+    expect(kpiCards.map((card) => card.dataset.kpi)).toEqual([
+      'tokens',
+      'cost',
+      'models',
+      'requests',
+      'successRate',
+    ])
+    expect(kpiCards.map((card) => card.querySelector('.insights-kpi-label')?.textContent)).toEqual([
+      'Tokens',
+      'Estimated Cost',
+      'Active Models',
+      'Requests',
+      'Success Rate',
+    ])
     const tokensCard = kpiSection.querySelector('[data-kpi="tokens"]') as HTMLElement
     expect(within(tokensCard).getByText('18014.40 T')).toBeVisible()
     expect(within(tokensCard).getByTitle('18,014,398,509,481,986')).toBeVisible()
@@ -614,6 +641,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     renderInsights()
     expect(await screen.findByText('半透明柱：今天（进行中）')).toBeVisible()
+    const zhKpiSection = screen.getByRole('region', { name: '全站每日概览指标' })
+    expect(
+      Array.from(zhKpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card .insights-kpi-label'))
+        .map((node) => node.textContent),
+    ).toEqual(['Tokens', '估算花费', '活跃模型', '请求数', '成功率'])
     expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
 
