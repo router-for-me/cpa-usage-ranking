@@ -10,8 +10,8 @@ import type { TopModelsChartData } from '../derive'
 type MockChartInstance = {
   data: { datasets: unknown[] }
   hiddenFlags: boolean[]
-  setDatasetVisibility: ReturnType<typeof vi.fn>
-  isDatasetVisible: ReturnType<typeof vi.fn>
+  setDatasetVisibility: ReturnType<typeof vi.fn<(index: number, visible: boolean) => void>>
+  isDatasetVisible: ReturnType<typeof vi.fn<(index: number) => boolean>>
   update: ReturnType<typeof vi.fn>
 }
 
@@ -295,7 +295,8 @@ describe('insights chart registry, theme and lifecycle', () => {
     }
   })
 
-  it('computes tooltip footer totals from visible datasets in both percent and value modes', () => {
+  it('computes tooltip footer totals from visible datasets in both percent and value modes', async () => {
+    const user = userEvent.setup()
     const sampleData: TopModelsChartData = {
       starts: ['2026-12-01'],
       partial: [false],
@@ -338,6 +339,7 @@ describe('insights chart registry, theme and lifecycle', () => {
       />,
     )
 
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
     const pctCallbacks = (captured.calls.at(-1)!.options.plugins as {
       tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
     }).tooltip.callbacks
@@ -346,9 +348,10 @@ describe('insights chart registry, theme and lifecycle', () => {
 
     expect(pctCallbacks.footer([itemAlpha, itemBeta])).toBe('Total: 100.0% (100)')
     // 隐藏 model-alpha 后，百分比与括号内原值均只统计可见项 model-beta。
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
     expect(pctCallbacks.footer([itemBeta])).toBe('Total: 40.0% (40)')
 
-    // 数值模式同样只合计可见项。
+    // 数值模式同样只合计可见项（先恢复 model-alpha 再隐藏验证两次状态）。
     rerender(
       <StackedBar
         chartData={sampleData}
@@ -367,8 +370,9 @@ describe('insights chart registry, theme and lifecycle', () => {
     const valCallbacks = (captured.calls.at(-1)!.options.plugins as {
       tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
     }).tooltip.callbacks
-    expect(valCallbacks.footer([itemAlpha, itemBeta])).toBe('Total: 100')
     expect(valCallbacks.footer([itemBeta])).toBe('Total: 40')
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
+    expect(valCallbacks.footer([itemAlpha, itemBeta])).toBe('Total: 100')
 
     // 花费模式：全可见时保留接口整桶原值（$0.01），隐藏模型后仅按可见分项求和。
     const costData: TopModelsChartData = {
@@ -417,7 +421,190 @@ describe('insights chart registry, theme and lifecycle', () => {
     const costAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 50 } } as TooltipItem<'bar'>
     const costBeta = { dataIndex: 0, datasetIndex: 1, parsed: { y: 50 } } as TooltipItem<'bar'>
     expect(costCallbacks.footer([costAlpha, costBeta])).toBe('Total: 100.0% ($0.01)')
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
     expect(costCallbacks.footer([costBeta])).toBe('Total: 50.0% ($0.01)')
+  })
+
+  it('excludes hidden tiny models whose rounded percent height is 0 from tooltip totals', async () => {
+    const user = userEvent.setup()
+    const tinyCostData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [100],
+          rawValues: ['201.00'],
+        },
+        {
+          key: 'model-tiny',
+          label: 'model-tiny',
+          color: '#06b6d4',
+          isOther: false,
+          // 百分比模式下 $0.01 / $201.01 舍入后柱高为 0，不会被 tooltip.filter 纳入 items。
+          values: [0],
+          rawValues: ['0.01'],
+        },
+      ],
+      bucketTotalsRaw: ['201.01'],
+      bucketTotalsNumeric: [201.01],
+      hasAnyData: true,
+    }
+
+    render(
+      <StackedBar
+        chartData={tinyCostData}
+        granularity="day"
+        rankBy="cost"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:cost:tiny"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const callbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const itemAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 100 } } as TooltipItem<'bar'>
+
+    // 全部可见时即使 tooltip items 因舍入为 0 不包含 model-tiny，仍沿用接口整桶原值 $201.01。
+    expect(callbacks.footer([itemAlpha])).toBe('Total: 100.0% ($201.01)')
+
+    // 隐藏 model-tiny 后，合计不再包含被隐藏的 $0.01。
+    const tinyBtn = within(legendGroup).getByRole('button', { name: 'model-tiny' })
+    await user.click(tinyBtn)
+    expect(tinyBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(callbacks.footer([itemAlpha])).toBe('Total: 100.0% ($201.00)')
+
+    // 恢复 model-tiny 可见后，整桶原值恢复为 $201.01。
+    await user.click(tinyBtn)
+    expect(tinyBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(callbacks.footer([itemAlpha])).toBe('Total: 100.0% ($201.01)')
+  })
+
+  it('keeps visible tiny models in the raw sum when another model is hidden across cost and count metrics', async () => {
+    const user = userEvent.setup()
+    const threeSeriesCost: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [95.3],
+          rawValues: ['201.00'],
+        },
+        {
+          key: 'model-tiny',
+          label: 'model-tiny',
+          color: '#06b6d4',
+          isOther: false,
+          values: [0],
+          rawValues: ['0.01'],
+        },
+        {
+          key: 'model-gamma',
+          label: 'model-gamma',
+          color: '#10b981',
+          isOther: false,
+          values: [4.7],
+          rawValues: ['10.00'],
+        },
+      ],
+      bucketTotalsRaw: ['211.01'],
+      bucketTotalsNumeric: [211.01],
+      hasAnyData: true,
+    }
+
+    const { rerender } = render(
+      <StackedBar
+        chartData={threeSeriesCost}
+        granularity="day"
+        rankBy="cost"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:cost:tiny-3"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const costCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const itemAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 95.3 } } as TooltipItem<'bar'>
+
+    // 隐藏 model-gamma 后，仍可见的 model-alpha ($201.00) 与 model-tiny ($0.01) 保持精确求和 $201.01。
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-gamma' }))
+    expect(costCallbacks.footer([itemAlpha])).toBe('Total: 95.3% ($201.01)')
+
+    // 再隐藏 model-tiny 后，仅统计 model-alpha ($201.00)。
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-tiny' }))
+    expect(costCallbacks.footer([itemAlpha])).toBe('Total: 95.3% ($201.00)')
+
+    // 计数类指标同样按显隐状态用 BigInt 合计可见项。
+    const reqData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [100],
+          rawValues: ['900'],
+        },
+        {
+          key: 'model-tiny',
+          label: 'model-tiny',
+          color: '#06b6d4',
+          isOther: false,
+          values: [0],
+          rawValues: ['1'],
+        },
+      ],
+      bucketTotalsRaw: ['901'],
+      bucketTotalsNumeric: [901],
+      hasAnyData: true,
+    }
+    rerender(
+      <StackedBar
+        chartData={reqData}
+        granularity="day"
+        rankBy="requests"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:requests:tiny-2"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    const reqCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const reqAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 100 } } as TooltipItem<'bar'>
+    expect(reqCallbacks.footer([reqAlpha])).toBe('Total: 100.0% (901)')
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-tiny' }))
+    expect(reqCallbacks.footer([reqAlpha])).toBe('Total: 100.0% (900)')
   })
 
   it('avoids duplicate y-axis labels for small cost ranges and enforces integer ticks for count metrics', () => {
@@ -623,5 +810,29 @@ describe('insights chart registry, theme and lifecycle', () => {
     )
     expect(otherBtn).toHaveAttribute('aria-pressed', 'true')
     expect(captured.barChart!.setDatasetVisibility).toHaveBeenCalledWith(1, true)
+    expect(captured.barChart!.isDatasetVisible(1)).toBe(true)
+
+    // 切回之前缓存的同一快照（animationKey 回到 day:tokens:t1）后，仍全部保持可见。
+    rerender(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(alphaBtn).not.toHaveClass('is-hidden')
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(otherBtn).not.toHaveClass('is-hidden')
+    expect(captured.barChart!.isDatasetVisible(0)).toBe(true)
+    expect(captured.barChart!.isDatasetVisible(1)).toBe(true)
   })
 })

@@ -21,28 +21,45 @@ import {
   readChartTheme,
 } from './theme'
 
+function isSeriesVisible(
+  dsIdx: number,
+  seriesKey: string,
+  hiddenKeys: ReadonlySet<string>,
+  chart: Pick<Chart, 'isDatasetVisible'> | null | undefined,
+): boolean {
+  if (hiddenKeys.has(seriesKey)) return false
+  if (chart && typeof chart.isDatasetVisible === 'function') {
+    return chart.isDatasetVisible(dsIdx)
+  }
+  return true
+}
+
 function computeVisibleRawTotal(
   items: readonly TooltipItem<'bar'>[],
   chartData: TopModelsChartData,
   bucketIdx: number,
   rankBy: InsightsRankBy,
+  hiddenKeys: ReadonlySet<string>,
+  fallbackChart: Pick<Chart, 'isDatasetVisible'> | null | undefined,
 ): string | null {
-  const visibleDatasetIndices = new Set(items.map((item) => item.datasetIndex))
-  const allPositiveVisible = chartData.series.every((seriesItem, dsIdx) => {
-    const value = seriesItem.values[bucketIdx]
-    const isPositive = value !== null && Number.isFinite(value) && value > 0
-    return !isPositive || visibleDatasetIndices.has(dsIdx)
-  })
-  // 所有有正值的序列均可见时沿用接口原值（保留花费舍入前的整桶原值）；隐藏任意模型后仅合计可见项。
+  const chart = items[0]?.chart ?? fallbackChart
+  const visibleIndices: number[] = []
+  for (let dsIdx = 0; dsIdx < chartData.series.length; dsIdx++) {
+    if (isSeriesVisible(dsIdx, chartData.series[dsIdx].key, hiddenKeys, chart)) {
+      visibleIndices.push(dsIdx)
+    }
+  }
+  const allVisible = visibleIndices.length === chartData.series.length
+  // 所有序列均可见时沿用接口原值（保留花费舍入前的整桶原值）；隐藏任意模型后按可见序列原始值求和。
   const apiTotal = chartData.bucketTotalsRaw[bucketIdx] ?? null
-  if (allPositiveVisible && apiTotal !== null) {
+  if (allVisible && apiTotal !== null) {
     return apiTotal
   }
   if (rankBy === 'cost') {
     let totalCents = 0n
     let hasAny = false
-    for (const item of items) {
-      const raw = chartData.series[item.datasetIndex]?.rawValues[bucketIdx] ?? null
+    for (const dsIdx of visibleIndices) {
+      const raw = chartData.series[dsIdx]?.rawValues[bucketIdx] ?? null
       const cents = parseCurrencyCents(raw)
       if (cents !== null) {
         totalCents += cents
@@ -53,8 +70,8 @@ function computeVisibleRawTotal(
   }
   let totalCount = 0n
   let hasAny = false
-  for (const item of items) {
-    const raw = chartData.series[item.datasetIndex]?.rawValues[bucketIdx] ?? null
+  for (const dsIdx of visibleIndices) {
+    const raw = chartData.series[dsIdx]?.rawValues[bucketIdx] ?? null
     const count = parseBigInt(raw)
     if (count !== null) {
       totalCount += count
@@ -100,13 +117,19 @@ export function StackedBar({
     scope: animationKey,
     keys: [],
   })
+  if (hiddenState.scope !== animationKey && hiddenState.keys.length > 0) {
+    // 切换查询或快照时立刻清空隐藏记录，避免往返切回同一缓存快照时旧隐藏状态复现。
+    setHiddenState({ scope: animationKey, keys: [] })
+  }
   const hiddenKeys = useMemo(
     () => new Set(hiddenState.scope === animationKey ? hiddenState.keys : []),
     [animationKey, hiddenState],
   )
+  const hiddenKeysRef = useRef<ReadonlySet<string>>(hiddenKeys)
 
   const prevAnimationKeyRef = useRef(animationKey)
   useLayoutEffect(() => {
+    hiddenKeysRef.current = hiddenKeys
     if (prevAnimationKeyRef.current === animationKey) return
     prevAnimationKeyRef.current = animationKey
     const chart = chartRef.current
@@ -115,7 +138,7 @@ export function StackedBar({
     for (let i = 0; i < chart.data.datasets.length; i++) {
       chart.setDatasetVisibility(i, true)
     }
-  }, [animationKey])
+  }, [animationKey, hiddenKeys])
 
   useEffect(() => {
     const chart = chartRef.current
@@ -134,11 +157,18 @@ export function StackedBar({
   }, [chartData.series, hiddenKeys])
 
   function toggleSeries(index: number, key: string) {
-    const isCurrentlyHidden = hiddenKeys.has(key)
+    const isCurrentlyHidden = hiddenKeysRef.current.has(key)
     const nextVisible = isCurrentlyHidden
+    const nextHidden = new Set(hiddenKeysRef.current)
+    if (isCurrentlyHidden) {
+      nextHidden.delete(key)
+    } else {
+      nextHidden.add(key)
+    }
+    hiddenKeysRef.current = nextHidden
     setHiddenState((prev) => {
       const currentKeys = prev.scope === animationKey ? prev.keys : []
-      const nextKeys = isCurrentlyHidden
+      const nextKeys = currentKeys.includes(key)
         ? currentKeys.filter((item) => item !== key)
         : [...currentKeys, key]
       return { scope: animationKey, keys: nextKeys }
@@ -316,7 +346,14 @@ export function StackedBar({
           footer(items) {
             const idx = items[0]?.dataIndex
             if (idx === undefined) return ''
-            const rawTotal = computeVisibleRawTotal(items, chartData, idx, rankBy)
+            const rawTotal = computeVisibleRawTotal(
+              items,
+              chartData,
+              idx,
+              rankBy,
+              hiddenKeysRef.current,
+              chartRef.current,
+            )
             if (isPercent) {
               const visiblePct = items.reduce((acc, item) => acc + (item.parsed.y ?? 0), 0)
               const formattedTotal = formatMetricValue(rawTotal, rankBy)
