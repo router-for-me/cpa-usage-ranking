@@ -1,21 +1,69 @@
-import { render } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { Chart as ChartJS, type BarElement, type ChartOptions, type Plugin, type TooltipItem } from 'chart.js'
+import { useEffect, type Ref } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
 import { computeLogAxisMin, computeTickStep, formatAxisNumber, formatBucketTitle } from '../charts/theme'
 import type { TopModelsChartData } from '../derive'
 
+type MockChartInstance = {
+  data: { datasets: unknown[] }
+  hiddenFlags: boolean[]
+  setDatasetVisibility: ReturnType<typeof vi.fn>
+  isDatasetVisible: ReturnType<typeof vi.fn>
+  update: ReturnType<typeof vi.fn>
+}
+
 const captured = vi.hoisted(() => ({
   calls: [] as Array<{ options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
+  barChart: null as MockChartInstance | null,
 }))
 
 vi.mock('react-chartjs-2', () => ({
-  Bar: (props: { options?: Record<string, unknown>; updateMode?: unknown; plugins?: unknown[] }) => {
+  Bar: (props: {
+    ref?: Ref<unknown>
+    data?: { datasets?: unknown[] }
+    options?: Record<string, unknown>
+    updateMode?: unknown
+    plugins?: unknown[]
+  }) => {
+    const datasets = props.data?.datasets ?? []
     captured.calls.push({
       options: props.options ?? {},
       updateMode: props.updateMode,
       plugins: props.plugins ?? [],
     })
+    useEffect(() => {
+      const hiddenFlags: boolean[] = []
+      const instance: MockChartInstance = {
+        data: { datasets },
+        hiddenFlags,
+        setDatasetVisibility: vi.fn((index: number, visible: boolean) => {
+          hiddenFlags[index] = !visible
+        }),
+        isDatasetVisible: vi.fn((index: number) => !hiddenFlags[index]),
+        update: vi.fn(),
+      }
+      captured.barChart = instance
+      if (typeof props.ref === 'function') {
+        props.ref(instance)
+      } else if (props.ref && 'current' in props.ref) {
+        ;(props.ref as { current: unknown }).current = instance
+      }
+      return () => {
+        if (typeof props.ref === 'function') {
+          props.ref(null)
+        } else if (props.ref && 'current' in props.ref) {
+          ;(props.ref as { current: unknown }).current = null
+        }
+        captured.barChart = null
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+    if (captured.barChart) {
+      captured.barChart.data.datasets = datasets
+    }
     return <canvas data-testid="mock-bar" />
   },
   Line: () => <canvas data-testid="mock-line" />,
@@ -85,6 +133,7 @@ function createStubCanvas(): HTMLCanvasElement {
 
 afterEach(() => {
   captured.calls.length = 0
+  captured.barChart = null
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -285,6 +334,7 @@ describe('insights chart registry, theme and lifecycle', () => {
         inProgressLabel="Today"
         totalLabel="Total"
         ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
       />,
     )
 
@@ -311,6 +361,7 @@ describe('insights chart registry, theme and lifecycle', () => {
         inProgressLabel="Today"
         totalLabel="Total"
         ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
       />,
     )
     const valCallbacks = (captured.calls.at(-1)!.options.plugins as {
@@ -357,6 +408,7 @@ describe('insights chart registry, theme and lifecycle', () => {
         inProgressLabel="Today"
         totalLabel="Total"
         ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
       />,
     )
     const costCallbacks = (captured.calls.at(-1)!.options.plugins as {
@@ -424,6 +476,7 @@ describe('insights chart registry, theme and lifecycle', () => {
         inProgressLabel="Today"
         totalLabel="Total"
         ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
       />,
     )
     const reqOptions = captured.calls.at(-1)!.options as ChartOptions<'bar'>
@@ -461,6 +514,7 @@ describe('insights chart registry, theme and lifecycle', () => {
         inProgressLabel="Today"
         totalLabel="Total"
         ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
       />,
     )
     const costOptions = captured.calls.at(-1)!.options as ChartOptions<'bar'>
@@ -477,5 +531,97 @@ describe('insights chart registry, theme and lifecycle', () => {
     } finally {
       costChart.destroy()
     }
+  })
+
+  it('renders an HTML button legend with keyboard toggle, aria-pressed state, and Chart.js visibility updates', async () => {
+    const user = userEvent.setup()
+    const sampleData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha-long-name-2026-preview',
+          label: 'model-alpha-long-name-2026-preview',
+          color: '#7c3aed',
+          isOther: false,
+          values: [600],
+          rawValues: ['600'],
+        },
+        {
+          key: '__other__',
+          label: 'Other',
+          color: '#94a3b8',
+          isOther: true,
+          values: [400],
+          rawValues: ['400'],
+        },
+      ],
+      bucketTotalsRaw: ['1000'],
+      bucketTotalsNumeric: [1000],
+      hasAnyData: true,
+    }
+
+    const { rerender } = render(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    // 关闭 Chart.js 内置 Canvas 图例。
+    expect((captured.calls.at(-1)!.options.plugins as { legend: { display: boolean } }).legend.display).toBe(false)
+
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const alphaBtn = within(legendGroup).getByRole('button', { name: 'model-alpha-long-name-2026-preview' })
+    const otherBtn = within(legendGroup).getByRole('button', { name: 'Other' })
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(alphaBtn.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#7c3aed' })
+    expect(otherBtn.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#94a3b8' })
+
+    // 键盘聚焦后按 Enter 隐藏，按 Space 恢复；均走 setDatasetVisibility + update('none')。
+    alphaBtn.focus()
+    expect(alphaBtn).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(alphaBtn).toHaveClass('is-hidden')
+    expect(captured.barChart!.setDatasetVisibility).toHaveBeenCalledWith(0, false)
+    expect(captured.barChart!.update).toHaveBeenCalledWith('none')
+
+    await user.keyboard(' ')
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(alphaBtn).not.toHaveClass('is-hidden')
+    expect(captured.barChart!.setDatasetVisibility).toHaveBeenLastCalledWith(0, true)
+    expect(captured.barChart!.update).toHaveBeenLastCalledWith('none')
+
+    // 点击隐藏后切换查询（animationKey 变化），自动恢复可见。
+    await user.click(otherBtn)
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'false')
+    rerender(
+      <StackedBar
+        chartData={sampleData}
+        granularity="week"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="week:tokens:t2"
+        visualKey="value:linear:en"
+        inProgressLabel="This week"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(captured.barChart!.setDatasetVisibility).toHaveBeenCalledWith(1, true)
   })
 })

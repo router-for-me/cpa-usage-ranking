@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '../../admin/SessionProvider'
@@ -364,6 +364,18 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(modelRequests).toHaveLength(1)
     expect(chartMocks.barCalls.at(-1)?.updateMode).toBe('none')
 
+    // HTML 图例支持键盘切换且不触发额外请求。
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const alphaLegendBtn = within(legendGroup).getByRole('button', { name: 'model-alpha' })
+    expect(alphaLegendBtn).toHaveAttribute('aria-pressed', 'true')
+    alphaLegendBtn.focus()
+    await user.keyboard('{Enter}')
+    expect(alphaLegendBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(modelRequests).toHaveLength(1)
+    await user.keyboard(' ')
+    expect(alphaLegendBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(modelRequests).toHaveLength(1)
+
     await user.click(screen.getByRole('button', { name: 'Log' }))
     expect(modelRequests).toHaveLength(1)
     const logCall = chartMocks.barCalls.at(-1)!
@@ -497,8 +509,51 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // KPI 显示今日进行中；Top Models 展示今日半透明柱；④ 本期份额与 ⑤ 排行表各自显示完整日空态。
     expect(await screen.findByText('Today (in progress): 50.00 K')).toBeVisible()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
+    expect(screen.getByText('Stacked bar chart of Tokens showing usage grouped under Other.')).toBeInTheDocument()
+    expect(screen.queryByText(/with no recorded usage/i)).not.toBeInTheDocument()
     expect(screen.getByText('No complete-day share yet')).toBeVisible()
     expect(screen.getByText('No model rankings yet')).toBeVisible()
+
+    // 切换为中文后，仅「其他」有数据时读屏摘要同样不误报「暂无用量记录」。
+    setLocale('zh')
+    expect(await screen.findByText('按Tokens统计的堆叠柱状图，当前用量全部归入「其他」。')).toBeInTheDocument()
+    expect(screen.queryByText(/暂无用量记录/)).not.toBeInTheDocument()
+  })
+
+  it('keeps Top Models subtitle aligned with rendered dataGranularity while waiting for a new granularity response', async () => {
+    let resolveWeek!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('granularity=week')) {
+        return new Promise<Response>((resolve) => {
+          resolveWeek = resolve
+        })
+      }
+      return Promise.resolve(jsonResponse(makeModelsFixture('day', 'tokens')))
+    }))
+
+    const user = userEvent.setup()
+    renderInsights()
+    expect(await screen.findByText('Daily top 10 + other · Last 30 days + today')).toBeVisible()
+
+    const allButton = screen.getByRole('button', { name: 'All' })
+    await user.click(allButton)
+
+    // 按钮立即高亮，但在周粒度响应返回前，副标题仍与当前已展示的日粒度图表保持一致。
+    expect(allButton).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Daily top 10 + other · Last 30 days + today')).toBeVisible()
+    expect(screen.queryByText('Weekly top 10 + other · Last 52 weeks + this week')).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveWeek(jsonResponse(makeModelsFixture('week', 'tokens')))
+    })
+    expect(await screen.findByText('Weekly top 10 + other · Last 52 weeks + this week')).toBeVisible()
   })
 
   it('prefetches sibling granularity on hover and renders localized Chinese copy', async () => {

@@ -1,5 +1,5 @@
 import './registry'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   Bar as NativeBar,
   Doughnut as NativeDoughnut,
@@ -16,7 +16,13 @@ export interface LifecycleChartMeta {
   visualKey?: string
 }
 
-type InsightsChartProps<T extends ChartType> = Omit<ChartProps<T>, 'type'> & LifecycleChartMeta
+type ChartInstanceRef<T extends ChartType> =
+  | RefObject<Chart<T> | null | undefined>
+  | ((instance: Chart<T> | null | undefined) => void)
+
+type InsightsChartProps<T extends ChartType> = Omit<ChartProps<T>, 'type'> & LifecycleChartMeta & {
+  chartRef?: ChartInstanceRef<T>
+}
 
 function useLifecycleProps<T extends ChartType>(
   animationKey: string,
@@ -114,17 +120,17 @@ function useLifecycleProps<T extends ChartType>(
   return { options: mergedOptions, plugins: mergedPlugins, updateMode }
 }
 
-export function InsightsBar({ animationKey, visualKey = '', options, plugins, ...rest }: InsightsChartProps<'bar'>) {
+export function InsightsBar({ animationKey, visualKey = '', options, plugins, chartRef, ...rest }: InsightsChartProps<'bar'>) {
   const lifecycle = useLifecycleProps<'bar'>(animationKey, visualKey, options, plugins)
-  return <NativeBar {...rest} {...lifecycle} />
+  return <NativeBar ref={chartRef} {...rest} {...lifecycle} />
 }
 
-export function InsightsLine({ animationKey, visualKey = '', options, plugins, ...rest }: InsightsChartProps<'line'>) {
+export function InsightsLine({ animationKey, visualKey = '', options, plugins, chartRef, ...rest }: InsightsChartProps<'line'>) {
   const lifecycle = useLifecycleProps<'line'>(animationKey, visualKey, options, plugins)
-  return <NativeLine {...rest} {...lifecycle} />
+  return <NativeLine ref={chartRef} {...rest} {...lifecycle} />
 }
 
-export function InsightsDoughnut({ animationKey, visualKey = '', options, plugins, ...rest }: InsightsChartProps<'doughnut'>) {
+export function InsightsDoughnut({ animationKey, visualKey = '', options, plugins, chartRef, ...rest }: InsightsChartProps<'doughnut'>) {
   const lifecycle = useLifecycleProps<'doughnut'>(animationKey, visualKey, options, plugins)
-  return <NativeDoughnut {...rest} {...lifecycle} />
+  return <NativeDoughnut ref={chartRef} {...rest} {...lifecycle} />
 }

@@ -71,7 +71,7 @@ export const TopModelsSection = memo(function TopModelsSection({
     log: m.insights.scaleLog,
   }
 
-  const subtitle = granularity === 'week' ? m.insights.topModelsSubWeek : m.insights.topModelsSubDay
+  const subtitle = dataGranularity === 'week' ? m.insights.topModelsSubWeek : m.insights.topModelsSubDay
   const hasPartialBucket = chartData.partial.some(Boolean)
   const partialNote = dataGranularity === 'week' ? m.insights.partialBadgeWeek : m.insights.partialBadgeDay
   const inProgressLabel = dataGranularity === 'week' ? m.insights.weekInProgress : m.insights.todayInProgress
@@ -147,7 +147,12 @@ export const TopModelsSection = memo(function TopModelsSection({
       {chartData.hasAnyData ? (
         <div className="insights-panel-body">
           <p className="sr-only">
-            {m.insights.topModelsSummary(metricLabels[dataRankBy], chartData.series.length, topModelName)}
+            {m.insights.topModelsSummary(
+              metricLabels[dataRankBy],
+              chartData.series.length,
+              topModelName,
+              chartData.hasAnyData,
+            )}
           </p>
           {hasPartialBucket && (
             <div className="insights-partial-note">
@@ -167,6 +172,7 @@ export const TopModelsSection = memo(function TopModelsSection({
               inProgressLabel={inProgressLabel}
               totalLabel={m.insights.tooltipTotal}
               ariaLabel={m.insights.topModelsAria}
+              legendAriaLabel={m.insights.topModelsLegendAria}
             />
           </div>
         </div>

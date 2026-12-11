@@ -70,10 +70,12 @@ export const en = {
     topModelsEmptyTitle: 'No model usage data yet',
     topModelsEmptyDetail: 'Model usage series will appear once reports are recorded in this window.',
     topModelsAria: 'Top models stacked bar chart',
-    topModelsSummary: (metric: string, count: number, topModel: string | null) =>
-      topModel
-        ? `Stacked bar chart of ${metric} across ${count} series. Top model: ${topModel}.`
-        : `Stacked bar chart of ${metric} with no recorded usage.`,
+    topModelsLegendAria: 'Toggle model series',
+    topModelsSummary: (metric: string, count: number, topModel: string | null, hasAnyData: boolean) => {
+      if (!hasAnyData) return `Stacked bar chart of ${metric} with no recorded usage.`
+      if (topModel) return `Stacked bar chart of ${metric} across ${count} series. Top model: ${topModel}.`
+      return `Stacked bar chart of ${metric} showing usage grouped under Other.`
+    },
     shareTitle: 'Period Share',
     shareSubDay: (metric: string) => `Complete days · Last 30d · ${metric}`,
     shareSubWeek: (metric: string) => `Complete days · Last 52w · ${metric}`,
@@ -393,10 +395,12 @@ export const zh: Messages = {
     topModelsEmptyTitle: '暂无模型用量数据',
     topModelsEmptyDetail: '该时间范围内记录到模型上报后，将在此展示趋势图。',
     topModelsAria: 'Top Models 堆叠柱状图',
-    topModelsSummary: (metric, count, topModel) =>
-      topModel
-        ? `按${metric}统计的堆叠柱状图，共 ${count} 个序列，排名第一为 ${topModel}。`
-        : `按${metric}统计的堆叠柱状图，暂无用量记录。`,
+    topModelsLegendAria: '切换模型系列显示',
+    topModelsSummary: (metric, count, topModel, hasAnyData) => {
+      if (!hasAnyData) return `按${metric}统计的堆叠柱状图，暂无用量记录。`
+      if (topModel) return `按${metric}统计的堆叠柱状图，共 ${count} 个序列，排名第一为 ${topModel}。`
+      return `按${metric}统计的堆叠柱状图，当前用量全部归入「其他」。`
+    },
     shareTitle: '本期份额',
     shareSubDay: (metric) => `完整日汇总 · 近 30 天 · ${metric}`,
     shareSubWeek: (metric) => `完整日汇总 · 近 52 周 · ${metric}`,

@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import type { ChartData, ChartOptions, TooltipItem } from 'chart.js'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Chart, ChartData, ChartOptions, TooltipItem } from 'chart.js'
 import { parseCurrencyCents } from '../../formatMetrics'
 import type { InsightsGranularity, InsightsRankBy } from '../api'
 import {
@@ -75,6 +75,7 @@ export interface StackedBarProps {
   inProgressLabel: string
   totalLabel: string
   ariaLabel: string
+  legendAriaLabel: string
 }
 
 export function StackedBar({
@@ -88,10 +89,66 @@ export function StackedBar({
   inProgressLabel,
   totalLabel,
   ariaLabel,
+  legendAriaLabel,
 }: StackedBarProps) {
   const theme = useMemo(() => readChartTheme(), [])
   const isPercent = valueMode === 'percent'
   const isLog = scaleMode === 'log'
+  const chartRef = useRef<Chart<'bar'> | null | undefined>(null)
+
+  const [hiddenState, setHiddenState] = useState<{ scope: string; keys: string[] }>({
+    scope: animationKey,
+    keys: [],
+  })
+  const hiddenKeys = useMemo(
+    () => new Set(hiddenState.scope === animationKey ? hiddenState.keys : []),
+    [animationKey, hiddenState],
+  )
+
+  const prevAnimationKeyRef = useRef(animationKey)
+  useLayoutEffect(() => {
+    if (prevAnimationKeyRef.current === animationKey) return
+    prevAnimationKeyRef.current = animationKey
+    const chart = chartRef.current
+    if (!chart) return
+    // 查询参数或快照切换后恢复所有数据集可见，防止旧索引隐藏状态串到新模型。
+    for (let i = 0; i < chart.data.datasets.length; i++) {
+      chart.setDatasetVisibility(i, true)
+    }
+  }, [animationKey])
+
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || typeof chart.isDatasetVisible !== 'function') return
+    let changed = false
+    for (let i = 0; i < chartData.series.length; i++) {
+      const shouldBeVisible = !hiddenKeys.has(chartData.series[i].key)
+      if (chart.isDatasetVisible(i) !== shouldBeVisible) {
+        chart.setDatasetVisibility(i, shouldBeVisible)
+        changed = true
+      }
+    }
+    if (changed) {
+      chart.update('none')
+    }
+  }, [chartData.series, hiddenKeys])
+
+  function toggleSeries(index: number, key: string) {
+    const isCurrentlyHidden = hiddenKeys.has(key)
+    const nextVisible = isCurrentlyHidden
+    setHiddenState((prev) => {
+      const currentKeys = prev.scope === animationKey ? prev.keys : []
+      const nextKeys = isCurrentlyHidden
+        ? currentKeys.filter((item) => item !== key)
+        : [...currentKeys, key]
+      return { scope: animationKey, keys: nextKeys }
+    })
+    const chart = chartRef.current
+    if (chart) {
+      chart.setDatasetVisibility(index, nextVisible)
+      chart.update('none')
+    }
+  }
 
   const data = useMemo<ChartData<'bar', (number | null)[]>>(() => {
     const labels = chartData.starts.map((start, idx) => {
@@ -212,18 +269,7 @@ export function StackedBar({
     },
     plugins: {
       legend: {
-        display: true,
-        position: 'bottom',
-        align: 'start',
-        labels: {
-          color: theme.muted,
-          font: { family: theme.fontFamily, size: 11.5, weight: 500 },
-          boxWidth: 10,
-          boxHeight: 10,
-          padding: 12,
-          usePointStyle: true,
-          pointStyle: 'circle',
-        },
+        display: false,
       },
       tooltip: {
         backgroundColor: theme.tooltipBg,
@@ -284,14 +330,41 @@ export function StackedBar({
   }), [chartData, granularity, inProgressLabel, isLog, isPercent, logMin, rankBy, theme, totalLabel])
 
   return (
-    <div className="insights-chart-canvas insights-chart-canvas--bar">
-      <InsightsBar
-        data={data}
-        options={options}
-        animationKey={animationKey}
-        visualKey={visualKey}
-        aria-label={ariaLabel}
-      />
+    <div className="insights-bar-wrap">
+      <div className="insights-chart-canvas insights-chart-canvas--bar">
+        <InsightsBar
+          chartRef={chartRef}
+          data={data}
+          options={options}
+          animationKey={animationKey}
+          visualKey={visualKey}
+          aria-label={ariaLabel}
+        />
+      </div>
+      {chartData.series.length > 0 && (
+        <div className="insights-bar-legend" role="group" aria-label={legendAriaLabel}>
+          {chartData.series.map((seriesItem, index) => {
+            const visible = !hiddenKeys.has(seriesItem.key)
+            return (
+              <button
+                key={seriesItem.key}
+                type="button"
+                className={`insights-bar-legend-btn${visible ? '' : ' is-hidden'}`}
+                aria-pressed={visible}
+                title={seriesItem.label}
+                onClick={() => toggleSeries(index, seriesItem.key)}
+              >
+                <span
+                  className="insights-color-dot"
+                  style={{ backgroundColor: seriesItem.color }}
+                  aria-hidden="true"
+                />
+                <span className="insights-bar-legend-label">{seriesItem.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
