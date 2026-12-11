@@ -789,6 +789,39 @@
   padding: 0;
 }
 
+.insights-ranking-footer {
+  display: flex;
+  justify-content: center;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.insights-ranking-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 620;
+  line-height: 1.2;
+}
+
+.insights-ranking-toggle:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.insights-ranking-toggle-icon {
+  flex-shrink: 0;
+}
+
 /* Card-Level Empty & Error States (No whole-page loading placeholders) */
 .insights-card-state,
 .insights-card-empty {
@@ -905,6 +938,10 @@
   .insights-ranking-table th:last-child,
   .insights-ranking-table td:last-child {
     padding-right: 16px;
+  }
+
+  .insights-ranking-footer {
+    padding: 12px 16px 14px;
   }
 }
 

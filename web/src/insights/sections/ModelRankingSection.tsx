@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useMemo, useState, type CSSProperties } from 'react'
+import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
@@ -29,6 +29,15 @@ interface ColumnDef {
   label: string
   numeric: boolean
   defaultDir: SortDirection
+}
+
+const DEFAULT_VISIBLE_ROWS = 10
+const RANKING_TABLE_ID = 'insights-ranking-table'
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 function deltaToneClass(delta: number | null): string {
@@ -164,6 +173,9 @@ export const ModelRankingSection = memo(function ModelRankingSection({
     key: 'tokens',
     dir: 'desc',
   })
+  const [expanded, setExpanded] = useState(false)
+  const tableWrapRef = useRef<HTMLDivElement | null>(null)
+  const pendingCollapseScrollRef = useRef(false)
 
   const deferredModels = useDeferredValue(models)
   const deferredSort = useDeferredValue(sortState)
@@ -177,6 +189,23 @@ export const ModelRankingSection = memo(function ModelRankingSection({
     () => sortRankingRows(rows, deferredSort.key, deferredSort.dir),
     [rows, deferredSort.key, deferredSort.dir],
   )
+  const hasMoreRows = sortedRows.length > DEFAULT_VISIBLE_ROWS
+  const visibleRows = useMemo(
+    () => (expanded ? sortedRows : sortedRows.slice(0, DEFAULT_VISIBLE_ROWS)),
+    [expanded, sortedRows],
+  )
+
+  // 收起前若表头已滚出视口上方，待 DOM 收缩提交后再将表头滚回视口顶部，避免停留在底部空白处。
+  useLayoutEffect(() => {
+    if (expanded || !pendingCollapseScrollRef.current) return
+    pendingCollapseScrollRef.current = false
+    const target = tableWrapRef.current
+    if (!target || typeof target.scrollIntoView !== 'function') return
+    target.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start',
+    })
+  }, [expanded])
 
   const columns = useMemo<ColumnDef[]>(() => [
     { key: 'model', label: m.insights.colModel, numeric: false, defaultDir: 'asc' },
@@ -198,6 +227,17 @@ export const ModelRankingSection = memo(function ModelRankingSection({
         ? { key: column.key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
         : { key: column.key, dir: column.defaultDir }
     ))
+  }
+
+  function handleToggleExpanded() {
+    if (expanded) {
+      const top = tableWrapRef.current?.getBoundingClientRect().top ?? 0
+      pendingCollapseScrollRef.current = top < 0
+      setExpanded(false)
+      return
+    }
+    pendingCollapseScrollRef.current = false
+    setExpanded(true)
   }
 
   const dataGranularity = activeModels?.granularity ?? granularity
@@ -226,50 +266,86 @@ export const ModelRankingSection = memo(function ModelRankingSection({
           </button>
         </div>
       ) : sortedRows.length > 0 ? (
-        <div className="insights-table-scroll">
-          <table className="insights-ranking-table">
-            <caption className="table-caption">{m.insights.rankingCaption}</caption>
-            <thead>
-              <tr role="row" className="insights-ranking-head-row">
-                {columns.map((col) => {
-                  const active = sortState.key === col.key
-                  const ariaSort = active ? (sortState.dir === 'asc' ? 'ascending' : 'descending') : 'none'
-                  return (
-                    <th
-                      key={col.key}
-                      scope="col"
-                      role="columnheader"
-                      aria-sort={ariaSort}
-                      className={col.numeric ? 'insights-col-num' : undefined}
-                    >
-                      <button
-                        type="button"
-                        className={`insights-sort-btn${col.numeric ? ' insights-sort-btn--num' : ''}${active ? ' is-sorted' : ''}`}
-                        onClick={() => handleSort(col)}
+        <>
+          <div ref={tableWrapRef} className="insights-table-scroll">
+            <table id={RANKING_TABLE_ID} className="insights-ranking-table">
+              <caption className="table-caption">{m.insights.rankingCaption}</caption>
+              <thead>
+                <tr role="row" className="insights-ranking-head-row">
+                  {columns.map((col) => {
+                    const active = sortState.key === col.key
+                    const ariaSort = active ? (sortState.dir === 'asc' ? 'ascending' : 'descending') : 'none'
+                    return (
+                      <th
+                        key={col.key}
+                        scope="col"
+                        role="columnheader"
+                        aria-sort={ariaSort}
+                        className={col.numeric ? 'insights-col-num' : undefined}
                       >
-                        <span>{col.label}</span>
-                        <span className="insights-sort-indicator" aria-hidden="true">
-                          {active ? (sortState.dir === 'asc' ? '▲' : '▼') : '↕'}
-                        </span>
-                      </button>
-                    </th>
-                  )
-                })}
-              </tr>
-            </thead>
-            <tbody className="insights-ranking-body">
-              {sortedRows.map((row) => (
-                <RankingTableRow
-                  key={row.model}
-                  row={row}
-                  locale={locale}
-                  inspectAria={m.insights.inspectModelAria(row.model)}
-                  onSelectModel={onSelectModel}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+                        <button
+                          type="button"
+                          className={`insights-sort-btn${col.numeric ? ' insights-sort-btn--num' : ''}${active ? ' is-sorted' : ''}`}
+                          onClick={() => handleSort(col)}
+                        >
+                          <span>{col.label}</span>
+                          <span className="insights-sort-indicator" aria-hidden="true">
+                            {active ? (sortState.dir === 'asc' ? '▲' : '▼') : '↕'}
+                          </span>
+                        </button>
+                      </th>
+                    )
+                  })}
+                </tr>
+              </thead>
+              <tbody className="insights-ranking-body">
+                {visibleRows.map((row) => (
+                  <RankingTableRow
+                    key={row.model}
+                    row={row}
+                    locale={locale}
+                    inspectAria={m.insights.inspectModelAria(row.model)}
+                    onSelectModel={onSelectModel}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {hasMoreRows && (
+            <div className="insights-ranking-footer">
+              <button
+                type="button"
+                className="insights-ranking-toggle"
+                aria-expanded={expanded}
+                aria-controls={RANKING_TABLE_ID}
+                onClick={handleToggleExpanded}
+              >
+                <span>
+                  {expanded
+                    ? m.insights.rankingShowLess
+                    : m.insights.rankingShowAll(sortedRows.length)}
+                </span>
+                <svg
+                  className="insights-ranking-toggle-icon"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    d={expanded ? 'M3.8 10.2 8 6l4.2 4.2' : 'M3.8 6 8 10.2 12.2 6'}
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          )}
+        </>
       ) : !loading && !error && models ? (
         <div className="insights-card-empty">
           <h3>{m.insights.rankingEmptyTitle}</h3>

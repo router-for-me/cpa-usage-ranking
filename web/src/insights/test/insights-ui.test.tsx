@@ -217,6 +217,42 @@ function makeModelsFixture(
   }
 }
 
+function makeRankedModelsFixture(
+  count: number,
+  granularity: 'day' | 'week' = 'day',
+): ModelsResponse {
+  const base = makeModelsFixture(granularity, 'tokens')
+  // model-01..model-NN：tokens 从高到低递减，TTFT 反向递减（编号越大 TTFT 越低），便于验证收起态切换排序。
+  const models = Array.from({ length: count }, (_, idx) => {
+    const rank = idx + 1
+    const name = `model-${String(rank).padStart(2, '0')}`
+    const weight = count - idx
+    return {
+      model: name,
+      current: makeSummary({
+        total_tokens: String(weight * 100_000),
+        input_tokens: String(weight * 60_000),
+        output_tokens: String(weight * 40_000),
+        cache_read_tokens: String(weight * 10_000),
+        request_count: String(weight * 10),
+        success_count: String(weight * 10),
+        ttft_sum_ms: `${(weight * 100).toFixed(3)}`,
+        ttft_samples: '1',
+        latency_sum_ms: `${(weight * 500).toFixed(3)}`,
+        latency_samples: '1',
+      }),
+      previous: granularity === 'week' ? null : makeSummary({ total_tokens: String(weight * 80_000) }),
+      first_seen: '2026-11-30',
+      cost: (weight * 5).toFixed(2),
+      cache_savings: null,
+    }
+  })
+  return {
+    ...base,
+    models,
+  }
+}
+
 function renderInsights(props: { active?: boolean; onSelectModel?: (model: string) => void } = {}) {
   return render(
     <SessionProvider>
@@ -759,5 +795,166 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('collapses the ranking table to top 10 by default, sorts all rows while collapsed, preserves state across toggles, and supports keyboard and localized copy', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        const count = gran === 'week' ? 12 : 15
+        return Promise.resolve(jsonResponse(makeRankedModelsFixture(count, gran)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    renderInsights()
+
+    const rankingTable = await screen.findByRole('table')
+    const rankingCard = rankingTable.closest('.insights-ranking-card') as HTMLElement
+
+    // 默认收起显示前 10 行，表头右上角仍显示模型总数（15）。
+    expect(within(rankingCard).getByText('15 models · Complete days')).toBeVisible()
+    let bodyRows = within(rankingTable).getAllByRole('row').slice(1)
+    expect(bodyRows).toHaveLength(10)
+    expect(bodyRows[0]).toHaveTextContent('model-01')
+    expect(bodyRows[9]).toHaveTextContent('model-10')
+    expect(within(rankingTable).queryByText('model-11')).not.toBeInTheDocument()
+
+    const toggleBtn = within(rankingCard).getByRole('button', { name: 'Show all 15 models' })
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(toggleBtn).toHaveAttribute('aria-controls', rankingTable.id)
+    expect(rankingTable.id).not.toBe('')
+
+    // 收起状态下按 TTFT 升序排序：全部 15 行先排序再取前 10（model-15..model-06）。
+    const ttftHeaderBtn = within(rankingTable).getByRole('button', { name: /TTFT/ })
+    await user.click(ttftHeaderBtn)
+    bodyRows = within(rankingTable).getAllByRole('row').slice(1)
+    expect(bodyRows).toHaveLength(10)
+    expect(bodyRows[0]).toHaveTextContent('model-15')
+    expect(bodyRows[9]).toHaveTextContent('model-06')
+    expect(within(rankingTable).queryByText('model-01')).not.toBeInTheDocument()
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false')
+
+    // 键盘展开后显示全部 15 行，aria-expanded 变为 true，按钮文案切为 Show top 10。
+    toggleBtn.focus()
+    await user.keyboard('{Enter}')
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(toggleBtn).toHaveTextContent('Show top 10')
+    bodyRows = within(rankingTable).getAllByRole('row').slice(1)
+    expect(bodyRows).toHaveLength(15)
+    expect(bodyRows[14]).toHaveTextContent('model-01')
+
+    // 展开状态在切换排序及切换「30 Days / All」时保持，不重置。
+    await user.click(within(rankingTable).getByRole('button', { name: /Tokens/ }))
+    expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(15)
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    expect(await within(rankingCard).findByText('12 models · Complete days')).toBeVisible()
+    expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(12)
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
+
+    // 中文文案同步验证（展开态 -> 收起态）。
+    setLocale('zh')
+    expect(await within(rankingCard).findByText('共 12 个模型 · 完整日汇总')).toBeVisible()
+    expect(toggleBtn).toHaveTextContent('收起')
+
+    // 收起后回到 10 行，按钮显示「展开全部 12 个模型」，aria-expanded 恢复 false。
+    await user.click(toggleBtn)
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(toggleBtn).toHaveTextContent('展开全部 12 个模型')
+    expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(10)
+  })
+
+  it('omits the expand toggle when there are 10 or fewer ranking models', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(makeRankedModelsFixture(10, 'day')))
+    }))
+
+    renderInsights()
+    const rankingTable = await screen.findByRole('table')
+    const rankingCard = rankingTable.closest('.insights-ranking-card') as HTMLElement
+
+    expect(within(rankingCard).getByText('10 models · Complete days')).toBeVisible()
+    expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(10)
+    expect(within(rankingCard).queryByRole('button', { name: /Show all|Show top 10/i })).not.toBeInTheDocument()
+  })
+
+  it('scrolls the table header back into view on collapse only when scrolled past top, honoring reduced motion', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(makeRankedModelsFixture(15, 'day')))
+    }))
+
+    let reducedMotion = false
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' ? reducedMotion : false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
+
+    const user = userEvent.setup()
+    renderInsights()
+    const rankingTable = await screen.findByRole('table')
+    const tableWrap = rankingTable.closest('.insights-table-scroll') as HTMLDivElement
+    const scrollIntoView = vi.fn()
+    tableWrap.scrollIntoView = scrollIntoView
+
+    let simulatedTop = 120
+    vi.spyOn(tableWrap, 'getBoundingClientRect').mockImplementation(() => ({
+      top: simulatedTop,
+      bottom: simulatedTop + 500,
+      left: 0,
+      right: 1000,
+      width: 1000,
+      height: 500,
+      x: 0,
+      y: simulatedTop,
+      toJSON: () => ({}),
+    }))
+
+    // 表格顶部在视口内时收起不触发滚动。
+    const toggleBtn = screen.getByRole('button', { name: 'Show all 15 models' })
+    await user.click(toggleBtn)
+    await user.click(toggleBtn)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+
+    // 表格顶部已滚出视口上方时，收起使用平滑滚动将表头滚回视口顶部。
+    await user.click(toggleBtn)
+    simulatedTop = -420
+    await user.click(toggleBtn)
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ behavior: 'smooth', block: 'start' })
+
+    // 开启「减少动画」时收起不使用平滑滚动。
+    reducedMotion = true
+    await user.click(toggleBtn)
+    simulatedTop = -360
+    await user.click(toggleBtn)
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ behavior: 'auto', block: 'start' })
   })
 })
