@@ -1,8 +1,9 @@
 import { render } from '@testing-library/react'
-import { Chart as ChartJS } from 'chart.js'
+import { Chart as ChartJS, type BarElement, type ChartOptions, type Plugin, type TooltipItem } from 'chart.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
-import { computeLogAxisMin, formatAxisNumber, formatBucketTitle } from '../charts/theme'
+import { computeLogAxisMin, computeTickStep, formatAxisNumber, formatBucketTitle } from '../charts/theme'
+import type { TopModelsChartData } from '../derive'
 
 const captured = vi.hoisted(() => ({
   calls: [] as Array<{ options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
@@ -22,9 +23,69 @@ vi.mock('react-chartjs-2', () => ({
 }))
 
 import { InsightsBar } from '../charts/lifecycle'
+import { StackedBar } from '../charts/StackedBar'
+
+function createStubCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = 400
+  canvas.height = 240
+  Object.defineProperty(canvas, 'clientWidth', { value: 400, configurable: true })
+  Object.defineProperty(canvas, 'clientHeight', { value: 240, configurable: true })
+  canvas.getBoundingClientRect = () => ({
+    width: 400,
+    height: 240,
+    top: 0,
+    left: 0,
+    right: 400,
+    bottom: 240,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  })
+  const noop = () => {}
+  const ctx = {
+    canvas,
+    save: noop,
+    restore: noop,
+    scale: noop,
+    clearRect: noop,
+    fillRect: noop,
+    strokeRect: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    rect: noop,
+    arc: noop,
+    quadraticCurveTo: noop,
+    bezierCurveTo: noop,
+    fill: noop,
+    stroke: noop,
+    clip: noop,
+    translate: noop,
+    rotate: noop,
+    setTransform: noop,
+    resetTransform: noop,
+    setLineDash: noop,
+    getLineDash: () => [],
+    measureText: (text: string) => ({ width: text.length * 7 }),
+    fillText: noop,
+    strokeText: noop,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    font: '11px sans-serif',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    globalAlpha: 1,
+  }
+  vi.spyOn(canvas, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+  return canvas
+}
 
 afterEach(() => {
   captured.calls.length = 0
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -89,12 +150,16 @@ describe('insights chart registry, theme and lifecycle', () => {
     const fakeChart = { stop: vi.fn(), reset: vi.fn() }
     plugin.beforeDatasetsUpdate(fakeChart, { mode: 'default' })
     expect(fakeChart.reset).not.toHaveBeenCalled()
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'none' })
+    expect(fakeChart.stop).toHaveBeenCalledTimes(1)
+    expect(fakeChart.reset).not.toHaveBeenCalled()
     plugin.beforeDatasetsUpdate(fakeChart, { mode: 'resize' })
+    expect(fakeChart.stop).toHaveBeenCalledTimes(2)
     expect(fakeChart.reset).not.toHaveBeenCalled()
 
     rerender(<InsightsBar data={data} animationKey="week:requests:t3" visualKey="percent:linear:en" />)
     plugin.beforeDatasetsUpdate(fakeChart, { mode: 'default' })
-    expect(fakeChart.stop).toHaveBeenCalledTimes(1)
+    expect(fakeChart.stop).toHaveBeenCalledTimes(3)
     expect(fakeChart.reset).toHaveBeenCalledTimes(1)
 
     // 同一 animationKey 再次更新不会重复重置。
@@ -107,5 +172,310 @@ describe('insights chart registry, theme and lifecycle', () => {
     const reducedCall = captured.calls.at(-1)!
     expect(reducedCall.options.animation).toBe(false)
     expect(reducedCall.updateMode).toBe('none')
+  })
+
+  it('stops an active entrance animation before writing none-mode coordinates so final bar height matches new mode', () => {
+    ensureInsightsChartsRegistered()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-02T00:00:00.000Z'))
+
+    let rafSeq = 0
+    const rafQueue = new Map<number, FrameRequestCallback>()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = ++rafSeq
+      rafQueue.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      rafQueue.delete(id)
+    })
+
+    const flushFrame = (advanceMs: number) => {
+      vi.advanceTimersByTime(advanceMs)
+      const pending = Array.from(rafQueue.entries())
+      rafQueue.clear()
+      for (const [, cb] of pending) {
+        cb(Date.now())
+      }
+    }
+
+    const baseData = { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [20] }] }
+    render(<InsightsBar data={baseData} animationKey="day:tokens:t1" visualKey="value:linear:en" />)
+    const lifecycleCall = captured.calls.at(-1)!
+    const lifecyclePlugin = lifecycleCall.plugins[0] as Plugin<'bar'>
+
+    const canvas = createStubCanvas()
+    const chart = new ChartJS(canvas, {
+      type: 'bar',
+      data: {
+        labels: ['12-01'],
+        datasets: [{ label: 'model-alpha', data: [20] }],
+      },
+      options: {
+        ...(lifecycleCall.options as ChartOptions<'bar'>),
+        responsive: false,
+        maintainAspectRatio: false,
+        scales: {
+          y: { type: 'linear', min: 0, max: 100 },
+        },
+      },
+      plugins: [lifecyclePlugin],
+    })
+
+    try {
+      // 入场动画运行到一半（约 150ms），此时柱高正从 0 向上插值到 20。
+      flushFrame(150)
+      const barBeforeSwitch = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      const expectedOldY = chart.scales.y.getPixelForValue(20)
+      const expectedNewY = chart.scales.y.getPixelForValue(100)
+      expect(barBeforeSwitch.y).toBeGreaterThan(expectedOldY)
+
+      // 入场动画未结束时切到百分比模式（新值为 100），以 'none' 模式立即更新。
+      chart.data.datasets[0].data = [100]
+      chart.update('none')
+
+      // 继续推进超过 420ms，确认旧入场动画已被彻底终止、不会把柱高写回旧值 20。
+      for (let i = 0; i < 6; i++) {
+        flushFrame(100)
+      }
+      const barAfterAnimation = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      expect(barAfterAnimation.y).toBeCloseTo(expectedNewY, 1)
+      expect(Math.abs(barAfterAnimation.y - expectedOldY)).toBeGreaterThan(20)
+    } finally {
+      chart.destroy()
+    }
+  })
+
+  it('computes tooltip footer totals from visible datasets in both percent and value modes', () => {
+    const sampleData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [60],
+          rawValues: ['60'],
+        },
+        {
+          key: 'model-beta',
+          label: 'model-beta',
+          color: '#06b6d4',
+          isOther: false,
+          values: [40],
+          rawValues: ['40'],
+        },
+      ],
+      bucketTotalsRaw: ['100'],
+      bucketTotalsNumeric: [100],
+      hasAnyData: true,
+    }
+
+    const { rerender } = render(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+      />,
+    )
+
+    const pctCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const itemAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 60 } } as TooltipItem<'bar'>
+    const itemBeta = { dataIndex: 0, datasetIndex: 1, parsed: { y: 40 } } as TooltipItem<'bar'>
+
+    expect(pctCallbacks.footer([itemAlpha, itemBeta])).toBe('Total: 100.0% (100)')
+    // 隐藏 model-alpha 后，百分比与括号内原值均只统计可见项 model-beta。
+    expect(pctCallbacks.footer([itemBeta])).toBe('Total: 40.0% (40)')
+
+    // 数值模式同样只合计可见项。
+    rerender(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+      />,
+    )
+    const valCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    expect(valCallbacks.footer([itemAlpha, itemBeta])).toBe('Total: 100')
+    expect(valCallbacks.footer([itemBeta])).toBe('Total: 40')
+
+    // 花费模式：全可见时保留接口整桶原值（$0.01），隐藏模型后仅按可见分项求和。
+    const costData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [50],
+          rawValues: ['0.01'],
+        },
+        {
+          key: 'model-beta',
+          label: 'model-beta',
+          color: '#06b6d4',
+          isOther: false,
+          values: [50],
+          rawValues: ['0.01'],
+        },
+      ],
+      bucketTotalsRaw: ['0.01'],
+      bucketTotalsNumeric: [0.01],
+      hasAnyData: true,
+    }
+    rerender(
+      <StackedBar
+        chartData={costData}
+        granularity="day"
+        rankBy="cost"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:cost:t1"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+      />,
+    )
+    const costCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const costAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 50 } } as TooltipItem<'bar'>
+    const costBeta = { dataIndex: 0, datasetIndex: 1, parsed: { y: 50 } } as TooltipItem<'bar'>
+    expect(costCallbacks.footer([costAlpha, costBeta])).toBe('Total: 100.0% ($0.01)')
+    expect(costCallbacks.footer([costBeta])).toBe('Total: 50.0% ($0.01)')
+  })
+
+  it('avoids duplicate y-axis labels for small cost ranges and enforces integer ticks for count metrics', () => {
+    ensureInsightsChartsRegistered()
+    // 花费最大 $2 时相邻刻度 0 / 0.5 / 1 / 1.5 / 2 必须全部可区分。
+    const costTicks = [0, 0.5, 1, 1.5, 2].map((value) => ({ value }))
+    const costStep = computeTickStep(costTicks)
+    expect(costStep).toBe(0.5)
+    const costLabels = costTicks.map((t) => formatAxisNumber(t.value, 'cost', false, costStep))
+    expect(costLabels).toEqual(['$0', '$0.50', '$1.00', '$1.50', '$2.00'])
+    expect(new Set(costLabels).size).toBe(costLabels.length)
+
+    const tinyCostTicks = [0, 0.005, 0.01].map((value) => ({ value }))
+    const tinyStep = computeTickStep(tinyCostTicks)
+    expect(tinyCostTicks.map((t) => formatAxisNumber(t.value, 'cost', false, tinyStep))).toEqual([
+      '$0',
+      '$0.005',
+      '$0.010',
+    ])
+
+    // 整数花费步长保持简洁（$0, $1, $2）。
+    const wholeCostTicks = [0, 1, 2].map((value) => ({ value }))
+    expect(wholeCostTicks.map((t) => formatAxisNumber(t.value, 'cost', false, computeTickStep(wholeCostTicks)))).toEqual([
+      '$0',
+      '$1',
+      '$2',
+    ])
+
+    // 真实 Chart.js 实例验证：次数最大 2 只生成整数刻度，花费最大 $2 无重复标签。
+    const smallChartData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [2],
+          rawValues: ['2'],
+        },
+      ],
+      bucketTotalsRaw: ['2'],
+      bucketTotalsNumeric: [2],
+      hasAnyData: true,
+    }
+    const { rerender } = render(
+      <StackedBar
+        chartData={smallChartData}
+        granularity="day"
+        rankBy="requests"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:requests:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+      />,
+    )
+    const reqOptions = captured.calls.at(-1)!.options as ChartOptions<'bar'>
+    const reqY = (reqOptions.scales as { y: { ticks: { precision?: number; callback: (v: number, i: number, ticks: { value: number }[]) => string | null } } }).y
+    expect(reqY.ticks.precision).toBe(0)
+    expect(reqY.ticks.callback(1.5, 1, [{ value: 0 }, { value: 1.5 }, { value: 2 }])).toBeNull()
+
+    const reqCanvas = createStubCanvas()
+    const reqChart = new ChartJS(reqCanvas, {
+      type: 'bar',
+      data: { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [2], stack: 'models' }] },
+      options: { ...reqOptions, responsive: false, maintainAspectRatio: false, animation: false },
+    })
+    try {
+      const generatedReqLabels = reqChart.scales.y.ticks.map((t) => t.label).filter(Boolean)
+      expect(generatedReqLabels).toEqual(['0', '1', '2'])
+      expect(new Set(generatedReqLabels).size).toBe(generatedReqLabels.length)
+    } finally {
+      reqChart.destroy()
+    }
+
+    rerender(
+      <StackedBar
+        chartData={{
+          ...smallChartData,
+          series: [{ ...smallChartData.series[0], rawValues: ['2.00'] }],
+          bucketTotalsRaw: ['2.00'],
+        }}
+        granularity="day"
+        rankBy="cost"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:cost:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+      />,
+    )
+    const costOptions = captured.calls.at(-1)!.options as ChartOptions<'bar'>
+    const costCanvas = createStubCanvas()
+    const costChart = new ChartJS(costCanvas, {
+      type: 'bar',
+      data: { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [2], stack: 'models' }] },
+      options: { ...costOptions, responsive: false, maintainAspectRatio: false, animation: false },
+    })
+    try {
+      const generatedCostLabels = costChart.scales.y.ticks.map((t) => t.label).filter(Boolean)
+      expect(generatedCostLabels.length).toBeGreaterThanOrEqual(3)
+      expect(new Set(generatedCostLabels).size).toBe(generatedCostLabels.length)
+    } finally {
+      costChart.destroy()
+    }
   })
 })

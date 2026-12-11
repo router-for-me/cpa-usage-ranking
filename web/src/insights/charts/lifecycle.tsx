@@ -65,6 +65,8 @@ function useLifecycleProps<T extends ChartType>(
     beforeDatasetsUpdate(chart, args) {
       const { animationKey: currentKey, reducedMotion: isReduced } = liveScopeRef.current
       if (isReduced || args.mode === 'none' || args.mode === 'resize') {
+        // 写入无动画坐标前先终止仍在运行的入场动画，避免后续动画帧覆盖新柱高。
+        chart.stop()
         lastPlayedRef.current = { chart, key: currentKey }
         return
       }

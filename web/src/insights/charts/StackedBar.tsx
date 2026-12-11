@@ -1,17 +1,68 @@
 import { useMemo } from 'react'
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js'
+import { parseCurrencyCents } from '../../formatMetrics'
 import type { InsightsGranularity, InsightsRankBy } from '../api'
-import type { ScaleMode, TopModelsChartData, ValueMode } from '../derive'
+import {
+  formatCentsToDecimal,
+  parseBigInt,
+  type ScaleMode,
+  type TopModelsChartData,
+  type ValueMode,
+} from '../derive'
 import { withAlpha } from '../palette'
 import { InsightsBar } from './lifecycle'
 import {
   computeLogAxisMin,
+  computeTickStep,
   formatAxisNumber,
   formatBucketTitle,
   formatMetricValue,
   formatShortBucketLabel,
   readChartTheme,
 } from './theme'
+
+function computeVisibleRawTotal(
+  items: readonly TooltipItem<'bar'>[],
+  chartData: TopModelsChartData,
+  bucketIdx: number,
+  rankBy: InsightsRankBy,
+): string | null {
+  const visibleDatasetIndices = new Set(items.map((item) => item.datasetIndex))
+  const allPositiveVisible = chartData.series.every((seriesItem, dsIdx) => {
+    const value = seriesItem.values[bucketIdx]
+    const isPositive = value !== null && Number.isFinite(value) && value > 0
+    return !isPositive || visibleDatasetIndices.has(dsIdx)
+  })
+  // 所有有正值的序列均可见时沿用接口原值（保留花费舍入前的整桶原值）；隐藏任意模型后仅合计可见项。
+  const apiTotal = chartData.bucketTotalsRaw[bucketIdx] ?? null
+  if (allPositiveVisible && apiTotal !== null) {
+    return apiTotal
+  }
+  if (rankBy === 'cost') {
+    let totalCents = 0n
+    let hasAny = false
+    for (const item of items) {
+      const raw = chartData.series[item.datasetIndex]?.rawValues[bucketIdx] ?? null
+      const cents = parseCurrencyCents(raw)
+      if (cents !== null) {
+        totalCents += cents
+        hasAny = true
+      }
+    }
+    return hasAny ? formatCentsToDecimal(totalCents) : null
+  }
+  let totalCount = 0n
+  let hasAny = false
+  for (const item of items) {
+    const raw = chartData.series[item.datasetIndex]?.rawValues[bucketIdx] ?? null
+    const count = parseBigInt(raw)
+    if (count !== null) {
+      totalCount += count
+      hasAny = true
+    }
+  }
+  return hasAny ? totalCount.toString() : null
+}
 
 export interface StackedBarProps {
   chartData: TopModelsChartData
@@ -104,36 +155,60 @@ export function StackedBar({
           maxRotation: 0,
         },
       },
-      y: {
-        type: isLog ? 'logarithmic' : 'linear',
-        stacked: true,
-        beginAtZero: !isLog,
-        min: isLog ? logMin : 0,
-        max: isPercent ? 100 : undefined,
-        border: { display: false },
-        grid: {
-          color(ctx) {
-            if (isLog && ctx.tick && !ctx.tick.major) return 'transparent'
-            return theme.lineSubtle
+      y: isLog
+        ? {
+          type: 'logarithmic' as const,
+          stacked: true,
+          beginAtZero: false,
+          min: logMin,
+          max: isPercent ? 100 : undefined,
+          border: { display: false },
+          grid: {
+            color(ctx) {
+              if (ctx.tick && !ctx.tick.major) return 'transparent'
+              return theme.lineSubtle
+            },
           },
-        },
-        ticks: {
-          color: theme.subtle,
-          font: { family: theme.fontFamily, size: 11 },
-          maxTicksLimit: 6,
-          callback(tickValue) {
-            const numeric = typeof tickValue === 'number' ? tickValue : Number(tickValue)
-            if (isLog) {
+          ticks: {
+            color: theme.subtle,
+            font: { family: theme.fontFamily, size: 11 },
+            maxTicksLimit: 6,
+            callback(tickValue) {
+              const numeric = typeof tickValue === 'number' ? tickValue : Number(tickValue)
               // 对数坐标仅标注 10 的整数次幂刻度，保持纵轴清爽。
               const exp = Math.log10(numeric)
               if (!Number.isFinite(exp) || Math.abs(exp - Math.round(exp)) > 1e-4) {
                 return null
               }
-            }
-            return formatAxisNumber(numeric, rankBy, isPercent)
+              return formatAxisNumber(numeric, rankBy, isPercent)
+            },
+          },
+        }
+        : {
+          type: 'linear' as const,
+          stacked: true,
+          beginAtZero: true,
+          min: 0,
+          max: isPercent ? 100 : undefined,
+          border: { display: false },
+          grid: {
+            color: theme.lineSubtle,
+          },
+          ticks: {
+            color: theme.subtle,
+            font: { family: theme.fontFamily, size: 11 },
+            maxTicksLimit: 6,
+            precision: !isPercent && rankBy !== 'cost' ? 0 : undefined,
+            callback(tickValue, _index, ticks) {
+              const numeric = typeof tickValue === 'number' ? tickValue : Number(tickValue)
+              if (!isPercent && rankBy !== 'cost' && Math.abs(numeric - Math.round(numeric)) > 1e-6) {
+                return null
+              }
+              const step = computeTickStep(ticks)
+              return formatAxisNumber(numeric, rankBy, isPercent, step)
+            },
           },
         },
-      },
     },
     plugins: {
       legend: {
@@ -195,7 +270,7 @@ export function StackedBar({
           footer(items) {
             const idx = items[0]?.dataIndex
             if (idx === undefined) return ''
-            const rawTotal = chartData.bucketTotalsRaw[idx] ?? null
+            const rawTotal = computeVisibleRawTotal(items, chartData, idx, rankBy)
             if (isPercent) {
               const visiblePct = items.reduce((acc, item) => acc + (item.parsed.y ?? 0), 0)
               const formattedTotal = formatMetricValue(rawTotal, rankBy)

@@ -103,7 +103,46 @@ export function formatBucketTitle(start: string, granularity: InsightsGranularit
   return `${start} UTC`
 }
 
-export function formatAxisNumber(value: number, rankBy: InsightsRankBy, percentMode: boolean): string {
+export function computeTickStep(ticks: readonly { value: number }[]): number | undefined {
+  let minStep = Number.POSITIVE_INFINITY
+  for (let i = 1; i < ticks.length; i++) {
+    const diff = Math.abs(ticks[i].value - ticks[i - 1].value)
+    if (Number.isFinite(diff) && diff > 1e-12 && diff < minStep) {
+      minStep = diff
+    }
+  }
+  return Number.isFinite(minStep) ? minStep : undefined
+}
+
+function costDecimalsForStep(step: number): number {
+  if (step >= 1 && Math.abs(step - Math.round(step)) < 1e-6) return 0
+  if (step >= 0.01) return 2
+  return Math.min(4, Math.max(2, Math.ceil(-Math.log10(step) - 1e-9)))
+}
+
+function formatCompactAxis(
+  scaled: number,
+  scaledStep: number | undefined,
+  suffix: string,
+  prefix = '',
+): string {
+  let decimals = 1
+  if (scaledStep !== undefined && Number.isFinite(scaledStep) && scaledStep > 0) {
+    if (scaledStep < 0.1) {
+      decimals = Math.min(3, Math.ceil(-Math.log10(scaledStep) - 1e-9))
+    } else if (scaledStep < 1 && Math.abs(scaledStep * 10 - Math.round(scaledStep * 10)) > 1e-4) {
+      decimals = 2
+    }
+  }
+  return `${prefix}${Number(scaled.toFixed(decimals))}${suffix}`
+}
+
+export function formatAxisNumber(
+  value: number,
+  rankBy: InsightsRankBy,
+  percentMode: boolean,
+  tickStep?: number,
+): string {
   if (!Number.isFinite(value)) return ''
   if (percentMode) {
     if (value >= 10 || value === 0) return `${Math.round(value)}%`
@@ -112,16 +151,57 @@ export function formatAxisNumber(value: number, rankBy: InsightsRankBy, percentM
   }
   if (rankBy === 'cost') {
     if (value === 0) return '$0'
-    if (value < 1) return `$${Number(value.toFixed(2))}`
-    if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-    if (value >= 1_000) return `$${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`
-    return `$${Math.round(value)}`
+    if (value >= 1_000_000) {
+      return formatCompactAxis(
+        value / 1_000_000,
+        tickStep !== undefined ? tickStep / 1_000_000 : undefined,
+        'M',
+        '$',
+      )
+    }
+    if (value >= 1_000) {
+      return formatCompactAxis(
+        value / 1_000,
+        tickStep !== undefined ? tickStep / 1_000 : undefined,
+        'K',
+        '$',
+      )
+    }
+    if (tickStep !== undefined && Number.isFinite(tickStep) && tickStep > 0) {
+      const decimals = costDecimalsForStep(tickStep)
+      return decimals === 0 ? `$${Math.round(value)}` : `$${value.toFixed(decimals)}`
+    }
+    if (value < 1) {
+      if (value >= 0.01) return `$${Number(value.toFixed(2))}`
+      const decimals = Math.min(4, Math.ceil(-Math.log10(value) - 1e-9))
+      return `$${Number(value.toFixed(decimals))}`
+    }
+    if (Math.abs(value - Math.round(value)) < 1e-6) return `$${Math.round(value)}`
+    return `$${value.toFixed(2)}`
   }
   if (value === 0) return '0'
   if (value > 0 && value < 1) return String(Number(value.toFixed(2)))
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, '')}B`
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  if (value >= 1_000_000_000) {
+    return formatCompactAxis(
+      value / 1_000_000_000,
+      tickStep !== undefined ? tickStep / 1_000_000_000 : undefined,
+      'B',
+    )
+  }
+  if (value >= 1_000_000) {
+    return formatCompactAxis(
+      value / 1_000_000,
+      tickStep !== undefined ? tickStep / 1_000_000 : undefined,
+      'M',
+    )
+  }
+  if (value >= 1_000) {
+    return formatCompactAxis(
+      value / 1_000,
+      tickStep !== undefined ? tickStep / 1_000 : undefined,
+      'K',
+    )
+  }
   return String(Math.round(value))
 }
 
