@@ -87,7 +87,7 @@ Returns the site-wide daily totals for the last `366` UTC days (`today - 365` th
 
 ## `GET /v1/insights/models`
 
-Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`null` when `top=all`), and complete-day period summaries (`models[]`) for all models active in either the current or previous complete-day period.
+Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`null` when `top=all`), and complete-day period summaries (`models[]`) for all models active on complete days of the current period.
 
 ### Query Parameters
 
@@ -100,7 +100,7 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
 - **Parameter rules**: Unknown parameters are ignored; invalid values, duplicate known parameters, or malformed query strings (such as invalid `%` escapes or `;` separators) return `400 invalid_parameter` without falling back to defaults. Responses echo the effective `granularity`, `top`, and `rank_by`.
 - **Fixed time spans**: `day` always spans the last `30` complete UTC days plus `today` (`31` buckets). `week` always spans the last `52` complete UTC weeks plus the current week (`53` buckets); every bucket starts on a UTC Monday (no clipped first bucket), and `previous` is always `null`.
 - **Top-N selection**: When `top` is a number (`1`–`50`), Top-N models are selected strictly from models with usage on **complete days** (excluding `today`), ranked by `rank_by`, and the same ordered model set is used across all buckets (models active only today land in `other`). When `top=all`, `series[]` includes all models active in the displayed buckets (including today-active models) and `other` is `null`.
-- **`models[]` and `previous`**: Under `granularity=day`, `models[]` contains the union of models active in `current` (last `30` complete days) or in the `>= data_since` days of `previous` (the immediately preceding `30` complete days). Whenever any day of the `previous` window falls before `data_since`, `previous` is `null` for all models, while models active only in the covered days of `previous` still appear in `models[]` with zero `current` and `previous: null`. Under `granularity=week`, `previous` is always `null` and `models[]` contains all models active on complete days of the 53-week window. Summing `models[].current` (or `models[].previous` when non-null) equals the site-wide complete-day total.
+- **`models[]` and `previous`**: `models[]` contains only models with usage on complete days of the current period (the last `30` complete UTC days for `granularity=day`, or the complete days of the `53`-week window for `granularity=week`); models active only in the previous period or only today are omitted. Under `granularity=day`, `previous` provides the immediately preceding `30` complete UTC days for those models (for period-over-period comparison), or `null` for all models whenever any day of the `previous` window falls before `data_since`. Under `granularity=week`, `previous` is always `null`. Summing `models[].current` equals the current period's site-wide complete-day total.
 
 ### Complete Response Example
 

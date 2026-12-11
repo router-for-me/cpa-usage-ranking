@@ -283,6 +283,7 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 		if len(res.Models) != 3 {
 			t.Fatalf("models[] must exclude today-only model: got %d (%+v)", len(res.Models), res.Models)
 		}
+		assertModelsHaveCurrentUsage(t, res.Models)
 	}
 
 	// top=all：other 必须为 null，且 series 包含 m-today-only，使 sum(series) == total 在今天同样成立。
@@ -438,6 +439,23 @@ func assertColumnConservation(t *testing.T, res insights.ModelsResponse, idx int
 	checkCol("latency_samples", res.Total.LatencySamples, func(s insights.ModelSeries) []*string { return s.LatencySamples }, otherLS)
 }
 
+func assertModelsHaveCurrentUsage(t *testing.T, summaries []insights.ModelSummary) {
+	t.Helper()
+	for _, m := range summaries {
+		tokens, err := strconv.ParseInt(m.Current.TotalTokens, 10, 64)
+		if err != nil {
+			t.Fatalf("model %s invalid current.total_tokens %q: %v", m.Model, m.Current.TotalTokens, err)
+		}
+		reqs, err := strconv.ParseInt(m.Current.RequestCount, 10, 64)
+		if err != nil {
+			t.Fatalf("model %s invalid current.request_count %q: %v", m.Model, m.Current.RequestCount, err)
+		}
+		if tokens <= 0 && reqs <= 0 {
+			t.Fatalf("model %s in models[] must have current-period usage, got %+v", m.Model, m.Current)
+		}
+	}
+}
+
 func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	ctx := context.Background()
 	// today = 2026-12-02, 30d current=[2026-11-02..2026-12-01], previous=[2026-10-03..2026-11-01]。
@@ -483,6 +501,7 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if len(resA.Models) != 1 || resA.Models[0].Previous != nil {
 		t.Fatalf("previous must be null when data_since is after previousStart: %+v", resA.Models)
 	}
+	assertModelsHaveCurrentUsage(t, resA.Models)
 	// 2026-11-28 在 data_since 之前：total、series、other 对应槽位均为 null。
 	for i, day := range resA.Starts {
 		if day == "2026-11-28" {
@@ -493,17 +512,21 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	}
 
 	// 场景 B：data_since 仅晚于 previousStart 一天（2026-10-04 vs previousStart=2026-10-03），
-	// 上期覆盖不全时 previous 仍必须为 null，但上期与 data_since 相交日期（2026-10-10）有用量的 model-nocache
-	// 仍须进入 models[]（current 为零值、previous 为 null），且不得进入 series。
+	// 上期覆盖不全时：
+	// - 所有本期模型的 previous 必须为 null（即使 model-unpriced 在上期已覆盖日期 2026-10-10 有用量）；
+	// - 只在上期出现、本期完整日无用量的 model-nocache 不得进入 models[]，也不得进入 series[]。
 	dbB := openInsightsDB(t, "2026-10-04", "2026-12-01")
 	regB := registerCatalog(t, dbB, sampleCatalogJSON)
 	alphaB, _ := regB.CanonicalID("model-alpha")
 	proB, _ := regB.CanonicalID("model-nocache")
+	unpricedB, _ := regB.CanonicalID("model-unpriced")
 	insertSummarizedDay(t, dbB, "2026-10-10", map[int64]reports.Metrics{
-		proB: {TotalTokens: 500, InputTokens: 300, OutputTokens: 200, RequestCount: 1, SuccessCount: 1},
+		proB:      {TotalTokens: 500, InputTokens: 300, OutputTokens: 200, RequestCount: 1, SuccessCount: 1},
+		unpricedB: {TotalTokens: 250, InputTokens: 150, OutputTokens: 100, RequestCount: 1, SuccessCount: 1},
 	})
 	insertSummarizedDay(t, dbB, "2026-11-20", map[int64]reports.Metrics{
-		alphaB: {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
+		alphaB:    {TotalTokens: 1000, InputTokens: 600, OutputTokens: 400, RequestCount: 2, SuccessCount: 2},
+		unpricedB: {TotalTokens: 400, InputTokens: 240, OutputTokens: 160, RequestCount: 2, SuccessCount: 2},
 	})
 	snapB, err := insights.ReadSnapshot(ctx, dbB.Reader, regB, utcTime("2026-12-02T12:00:00Z"))
 	if err != nil {
@@ -519,15 +542,23 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if resB.Models[0].Model != "model-alpha" || resB.Models[0].Current.TotalTokens != "1000" || resB.Models[0].Previous != nil {
 		t.Fatalf("partial previous coverage model-alpha = %+v", resB.Models[0])
 	}
-	if resB.Models[1].Model != "model-nocache" || resB.Models[1].Current.TotalTokens != "0" || resB.Models[1].Current.RequestCount != "0" || resB.Models[1].Previous != nil || strVal(resB.Models[1].FirstSeen) != "2026-10-10" {
-		t.Fatalf("partial previous coverage previous-only model-nocache = %+v", resB.Models[1])
+	if resB.Models[1].Model != "model-unpriced" || resB.Models[1].Current.TotalTokens != "400" || resB.Models[1].Previous != nil {
+		t.Fatalf("partial previous coverage model-unpriced = %+v", resB.Models[1])
 	}
-	if len(resB.Series) != 1 || resB.Series[0].Model != "model-alpha" {
+	for _, m := range resB.Models {
+		if m.Model == "model-nocache" {
+			t.Fatalf("previous-only model-nocache must not appear in models[]: %+v", resB.Models)
+		}
+	}
+	assertModelsHaveCurrentUsage(t, resB.Models)
+	if len(resB.Series) != 2 || resB.Series[0].Model != "model-alpha" || resB.Series[1].Model != "model-unpriced" {
 		t.Fatalf("previous-only model must not enter series: %+v", resB.Series)
 	}
 
 	// 场景 C：data_since == previousStart（2026-10-03）刚好完整覆盖上期：
-	// 仅在上期活跃的 model-nocache 必须进入 models[]，且 current 全为 "0"，previous 为非空真实值。
+	// - models[] 仍只返回本期完整日有用量的模型（model-alpha、model-unpriced），不包含仅在上期活跃的 model-nocache；
+	// - 本期模型的 previous 均为非空：上期无用量的 model-alpha 为 "0"，上期有用量的 model-unpriced 为 "250"；
+	// - 单模型接口 /v1/insights/models/model-nocache 仍正常返回 current="0"、previous="500"。
 	if _, err := dbB.Writer.Exec(`UPDATE insights_state SET since_day = '2026-10-03' WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
@@ -540,17 +571,39 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(resC.Models) != 2 {
-		t.Fatalf("models[] union len = %d, want 2: %+v", len(resC.Models), resC.Models)
+		t.Fatalf("full previous coverage models[] len = %d, want 2: %+v", len(resC.Models), resC.Models)
 	}
-	if resC.Models[0].Model != "model-alpha" || resC.Models[0].Previous == nil || resC.Models[0].Previous.TotalTokens != "0" {
+	if resC.Models[0].Model != "model-alpha" || resC.Models[0].Current.TotalTokens != "1000" || resC.Models[0].Previous == nil || resC.Models[0].Previous.TotalTokens != "0" {
 		t.Fatalf("model-alpha current-only summary = %+v", resC.Models[0])
 	}
-	if resC.Models[1].Model != "model-nocache" || resC.Models[1].Current.TotalTokens != "0" || resC.Models[1].Previous == nil || resC.Models[1].Previous.TotalTokens != "500" {
-		t.Fatalf("model-nocache previous-only summary = %+v", resC.Models[1])
+	if resC.Models[1].Model != "model-unpriced" || resC.Models[1].Current.TotalTokens != "400" ||
+		resC.Models[1].Previous == nil || resC.Models[1].Previous.TotalTokens != "250" ||
+		resC.Models[1].Previous.InputTokens != "150" || resC.Models[1].Previous.OutputTokens != "100" ||
+		resC.Models[1].Previous.RequestCount != "1" || resC.Models[1].Previous.SuccessCount != "1" {
+		t.Fatalf("model-unpriced both-period summary = %+v", resC.Models[1])
 	}
-	if strVal(resC.Models[1].FirstSeen) != "2026-10-10" {
-		t.Fatalf("model-nocache first_seen = %s, want 2026-10-10", strVal(resC.Models[1].FirstSeen))
+	for _, m := range resC.Models {
+		if m.Model == "model-nocache" {
+			t.Fatalf("previous-only model-nocache must not appear in models[]: %+v", resC.Models)
+		}
 	}
+	assertModelsHaveCurrentUsage(t, resC.Models)
+	// 核对 models[].current 之和仍等于本期全站完整日合计（不含今天）。
+	var sumCurrentTokens, siteCompleteTokens int64
+	for _, m := range resC.Models {
+		v, _ := strconv.ParseInt(m.Current.TotalTokens, 10, 64)
+		sumCurrentTokens += v
+	}
+	for i := 0; i < len(resC.Starts)-1; i++ {
+		if resC.Total.TotalTokens[i] != nil {
+			v, _ := strconv.ParseInt(*resC.Total.TotalTokens[i], 10, 64)
+			siteCompleteTokens += v
+		}
+	}
+	if sumCurrentTokens != siteCompleteTokens || sumCurrentTokens != 1400 {
+		t.Fatalf("sum(models[].current.total_tokens)=%d vs site complete-day total=%d, want 1400", sumCurrentTokens, siteCompleteTokens)
+	}
+
 	dqDay, err := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
 	if err != nil {
 		t.Fatal(err)
@@ -562,9 +615,36 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if detailC.Current.TotalTokens != "0" || detailC.Previous == nil ||
 		detailC.Previous.TotalTokens != "500" || detailC.Previous.InputTokens != "300" ||
 		detailC.Previous.OutputTokens != "200" || detailC.Previous.RequestCount != "1" ||
-		detailC.Previous.SuccessCount != "1" {
-		t.Fatalf("model-nocache detail day previous = current:%+v previous:%+v", detailC.Current, detailC.Previous)
+		detailC.Previous.SuccessCount != "1" || strVal(detailC.FirstSeen) != "2026-10-10" {
+		t.Fatalf("model-nocache detail day previous = current:%+v previous:%+v first_seen:%s",
+			detailC.Current, detailC.Previous, strVal(detailC.FirstSeen))
 	}
+
+	// 场景 D：model-nocache 在上期（2026-10-10）与今天（2026-12-02）有用量，但本期完整日无用量：
+	// top=all 时 model-nocache 仍应进入 series[] 以保证当天守恒，但不得进入 models[]。
+	insertSeat(t, dbB, 1, 1001)
+	insertUnsummarizedSeatDay(t, dbB, "2026-12-02", 1, map[int64]reports.Metrics{
+		proB: {TotalTokens: 300, InputTokens: 200, OutputTokens: 100, RequestCount: 1, SuccessCount: 1},
+	})
+	snapD, err := insights.ReadSnapshot(ctx, dbB.Reader, regB, utcTime("2026-12-02T12:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	qDayAll, _ := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "top": {"all"}})
+	resD, err := snapD.BuildModels(qDayAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resD.Series) != 3 || resD.Series[2].Model != "model-nocache" || resD.Other != nil {
+		t.Fatalf("top=all series with previous+today model = %+v other=%v", resD.Series, resD.Other)
+	}
+	for i := range resD.Starts {
+		assertColumnConservation(t, resD, i)
+	}
+	if len(resD.Models) != 2 || resD.Models[0].Model != "model-alpha" || resD.Models[1].Model != "model-unpriced" {
+		t.Fatalf("models[] must exclude model active only in previous+today: %+v", resD.Models)
+	}
+	assertModelsHaveCurrentUsage(t, resD.Models)
 }
 
 // aliasPricingCatalogJSON 是自包含的测试目录：规范名降级为别名、cache_read 缺价两种情形均在此显式构造，

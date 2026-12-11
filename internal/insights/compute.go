@@ -34,9 +34,7 @@ type modelPeriodAgg struct {
 	current          reports.Metrics
 	currentCost      leaderboard.ExactCost
 	currentCacheRead int64
-	hasPrevious      bool
 	previous         reports.Metrics
-	activeInBuckets  bool
 	hasPrice         bool
 	meta             models.PricingMeta
 }
@@ -88,10 +86,9 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		return ModelsResponse{}, err
 	}
 
-	hasPreviousWindow := q.Granularity == GranularityDay
 	var previousStartDate time.Time
 	previousCovered := false
-	if hasPreviousWindow {
+	if q.Granularity == GranularityDay {
 		previousStartDate = currentStartDate.AddDate(0, 0, -DayWindowCompleteDays)
 		previousCovered = previousStartDate.Format(dayLayout) >= s.DataSince
 	}
@@ -125,7 +122,6 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		isComplete := ds < s.Today
 		for _, entry := range dd.Models {
 			a := getAgg(entry.ModelID)
-			a.activeInBuckets = true
 			if !isComplete {
 				continue
 			}
@@ -146,28 +142,22 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 2. 仅 day 粒度有环比：扫描上一期窗口 [previousStart, currentStart-1] 中不早于 data_since 的日子。
-	// 即使上期覆盖不全，这些日子里有用量的模型仍进入 models[]（current 为零值、previous 为 null）；
-	// 仅当上期完整落在 data_since 之后时才累加并输出 previous 数值。week 粒度无上期，previous 恒为 null。
-	if hasPreviousWindow {
+	// 2. 仅 day 粒度且上期完整落在 data_since 之后时，为本期完整日有用量的模型累加
+	// 上一期窗口 [previousStart, currentStart-1] 的环比数值；其余情况 previous 恒为 null。
+	if previousCovered {
 		for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
-			ds := d.Format(dayLayout)
-			if ds < s.DataSince {
-				continue
-			}
-			dd := s.Days[ds]
+			dd := s.Days[d.Format(dayLayout)]
 			if dd == nil {
 				continue
 			}
 			for _, entry := range dd.Models {
-				a := getAgg(entry.ModelID)
-				a.hasPrevious = true
-				if previousCovered {
-					var ok bool
-					a.previous, ok = reports.AddMetrics(a.previous, entry.Metrics)
-					if !ok {
-						return ModelsResponse{}, fmt.Errorf("metrics overflow accumulating previous period for model %d", entry.ModelID)
-					}
+				a, ok := aggs[entry.ModelID]
+				if !ok || !a.hasCurrent {
+					continue
+				}
+				a.previous, ok = reports.AddMetrics(a.previous, entry.Metrics)
+				if !ok {
+					return ModelsResponse{}, fmt.Errorf("metrics overflow accumulating previous period for model %d", entry.ModelID)
 				}
 			}
 		}
@@ -176,11 +166,7 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 	// 3. 数字 top 仅从完整日有用量的模型中选取前 N；top=all 仍包含今天活跃的模型以保持 sum(series)==total。
 	candidates := make([]*modelPeriodAgg, 0, len(aggs))
 	for _, a := range aggs {
-		if q.Top.All {
-			if a.activeInBuckets {
-				candidates = append(candidates, a)
-			}
-		} else if a.hasCurrent {
+		if q.Top.All || a.hasCurrent {
 			candidates = append(candidates, a)
 		}
 	}
@@ -259,20 +245,13 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 4. 构建 models[]：取本期与上期（含上期与 data_since 相交部分）的合集，只计完整日；
-	// 是否输出 previous 数值仍严格按上期完整覆盖规则判断。
-	summaryList := make([]*modelPeriodAgg, 0, len(aggs))
-	for _, a := range aggs {
-		if a.hasCurrent || a.hasPrevious {
-			summaryList = append(summaryList, a)
+	// 4. 构建 models[]：仅收录本期完整日有用量的模型（candidates 已按 rank_by 排好序）；
+	// 仅在上期完整覆盖时输出这些模型的 previous 数值，否则 previous 为 null。
+	modelSummaries := make([]ModelSummary, 0, len(candidates))
+	for _, a := range candidates {
+		if !a.hasCurrent {
+			continue
 		}
-	}
-	slices.SortFunc(summaryList, func(a, b *modelPeriodAgg) int {
-		return compareModelAgg(a, b, q.RankBy)
-	})
-
-	modelSummaries := make([]ModelSummary, 0, len(summaryList))
-	for _, a := range summaryList {
 		item := ModelSummary{
 			Model:        a.name,
 			Current:      formatSummary(a.current),

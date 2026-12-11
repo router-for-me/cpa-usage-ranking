@@ -807,3 +807,149 @@ func TestInsightsSharesPublicReadRateLimit(t *testing.T) {
 	assertPublicReadRateLimited(t, send(http.MethodGet, "/v1/insights/models", nil), false)
 	assertPublicReadRateLimited(t, send(http.MethodHead, "/v1/insights/models/model-alpha", nil), true)
 }
+
+func TestInsightsModelsOnlyCurrentPeriodAndDetailPrevious(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "http-insights-current-only.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	// today = 2026-12-02, current = [2026-11-02..2026-12-01], previous = [2026-10-03..2026-11-01]。
+	if _, err := db.Writer.Exec(`UPDATE insights_state SET since_day = '2026-10-03' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT OR REPLACE INTO report_window(id, closed_before_day) VALUES(1, '2026-12-01')`); err != nil {
+		t.Fatal(err)
+	}
+
+	cat, err := models.LoadBytes([]byte(`{"currency":"USD","price_unit":"per_million_tokens","models":[
+		{"model_name":"model-alpha","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},
+		{"model_name":"model-beta","alias":[],"prices":{"default":{"input":"2","output":"10","cache_read":"0.2","cache_write":null}}},
+		{"model_name":"model-nocache","alias":[],"prices":{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null}}}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(ctx, db.Writer, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alphaID, _ := reg.CanonicalID("model-alpha")
+	betaID, _ := reg.CanonicalID("model-beta")
+	nocacheID, _ := reg.CanonicalID("model-nocache")
+
+	insertModelDaily := func(day string, modelID, total, inp, out, req, suc int64) {
+		if _, err := db.Writer.Exec(`INSERT INTO model_daily_stats(
+			day,model_id,seat_count,user_count,
+			total_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,
+			request_count,success_count,ttft_sum_ms,ttft_samples,latency_sum_ms,latency_samples
+		) VALUES(?,?,2,2,?,?,?,0,0,0,?,?,100.0,?,400.0,?)`,
+			day, modelID, total, inp, out, req, suc, suc, suc,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 上期 2026-10-10：model-alpha 与 model-nocache 活跃。
+	insertModelDaily("2026-10-10", alphaID, 200, 120, 80, 1, 1)
+	insertModelDaily("2026-10-10", nocacheID, 500, 300, 200, 1, 1)
+	insertModelDaily("2026-10-10", 0, 700, 420, 280, 2, 2)
+
+	// 本期完整日 2026-11-30：model-alpha 与 model-beta 活跃；model-nocache 无用量。
+	insertModelDaily("2026-11-30", alphaID, 1000, 600, 400, 3, 3)
+	insertModelDaily("2026-11-30", betaID, 600, 360, 240, 2, 2)
+	insertModelDaily("2026-11-30", 0, 1600, 960, 640, 5, 5)
+
+	today := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	snapFull, err := insights.ReadSnapshot(ctx, db.Reader, reg, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &staticInsightsSource{snap: snapFull}
+
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+	if err := httpserver.MountInsights(router, src, publicRead); err != nil {
+		t.Fatal(err)
+	}
+
+	getJSON := func(path string, dst any) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "198.51.100.88:4444"
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d, want 200; body=%q", path, rec.Code, rec.Body.String())
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), dst); err != nil {
+			t.Fatalf("GET %s invalid JSON: %v", path, err)
+		}
+	}
+
+	assertCurrentUsage := func(items []insights.ModelSummary) {
+		t.Helper()
+		for _, item := range items {
+			tokens, err := strconv.ParseInt(item.Current.TotalTokens, 10, 64)
+			if err != nil {
+				t.Fatalf("model %s invalid current.total_tokens %q: %v", item.Model, item.Current.TotalTokens, err)
+			}
+			reqs, err := strconv.ParseInt(item.Current.RequestCount, 10, 64)
+			if err != nil {
+				t.Fatalf("model %s invalid current.request_count %q: %v", item.Model, item.Current.RequestCount, err)
+			}
+			if tokens <= 0 && reqs <= 0 {
+				t.Fatalf("model %s in models[] has zero current usage: %+v", item.Model, item.Current)
+			}
+		}
+	}
+
+	// 1. 上期完整覆盖：models[] 仅含本期模型（model-alpha、model-beta），不含仅上期活跃的 model-nocache。
+	var listFull insights.ModelsResponse
+	getJSON("/v1/insights/models?granularity=day", &listFull)
+	if len(listFull.Models) != 2 {
+		t.Fatalf("models[] len = %d, want 2: %+v", len(listFull.Models), listFull.Models)
+	}
+	if listFull.Models[0].Model != "model-alpha" || listFull.Models[0].Current.TotalTokens != "1000" ||
+		listFull.Models[0].Previous == nil || listFull.Models[0].Previous.TotalTokens != "200" {
+		t.Fatalf("model-alpha summary = %+v", listFull.Models[0])
+	}
+	if listFull.Models[1].Model != "model-beta" || listFull.Models[1].Current.TotalTokens != "600" ||
+		listFull.Models[1].Previous == nil || listFull.Models[1].Previous.TotalTokens != "0" {
+		t.Fatalf("model-beta summary = %+v", listFull.Models[1])
+	}
+	assertCurrentUsage(listFull.Models)
+
+	// 2. 单模型详情仍返回仅在上期活跃的 model-nocache（current=0, previous=500）。
+	var detail insights.ModelDetailResponse
+	getJSON("/v1/insights/models/model-nocache?granularity=day", &detail)
+	if detail.Current.TotalTokens != "0" || detail.Previous == nil || detail.Previous.TotalTokens != "500" {
+		t.Fatalf("model-nocache detail = current:%+v previous:%+v", detail.Current, detail.Previous)
+	}
+
+	// 3. 上期覆盖不全（since_day = 2026-10-04）：models[] 仍仅含本期模型且 previous 均为 null。
+	if _, err := db.Writer.Exec(`UPDATE insights_state SET since_day = '2026-10-04' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	snapPartial, err := insights.ReadSnapshot(ctx, db.Reader, reg, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.set(snapPartial, nil)
+
+	var listPartial insights.ModelsResponse
+	getJSON("/v1/insights/models?granularity=day", &listPartial)
+	if len(listPartial.Models) != 2 ||
+		listPartial.Models[0].Model != "model-alpha" || listPartial.Models[0].Previous != nil ||
+		listPartial.Models[1].Model != "model-beta" || listPartial.Models[1].Previous != nil {
+		t.Fatalf("partial coverage models[] = %+v", listPartial.Models)
+	}
+	assertCurrentUsage(listPartial.Models)
+}
