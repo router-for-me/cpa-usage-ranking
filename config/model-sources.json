@@ -1,17 +1,17 @@
 {
-  "as_of": "2026-12-09",
+  "as_of": "2026-12-11",
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
-      "sha256": "67bc1523642ad25b1e1317074b77e155ee8cabc06731e0847f33f09b236c9a45"
+      "sha256": "1439fda0797f37bb8e370a5b7141194b515861df075bd1b621289bcd8d11ecec"
     },
     {
       "url": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-      "sha256": "181638f93b1f30769fced3f92cfe669e94b60f9888f62d34eb0d1b4f23d383b4"
+      "sha256": "973c3fad9a4d3115a59c00abe4e49da05276fb89e0e8cc93f62a4ff1c27190b1"
     },
     {
       "url": "https://openrouter.ai/api/v1/models",
-      "sha256": "e69724928142dab70b180794539afed76c3465d44bb5dd81163f62c248a4f77a"
+      "sha256": "7ab54e6612ccad0c7c43bac34c3616edfbf3cb45f421999d4765f215c43eb020"
     }
   ],
   "price_policy": "Always use official first-party vendor standard list USD prices (current or historical official publication when retired on first-party API; never substitute third-party reseller rates or temporary promotional discounts). When cache_write has multiple TTL durations (e.g., 5m vs 1h, 30m vs 12h), select the shorter TTL. Use models.dev or LiteLLM USD reference rates only when the vendor has not published a standard USD pay-as-you-go token price; null means unknown.",
@@ -23,15 +23,16 @@
     "2026-12-02: add selected Cohere, MiMo, StepFun and Qwen models plus the Gemini Custom Tools and Sonar aliases. Record the published limited-time MiMo cache-write rate as zero.",
     "2026-12-04: add MiniMax-M4 (released 2026-12-03) at the first-party MiniMax standard USD rate of $0.80 input / $3.10 output / $0.05 prompt-caching read per 1M tokens with a 1M context window. OpenRouter ($0.80/$3.10/$0.05), pi.dev/models ($0.80/$3.10/$0.05) and models.dev minimax provider agree with the vendor page; LiteLLM has no MiniMax-M4 record yet. CN-region and reseller rates (e.g. models.dev minimax-cn $0.7491/$2.9963) stay excluded. No other shipped model was re-priced in this change.",
     "2026-12-08: price GLM-5.4 after Z.ai opened its pay-as-you-go Model API on 2026-12-02. The official Z.ai pricing page lists $1.40 input / $0.26 cached input / $4.40 output per 1M tokens, the same as GLM-5.3; the limited-time free cached-input storage is promotional and stays excluded, so cache_write remains unknown as for the other GLM models. No other shipped model was re-priced in this change.",
-    "2026-12-09: add StepFun Step 5 at the official international rate of $1.00 input / $0.10 cached input / $2.70 output per 1M tokens. The uncached input rate includes cache writes, matching the published Step 5 and Step 5 Preview pricing table."
+    "2026-12-09: add StepFun Step 5 at the official international rate of $1.00 input / $0.10 cached input / $2.70 output per 1M tokens. The uncached input rate includes cache writes, matching the published Step 5 and Step 5 Preview pricing table.",
+    "2026-12-11: add muse-ember-1.1 (Meta Muse Ember 1.1, released 2026-12-08) at the first-party Meta Model API Standard mode list rate of $0.07 input / $0.35 output / $0.002 cached input per 1M tokens at any context length (no long-context premium, no cache_write rate). The launch promotional $0 rate through 2026-12-15 PT (reflected in LiteLLM's temporary 0 rate and OpenRouter's :free listing) is excluded per the catalog price policy; models.dev meta provider and LiteLLM scheduled_pricing agree with the vendor page. No other shipped model was re-priced in this change."
   ],
   "counts": {
-    "models": 142,
-    "aliases": 414,
-    "models_with_official_prices": 138,
+    "models": 143,
+    "aliases": 415,
+    "models_with_official_prices": 139,
     "models_with_reference_fallback_prices": 4,
     "models_with_all_prices_unknown": 0,
-    "non_null_price_fields": 690,
+    "non_null_price_fields": 693,
     "groups": {
       "anthropic": 15,
       "cohere": 1,
@@ -41,7 +42,7 @@
       "google": 16,
       "hunyuan": 2,
       "kimi": 7,
-      "meta": 5,
+      "meta": 6,
       "minimax": 5,
       "mistral": 8,
       "openai": 21,
@@ -4408,6 +4409,36 @@
           "input": "0.1",
           "output": "0.5",
           "cache_read": "0.004",
+          "cache_write": null
+        }
+      }
+    },
+    "muse-ember-1.1": {
+      "price_source_key": "official:https://dev.meta.ai/docs/pricing-rate-limits",
+      "source_keys": [
+        "muse-ember-1.1",
+        "muse-ember-1-1"
+      ],
+      "official_url": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://dev.meta.ai/docs/models"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.07",
+          "output": "0.35",
+          "cache_read": "0.002",
+          "cache_write": null
+        }
+      },
+      "detail": "Official Meta Model API Standard mode pricing at any context length (no long-context premium). Launch promotional $0 rate (2026-12-08 through 2026-12-15 PT) excluded per catalog price policy.",
+      "source_group": "meta",
+      "accepted_prices": {
+        "default": {
+          "input": "0.07",
+          "output": "0.35",
+          "cache_read": "0.002",
           "cache_write": null
         }
       }
