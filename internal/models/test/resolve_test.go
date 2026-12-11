@@ -108,57 +108,57 @@ func TestResolveUsesCurrentCatalogNotHistoricalRows(t *testing.T) {
 func TestResolveStripsControlledGatewaySuffixes(t *testing.T) {
 	db := openModelDB(t, filepath.Join(t.TempDir(), "ranking.db"))
 	registry := register(t, db,
-		item("claude-sonnet-4-5", []string{"claude-sonnet-4-5-20250929"}, `{}`),
-		item("gpt-5", []string{}, `{}`),
+		item("model-alpha-4-5", []string{"model-alpha-4-5-20250929"}, `{}`),
+		item("model-beta-5", []string{}, `{}`),
 	)
-	claudeID := modelID(t, registry, "claude-sonnet-4-5")
-	gptID := modelID(t, registry, "gpt-5")
+	alphaID := modelID(t, registry, "model-alpha-4-5")
+	betaID := modelID(t, registry, "model-beta-5")
 
 	matched := []struct {
 		raw  string
 		want int64
 	}{
 		// 冒号后缀
-		{"claude-sonnet-4-5:free", claudeID},
-		{"claude-sonnet-4-5:THINKING", claudeID},
-		{"claude-sonnet-4-5:online", claudeID},
-		{"claude-sonnet-4-5:nitro", claudeID},
-		{"claude-sonnet-4-5:floor", claudeID},
-		{"claude-sonnet-4-5:extended", claudeID},
-		{"claude-sonnet-4-5:beta", claudeID},
-		{"claude-sonnet-4-5:exacto", claudeID},
-		{"claude-sonnet-4-5:batch", claudeID},
+		{"model-alpha-4-5:free", alphaID},
+		{"model-alpha-4-5:THINKING", alphaID},
+		{"model-alpha-4-5:online", alphaID},
+		{"model-alpha-4-5:nitro", alphaID},
+		{"model-alpha-4-5:floor", alphaID},
+		{"model-alpha-4-5:extended", alphaID},
+		{"model-alpha-4-5:beta", alphaID},
+		{"model-alpha-4-5:exacto", alphaID},
+		{"model-alpha-4-5:batch", alphaID},
 		// 方括号后缀
-		{"claude-sonnet-4-5[1m]", claudeID},
-		{"claude-sonnet-4-5[2M]", claudeID},
+		{"model-alpha-4-5[1m]", alphaID},
+		{"model-alpha-4-5[2M]", alphaID},
 		// 圆括号思考预算后缀
-		{"gpt-5(minimal)", gptID},
-		{"gpt-5(low)", gptID},
-		{"gpt-5(medium)", gptID},
-		{"gpt-5(high)", gptID},
-		{"gpt-5(xhigh)", gptID},
-		{"gpt-5(max)", gptID},
-		{"gpt-5(none)", gptID},
-		{"gpt-5(off)", gptID},
-		{"gpt-5(auto)", gptID},
-		{"gpt-5(0)", gptID},
-		{"gpt-5(16384)", gptID},
-		{"gpt-5(99999999)", gptID},
+		{"model-beta-5(minimal)", betaID},
+		{"model-beta-5(low)", betaID},
+		{"model-beta-5(medium)", betaID},
+		{"model-beta-5(high)", betaID},
+		{"model-beta-5(xhigh)", betaID},
+		{"model-beta-5(max)", betaID},
+		{"model-beta-5(none)", betaID},
+		{"model-beta-5(off)", betaID},
+		{"model-beta-5(auto)", betaID},
+		{"model-beta-5(0)", betaID},
+		{"model-beta-5(16384)", betaID},
+		{"model-beta-5(99999999)", betaID},
 		// 连字符思考/分层后缀
-		{"gpt-5-minimal", gptID},
-		{"gpt-5-low", gptID},
-		{"gpt-5-medium", gptID},
-		{"gpt-5-high", gptID},
-		{"gpt-5-xhigh", gptID},
-		{"claude-sonnet-4-5-thinking", claudeID},
-		{"claude-sonnet-4-5-nothinking", claudeID},
-		{"claude-sonnet-4-5-non-thinking", claudeID},
-		{"claude-sonnet-4-5-tiered", claudeID},
+		{"model-beta-5-minimal", betaID},
+		{"model-beta-5-low", betaID},
+		{"model-beta-5-medium", betaID},
+		{"model-beta-5-high", betaID},
+		{"model-beta-5-xhigh", betaID},
+		{"model-alpha-4-5-thinking", alphaID},
+		{"model-alpha-4-5-nothinking", alphaID},
+		{"model-alpha-4-5-non-thinking", alphaID},
+		{"model-alpha-4-5-tiered", alphaID},
 		// 组合两层后缀及别名回退
-		{"openrouter/claude-sonnet-4-5-non-thinking[1m]", claudeID},
-		{"claude-sonnet-4-5-20250929(16384):free", claudeID},
-		{"GPT-5-HIGH[2m]", gptID},
-		{"claude-sonnet-4-5[1m]:thinking", claudeID},
+		{"gateway/model-alpha-4-5-non-thinking[1m]", alphaID},
+		{"model-alpha-4-5-20250929(16384):free", alphaID},
+		{"MODEL-BETA-5-HIGH[2m]", betaID},
+		{"model-alpha-4-5[1m]:thinking", alphaID},
 	}
 	for _, tc := range matched {
 		res, err := registry.Resolve(tc.raw)
@@ -169,17 +169,17 @@ func TestResolveStripsControlledGatewaySuffixes(t *testing.T) {
 
 	unmatched := []string{
 		// 禁止剥离日期、-max、-latest 及未知后缀
-		"claude-sonnet-4-5-20251001",
-		"gpt-5-max",
-		"gpt-5-latest",
-		"gpt-5:custom",
-		"gpt-5[4m]",
-		"gpt-5()",
-		"gpt-5(123456789)",
-		"gpt-5(-1)",
-		"gpt-5(fast)",
+		"model-alpha-4-5-20251001",
+		"model-beta-5-max",
+		"model-beta-5-latest",
+		"model-beta-5:custom",
+		"model-beta-5[4m]",
+		"model-beta-5()",
+		"model-beta-5(123456789)",
+		"model-beta-5(-1)",
+		"model-beta-5(fast)",
 		// 超过两层后缀组合不应继续剥离
-		"gpt-5-high[1m]:free",
+		"model-beta-5-high[1m]:free",
 		// 仅有后缀本身不能匹配空串
 		":free",
 		"(high)",

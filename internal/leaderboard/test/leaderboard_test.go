@@ -351,23 +351,23 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 		"currency": "USD",
 		"price_unit": "per_million_tokens",
 		"models": [
-			{"model_name": "glm-4.7-flash", "alias": [], "prices": {"default": {"input": "0", "output": "0", "cache_read": "0", "cache_write": null}}},
+			{"model_name": "model-free-flash", "alias": [], "prices": {"default": {"input": "0", "output": "0", "cache_read": "0", "cache_write": null}}},
 			{"model_name": "free-nocache", "alias": [], "prices": {"default": {"input": "0", "output": "0", "cache_read": null, "cache_write": null}}},
-			{"model_name": "qwen3-coder-plus", "alias": [], "prices": {"default": {"input": "1", "output": "5", "cache_read": "0.1", "cache_write": "1.25"}}},
-			{"model_name": "claude-opus-4-6", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
-			{"model_name": "gpt-5.4-pro", "alias": [], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}}
+			{"model_name": "model-coder", "alias": [], "prices": {"default": {"input": "1", "output": "5", "cache_read": "0.1", "cache_write": "1.25"}}},
+			{"model_name": "model-frontier", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
+			{"model_name": "model-nocache", "alias": [], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}}
 		]
 	}`)
-	freeID := mustModelID(t, reg, "glm-4.7-flash")
+	freeID := mustModelID(t, reg, "model-free-flash")
 	freeNoCacheID := mustModelID(t, reg, "free-nocache")
-	coderID := mustModelID(t, reg, "qwen3-coder-plus")
-	opusID := mustModelID(t, reg, "claude-opus-4-6")
-	proID := mustModelID(t, reg, "gpt-5.4-pro")
+	coderID := mustModelID(t, reg, "model-coder")
+	frontierID := mustModelID(t, reg, "model-frontier")
+	proID := mustModelID(t, reg, "model-nocache")
 
 	s := snapshot()
-	// id=1: 前沿 Agent 正常重度研发（Opus, 4B tokens, 99.8% 成功, 97% 缓存, 5s TTFT）
+	// id=1: 前沿 Agent 正常重度研发（frontier 模型, 4B tokens, 99.8% 成功, 97% 缓存, 5s TTFT）
 	addModelRows(&s, 1, map[int64]reports.Metrics{
-		opusID: {
+		frontierID: {
 			TotalTokens: 4_050_000_000, InputTokens: 4_000_000_000, OutputTokens: 50_000_000,
 			CacheReadTokens: 3_880_000_000, ReasoningTokens: 12_000_000,
 			RequestCount: 30_000, SuccessCount: 29_940,
@@ -395,7 +395,7 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 			LatencySamples: 18_000, LatencySumMS: 18_000 * 6450,
 		},
 	})
-	// id=4: 深度推理架构师（纯 gpt-5.4-pro 无缓存支持, 180M tokens 中 60M 输出, 15s TTFT, 99.2% 成功）
+	// id=4: 深度推理架构师（纯 model-nocache 无缓存支持, 180M tokens 中 60M 输出, 15s TTFT, 99.2% 成功）
 	addModelRows(&s, 4, map[int64]reports.Metrics{
 		proID: {
 			TotalTokens: 180_000_000, InputTokens: 120_000_000, OutputTokens: 60_000_000,
@@ -408,16 +408,16 @@ func TestFCISModelTiersNonCacheableAndFreeModelAntiFarming(t *testing.T) {
 
 	b := buildWithModels(t, s, reg)
 	overall := b[leaderboard.Overall]
-	sOpus := parseScore(t, find(t, overall, 1).Metric)
+	sFrontier := parseScore(t, find(t, overall, 1).Metric)
 	sFree := parseScore(t, find(t, overall, 2).Metric)
 	sCoder := parseScore(t, find(t, overall, 3).Metric)
 	sPro := parseScore(t, find(t, overall, 4).Metric)
 
 	if find(t, overall, 1).Rank != 1 {
-		t.Fatalf("frontier agent should beat free-model token farmer: opus=%.2f free=%.2f coder=%.2f pro=%.2f", sOpus, sFree, sCoder, sPro)
+		t.Fatalf("frontier agent should beat free-model token farmer: frontier=%.2f free=%.2f coder=%.2f pro=%.2f", sFrontier, sFree, sCoder, sPro)
 	}
-	if sOpus-sFree < 5.0 {
-		t.Fatalf("expected clear lead of frontier agent over free flash farmer: opus=%.2f free=%.2f", sOpus, sFree)
+	if sFrontier-sFree < 5.0 {
+		t.Fatalf("expected clear lead of frontier agent over free flash farmer: frontier=%.2f free=%.2f", sFrontier, sFree)
 	}
 	if sPro < 70.0 {
 		t.Fatalf("non-cacheable deep reasoner was unfairly penalized: pro=%.2f", sPro)
@@ -636,19 +636,19 @@ func TestFCISAntiExploitUnclassifiedOmissionAndCacheCliff(t *testing.T) {
 		"currency": "USD",
 		"price_unit": "per_million_tokens",
 		"models": [
-			{"model_name": "qwen3-coder-plus", "alias": [], "prices": {"default": {"input": "1", "output": "5", "cache_read": "0.1", "cache_write": "1.25"}}},
-			{"model_name": "claude-opus-4-6", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
-			{"model_name": "gpt-5.4-pro", "alias": [], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}}
+			{"model_name": "model-coder", "alias": [], "prices": {"default": {"input": "1", "output": "5", "cache_read": "0.1", "cache_write": "1.25"}}},
+			{"model_name": "model-frontier", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
+			{"model_name": "model-nocache", "alias": [], "prices": {"default": {"input": "30", "output": "180", "cache_read": null, "cache_write": null}}}
 		]
 	}`)
-	proID := mustModelID(t, reg, "gpt-5.4-pro")
-	opusID := mustModelID(t, reg, "claude-opus-4-6")
-	coderID := mustModelID(t, reg, "qwen3-coder-plus")
+	proID := mustModelID(t, reg, "model-nocache")
+	frontierID := mustModelID(t, reg, "model-frontier")
+	coderID := mustModelID(t, reg, "model-coder")
 
 	// M1: 省略 input_tokens（转为未分类余量）绝不能比诚实分类上报获得更高分数。
 	s1 := snapshot()
 	addModelRows(&s1, 1, map[int64]reports.Metrics{
-		opusID: {
+		frontierID: {
 			TotalTokens: 4_000_000_000, InputTokens: 4_000_000_000, OutputTokens: 0,
 			CacheReadTokens: 3_600_000_000, RequestCount: 30_000, SuccessCount: 29_940,
 			TTFTSamples: 29_940, TTFTSumMS: 29_940 * 3000,
@@ -656,7 +656,7 @@ func TestFCISAntiExploitUnclassifiedOmissionAndCacheCliff(t *testing.T) {
 		},
 	})
 	addModelRows(&s1, 2, map[int64]reports.Metrics{
-		opusID: {
+		frontierID: {
 			TotalTokens: 4_000_000_000, InputTokens: 0, OutputTokens: 0,
 			RequestCount: 30_000, SuccessCount: 29_940,
 			TTFTSamples: 29_940, TTFTSumMS: 29_940 * 3000,
@@ -688,7 +688,7 @@ func TestFCISAntiExploitUnclassifiedOmissionAndCacheCliff(t *testing.T) {
 		if omitLowCacheRow {
 			lowRow.InputTokens = 0
 		}
-		addModelRows(&s, 1, map[int64]reports.Metrics{opusID: highRow, coderID: lowRow})
+		addModelRows(&s, 1, map[int64]reports.Metrics{frontierID: highRow, coderID: lowRow})
 		return parseScore(t, buildWithModels(t, s, reg)[leaderboard.Overall][0].Metric)
 	}
 	fullTwoRow := evalPartialOmit(false)
@@ -722,22 +722,22 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 		"currency": "USD",
 		"price_unit": "per_million_tokens",
 		"models": [
-			{"model_name": "qwen3-coder-plus", "alias": [], "prices": {"default": {"input": "1", "output": "5", "cache_read": "0.1", "cache_write": "1.25"}}},
-			{"model_name": "claude-opus-4-6", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}}
+			{"model_name": "model-coder", "alias": [], "prices": {"default": {"input": "1", "output": "5", "cache_read": "0.1", "cache_write": "1.25"}}},
+			{"model_name": "model-frontier", "alias": [], "prices": {"default": {"input": "5", "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}}
 		]
 	}`)
-	opusID := mustModelID(t, reg, "claude-opus-4-6")
-	coderID := mustModelID(t, reg, "qwen3-coder-plus")
+	frontierID := mustModelID(t, reg, "model-frontier")
+	coderID := mustModelID(t, reg, "model-coder")
 
 	// M2: 留一（LOO）基准隔离 —— 在独占/主导模型上故意拉慢响应，绝不能使自身总分上升。
-	makeSelfSlow := func(opusTTFT float64) float64 {
+	makeSelfSlow := func(frontierTTFT float64) float64 {
 		s := snapshot()
 		addModelRows(&s, 1, map[int64]reports.Metrics{
-			opusID: {
+			frontierID: {
 				TotalTokens: 1_000_000_000, InputTokens: 980_000_000, OutputTokens: 20_000_000,
 				CacheReadTokens: 900_000_000, RequestCount: 10_000, SuccessCount: 9950,
-				TTFTSamples: 10_000, TTFTSumMS: 10_000 * opusTTFT,
-				LatencySamples: 10_000, LatencySumMS: 10_000 * (opusTTFT + 4000),
+				TTFTSamples: 10_000, TTFTSumMS: 10_000 * frontierTTFT,
+				LatencySamples: 10_000, LatencySumMS: 10_000 * (frontierTTFT + 4000),
 			},
 			coderID: {
 				TotalTokens: 500_000_000, InputTokens: 480_000_000, OutputTokens: 20_000_000,
@@ -746,7 +746,7 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 				LatencySamples: 10_000, LatencySumMS: 10_000 * 6000,
 			},
 		})
-		// 同行只在 coder 上出现，让 id=1 独占 opus。
+		// 同行只在 coder 上出现，让 id=1 独占 frontier 模型。
 		addModelRows(&s, 2, map[int64]reports.Metrics{
 			coderID: {
 				TotalTokens: 1_000_000_000, InputTokens: 960_000_000, OutputTokens: 40_000_000,
@@ -800,7 +800,7 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 	evalDisjoint := func(includeSlowA bool) float64 {
 		s := snapshot()
 		addModelRows(&s, 1, map[int64]reports.Metrics{
-			opusID: {
+			frontierID: {
 				TotalTokens: 1_000_000_000, InputTokens: 980_000_000, OutputTokens: 20_000_000,
 				CacheReadTokens: 880_000_000, RequestCount: 10_000, SuccessCount: 9950,
 				TTFTSamples: 10_000, TTFTSumMS: 10_000 * 2000,
@@ -826,7 +826,7 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 			CacheReadTokens: 880_000_000, RequestCount: 10_000, SuccessCount: 9950,
 			LatencySamples: 10_000, LatencySumMS: 10_000 * 1500,
 		}
-		addModelRows(&s, 2, map[int64]reports.Metrics{opusID: rowA, coderID: rowB})
+		addModelRows(&s, 2, map[int64]reports.Metrics{frontierID: rowA, coderID: rowB})
 		return parseScore(t, find(t, buildWithModels(t, s, reg)[leaderboard.Overall], 2).Metric)
 	}
 	disjointWithA := evalDisjoint(true)
@@ -873,7 +873,7 @@ func TestFCISAntiExploitLOOSpeedSelfInflationAndSelectiveTelemetry(t *testing.T)
 			rowB.LatencySamples = 100
 			rowB.LatencySumMS = 100 * 60_000
 		}
-		addModelRows(&s, 1, map[int64]reports.Metrics{opusID: rowA, coderID: rowB})
+		addModelRows(&s, 1, map[int64]reports.Metrics{frontierID: rowA, coderID: rowB})
 		return parseScore(t, buildWithModels(t, s, reg)[leaderboard.Overall][0].Metric)
 	}
 	twoModelWithSlowLat := evalTwoModelDropLat(true)

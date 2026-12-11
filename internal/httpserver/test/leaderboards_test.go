@@ -255,7 +255,7 @@ func TestLeaderboardAPICostBoardWithModels(t *testing.T) {
 		"currency":"USD",
 		"price_unit":"per_million_tokens",
 		"models":[
-			{"model_name":"claude-opus","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},
+			{"model_name":"model-paid","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},
 			{"model_name":"free-flash","alias":[],"prices":{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}}
 		]
 	}`))
@@ -266,9 +266,9 @@ func TestLeaderboardAPICostBoardWithModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opusID, _ := reg.CanonicalID("claude-opus")
+	paidID, _ := reg.CanonicalID("model-paid")
 	freeID, _ := reg.CanonicalID("free-flash")
-	// Seat 1 (claude-opus): uncached=400k*5 + cr=500k*0.5 + cw=100k*6.25 + out=200k*25 = 2.00 + 0.25 + 0.625 + 5.00 = $7.875 -> "7.88"
+	// Seat 1 (model-paid): uncached=400k*5 + cr=500k*0.5 + cw=100k*6.25 + out=200k*25 = 2.00 + 0.25 + 0.625 + 5.00 = $7.875 -> "7.88"
 	// Seat 2 (free-flash): $0 -> excluded from cost board
 	_, err = db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms) VALUES
 		(1,1,'550e8400-e29b-41d4-a716-446655440000','PaidUser',1,0),
@@ -278,7 +278,7 @@ func TestLeaderboardAPICostBoardWithModels(t *testing.T) {
 		('2026-12-31',1,0,1200000,1000000,200000,500000,100000,50000,10,10,0,0,0,0),
 		('2026-12-31',1,?,1200000,1000000,200000,500000,100000,50000,10,10,0,0,0,0),
 		('2026-12-31',2,0,5000000,4000000,1000000,0,0,0,10,10,0,0,0,0),
-		('2026-12-31',2,?,5000000,4000000,1000000,0,0,0,10,10,0,0,0,0)`, opusID, freeID)
+		('2026-12-31',2,?,5000000,4000000,1000000,0,0,0,10,10,0,0,0,0)`, paidID, freeID)
 	if err != nil {
 		t.Fatal(err)
 	}
