@@ -48,6 +48,7 @@ describe('insights chart registry, theme and lifecycle', () => {
 
   it('formats axis labels, UTC week ranges, and strictly lower log bounds', () => {
     expect(formatAxisNumber(1_500_000, 'tokens', false)).toBe('1.5M')
+    expect(formatAxisNumber(0.1, 'tokens', false)).toBe('0.1')
     expect(formatAxisNumber(250, 'cost', false)).toBe('$250')
     expect(formatAxisNumber(0.25, 'cost', false)).toBe('$0.25')
     expect(formatAxisNumber(50, 'tokens', true)).toBe('50%')

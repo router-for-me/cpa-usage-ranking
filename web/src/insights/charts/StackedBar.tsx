@@ -112,7 +112,10 @@ export function StackedBar({
         max: isPercent ? 100 : undefined,
         border: { display: false },
         grid: {
-          color: theme.lineSubtle,
+          color(ctx) {
+            if (isLog && ctx.tick && !ctx.tick.major) return 'transparent'
+            return theme.lineSubtle
+          },
         },
         ticks: {
           color: theme.subtle,
@@ -124,7 +127,7 @@ export function StackedBar({
               // 对数坐标仅标注 10 的整数次幂刻度，保持纵轴清爽。
               const exp = Math.log10(numeric)
               if (!Number.isFinite(exp) || Math.abs(exp - Math.round(exp)) > 1e-4) {
-                return ''
+                return null
               }
             }
             return formatAxisNumber(numeric, rankBy, isPercent)
