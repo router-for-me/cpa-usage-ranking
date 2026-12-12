@@ -22,8 +22,8 @@ plain MIT; retain the included notice when distributing the application.
 
 ## Chart.js
 
-`web/package.json` includes `chart.js` (`4.5.1`) as a runtime dependency, loaded
-only in the lazy-loaded Insights chunk.
+`web/package.json` includes `chart.js` (`4.5.1`) as a runtime dependency, bundled
+with the web application and used only by the Insights page.
 
 - Copyright (c) 2014-2024 Chart.js Contributors
 - License: MIT
@@ -32,7 +32,7 @@ only in the lazy-loaded Insights chunk.
 ## react-chartjs-2
 
 `web/package.json` includes `react-chartjs-2` (`5.3.1`) as a runtime dependency,
-loaded only in the lazy-loaded Insights chunk.
+bundled with the web application and used only by the Insights page.
 
 - Copyright (c) 2020 Jeremy Ayerst
 - License: MIT
