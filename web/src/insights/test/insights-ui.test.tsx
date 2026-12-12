@@ -697,6 +697,50 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     })
   })
 
+  it('shows full cost amounts, muted units and group separators in the ranking table', async () => {
+    const fixture = makeModelsFixture('day', 'tokens')
+    fixture.models[0].cost = '5265432.10'
+    fixture.models[1].current = makeSummary({
+      ...fixture.models[1].current,
+      request_count: '100',
+      success_count: '90',
+      latency_sum_ms: '650000.000',
+      latency_samples: '10',
+    })
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(fixture))
+    }))
+
+    renderInsights()
+    const rankingTable = await screen.findByRole('table')
+    const headers = within(rankingTable).getAllByRole('columnheader')
+    expect(headers[6]).toHaveClass('insights-col-group-start')
+    expect(headers[9]).toHaveClass('insights-col-group-start')
+
+    const rows = within(rankingTable).getAllByRole('row').slice(1)
+    const alphaCells = within(rows[0]).getAllByRole('cell')
+    const betaCells = within(rows[1]).getAllByRole('cell')
+    // 花费完整显示，不缩写为 M。
+    expect(alphaCells[10]).toHaveTextContent('$5,265,432.10')
+    // 单位拆成浅色小字，但文本内容与拆分前一致。
+    expect(alphaCells[6]).toHaveTextContent('98.0%')
+    expect(alphaCells[6].querySelector('.insights-unit')).toHaveTextContent('%')
+    expect(alphaCells[7].querySelector('.insights-unit')).toHaveTextContent('ms')
+    // 超过 60 秒的多段时长（如「1 m 05 s」）不拆单位，原样显示。
+    expect(betaCells[8]).toHaveTextContent('1 m 05 s')
+    expect(betaCells[8].querySelector('.insights-unit')).toBeNull()
+    // 成功率不做颜色提示，与其他次要列一致。
+    expect(betaCells[6]).toHaveTextContent('90.0%')
+    expect(betaCells[6]).toHaveClass('insights-col-secondary')
+  })
+
   it('formats TTFT and Latency columns consistently with integer ms and fixed two-decimal seconds', async () => {
     const fixture = makeModelsFixture('day', 'tokens')
     fixture.models[0].current = makeSummary({

@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
-import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
+import { exactMetric, formatCount, parseCurrencyCents } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { ModelsResponse } from '../api'
 import {
@@ -29,9 +29,33 @@ interface ColumnDef {
   label: string
   numeric: boolean
   defaultDir: SortDirection
+  /** 分组起始列（质量组、成本组）左侧加分隔线。 */
+  groupStart?: boolean
 }
 
 const DEFAULT_VISIBLE_ROWS = 10
+
+// 把「45.91 M」「98.6%」「3.40 s」拆成数字与单位，单位用更小更浅的字显示；
+// 只处理「单个数字 + 单位」，其余（如「207」「—」「1 m 05 s」）原样返回。
+function MetricText({ text }: { text: string }) {
+  const match = /^([<>]?[\d.,]+)(\s?)([A-Za-z%]+)$/.exec(text)
+  if (!match) return <>{text}</>
+  // 保留原有空格，复制文本和读屏内容与拆分前一致。
+  return (
+    <>
+      {match[1]}
+      <span className="insights-unit">{match[2]}{match[3]}</span>
+    </>
+  )
+}
+
+// 排行表花费显示完整金额（千分位、两位小数），不缩写为 M / B。
+function formatFullCurrency(value: string | null): string {
+  const cents = parseCurrencyCents(value)
+  if (cents === null) return value ?? '—'
+  return `$${(cents / 100n).toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`
+}
+
 const RANKING_TABLE_ID = 'insights-ranking-table'
 
 function prefersReducedMotion(): boolean {
@@ -113,7 +137,7 @@ const RankingTableRow = memo(function RankingTableRow({
         </span>
       </td>
       <td role="cell" className="insights-col-num" title={exactMetric(row.tokensRaw, 'count', locale)}>
-        <span className="insights-num-strong">{formatCount(row.tokensRaw)}</span>
+        <span className="insights-num-strong"><MetricText text={formatCount(row.tokensRaw)} /></span>
       </td>
       <td role="cell" className="insights-col-share">
         <div className="insights-share-cell">
@@ -134,27 +158,34 @@ const RankingTableRow = memo(function RankingTableRow({
           {formatDelta(row.deltaPercent, '%')}
         </span>
       </td>
-      <td role="cell" className="insights-col-num" title={exactMetric(row.requestsRaw, 'count', locale)}>
-        {formatCount(row.requestsRaw)}
+      <td
+        role="cell"
+        className="insights-col-num insights-col-secondary"
+        title={exactMetric(row.requestsRaw, 'count', locale)}
+      >
+        <MetricText text={formatCount(row.requestsRaw)} />
       </td>
-      <td role="cell" className="insights-col-num">
-        {formatPercent(row.successRate, 1)}
+      <td
+        role="cell"
+        className="insights-col-num insights-col-secondary insights-col-group-start"
+      >
+        <MetricText text={formatPercent(row.successRate, 1)} />
       </td>
-      <td role="cell" className="insights-col-num" title={ttft.title}>
-        {ttft.text}
+      <td role="cell" className="insights-col-num insights-col-secondary" title={ttft.title}>
+        <MetricText text={ttft.text} />
       </td>
-      <td role="cell" className="insights-col-num" title={latency.title}>
-        {latency.text}
+      <td role="cell" className="insights-col-num insights-col-secondary" title={latency.title}>
+        <MetricText text={latency.text} />
       </td>
-      <td role="cell" className="insights-col-num">
-        {formatPercent(row.cacheHitRate, 1)}
+      <td role="cell" className="insights-col-num insights-col-secondary insights-col-group-start">
+        <MetricText text={formatPercent(row.cacheHitRate, 1)} />
       </td>
       <td
         role="cell"
         className="insights-col-num"
         title={row.costRaw !== null ? exactMetric(row.costRaw, 'currency', locale) : undefined}
       >
-        {row.costRaw !== null ? formatCurrency(row.costRaw) : '—'}
+        <span className="insights-num-strong">{row.costRaw !== null ? formatFullCurrency(row.costRaw) : '—'}</span>
       </td>
     </tr>
   )
@@ -213,10 +244,10 @@ export const ModelRankingSection = memo(function ModelRankingSection({
     { key: 'share', label: m.insights.colShare, numeric: true, defaultDir: 'desc' },
     { key: 'delta', label: m.insights.colDelta, numeric: true, defaultDir: 'desc' },
     { key: 'requests', label: m.insights.colRequests, numeric: true, defaultDir: 'desc' },
-    { key: 'successRate', label: m.insights.colSuccessRate, numeric: true, defaultDir: 'desc' },
+    { key: 'successRate', label: m.insights.colSuccessRate, numeric: true, defaultDir: 'desc', groupStart: true },
     { key: 'ttftMs', label: m.insights.colTtft, numeric: true, defaultDir: 'asc' },
     { key: 'latencyMs', label: m.insights.colLatency, numeric: true, defaultDir: 'asc' },
-    { key: 'cacheHitRate', label: m.insights.colCacheHit, numeric: true, defaultDir: 'desc' },
+    { key: 'cacheHitRate', label: m.insights.colCacheHit, numeric: true, defaultDir: 'desc', groupStart: true },
     { key: 'cost', label: m.insights.colCost, numeric: true, defaultDir: 'desc' },
   ], [m.insights])
 
@@ -238,7 +269,6 @@ export const ModelRankingSection = memo(function ModelRankingSection({
     pendingCollapseScrollRef.current = false
     setExpanded(true)
   }
-
 
   return (
     <SpotlightCard className="insights-panel insights-ranking-card" aria-labelledby="insights-ranking-title">
@@ -277,7 +307,9 @@ export const ModelRankingSection = memo(function ModelRankingSection({
                         scope="col"
                         role="columnheader"
                         aria-sort={ariaSort}
-                        className={col.numeric ? 'insights-col-num' : undefined}
+                        className={[col.numeric ? 'insights-col-num' : '', col.groupStart ? 'insights-col-group-start' : '']
+                          .filter(Boolean)
+                          .join(' ') || undefined}
                       >
                         <button
                           type="button"

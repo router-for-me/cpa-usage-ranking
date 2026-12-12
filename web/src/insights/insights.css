@@ -575,7 +575,7 @@
 .insights-ranking-table {
   display: block;
   width: 100%;
-  min-width: 1040px;
+  min-width: 1100px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
@@ -589,18 +589,19 @@
 .insights-ranking-head-row,
 .insights-ranking-row {
   display: grid;
+  /* 模型、厂商收窄；花费列加宽以完整显示金额（如 $5,265,432.10）。 */
   grid-template-columns:
-    minmax(175px, 1.8fr)
-    minmax(112px, 1.05fr)
-    minmax(90px, 0.9fr)
-    minmax(112px, 1.05fr)
-    minmax(76px, 0.75fr)
-    minmax(84px, 0.85fr)
-    minmax(76px, 0.75fr)
-    minmax(74px, 0.75fr)
-    minmax(80px, 0.78fr)
-    minmax(84px, 0.82fr)
-    minmax(84px, 0.85fr);
+    minmax(170px, 1.5fr)
+    minmax(104px, 0.7fr)
+    minmax(88px, 0.85fr)
+    minmax(124px, 1fr)
+    minmax(72px, 0.7fr)
+    minmax(80px, 0.75fr)
+    minmax(88px, 0.8fr)
+    minmax(70px, 0.7fr)
+    minmax(74px, 0.72fr)
+    minmax(92px, 0.85fr)
+    minmax(136px, 1.25fr);
   align-items: center;
   width: 100%;
 }
@@ -656,6 +657,24 @@
 .insights-ranking-table .insights-col-num,
 .insights-ranking-table .insights-col-share {
   text-align: right;
+}
+
+/* 三组分隔：用量（Tokens–请求数）| 质量（成功率–延迟）| 成本（缓存命中–花费）。 */
+.insights-ranking-table .insights-col-group-start {
+  border-left: 1px solid var(--line-subtle);
+  padding-left: 16px;
+}
+
+/* 次要数字列用浅色常规字重，主数字（Tokens、花费）保持深色加粗。 */
+.insights-ranking-table .insights-col-secondary {
+  color: var(--subtle);
+}
+
+.insights-unit {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: var(--subtle);
+  opacity: 0.8;
 }
 
 .insights-sort-btn {
@@ -746,19 +765,23 @@
 
 .insights-share-cell {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
 }
 
 .insights-share-pct {
+  min-width: 40px;
   font-size: 12px;
   font-weight: 620;
   color: var(--ink);
+  text-align: right;
 }
 
 .insights-share-track {
-  width: 72px;
+  flex: none;
+  width: 56px;
   height: 5px;
   border-radius: 999px;
   background: var(--surface-soft);
