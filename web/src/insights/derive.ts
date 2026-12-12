@@ -124,6 +124,14 @@ export function computeRatioPercent(numerator: bigint | null, denominator: bigin
   return clampPercent(Number(scaled) / 100)
 }
 
+// 保留未舍入的浮点百分比，避免极小非零分段（如 40 / 1,000,000）在格式化展示前就被舍入为 0。
+function computeExactRatioPercent(numerator: bigint, denominator: bigint): number {
+  if (numerator <= 0n || denominator <= 0n) return 0
+  if (numerator >= denominator) return 100
+  const ratio = (Number(numerator) / Number(denominator)) * 100
+  return Number.isFinite(ratio) ? clampPercent(ratio) : 0
+}
+
 export function computeSuccessRate(
   successCount: string | null | undefined,
   requestCount: string | null | undefined,
@@ -173,6 +181,12 @@ export function computePointsDelta(current: number | null, previous: number | nu
 export function formatPercent(value: number | null, decimals = 1): string {
   if (value === null || !Number.isFinite(value)) return '—'
   return `${value.toFixed(decimals)}%`
+}
+
+export function formatSharePercent(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '—'
+  if (value > 0 && value < 0.1) return '<0.1%'
+  return `${value.toFixed(1)}%`
 }
 
 export function formatDelta(delta: number | null, unit: '%' | 'pp' = '%'): string {
@@ -509,7 +523,7 @@ export function derivePeriodShare(
   for (const seriesItem of models.series) {
     const exact = exactForModel(seriesItem.model)
     if (exact === null || exact <= 0n) continue
-    const sharePercent = computeRatioPercent(exact, totalExact) ?? 0
+    const sharePercent = computeExactRatioPercent(exact, totalExact)
     slices.push({
       key: seriesItem.model,
       label: seriesItem.model,
@@ -537,7 +551,7 @@ export function derivePeriodShare(
       isOther: true,
       rawValue: formatRaw(otherExact),
       numericValue: toNumeric(otherExact),
-      sharePercent: computeRatioPercent(otherExact, totalExact) ?? 0,
+      sharePercent: computeExactRatioPercent(otherExact, totalExact),
     })
   }
 

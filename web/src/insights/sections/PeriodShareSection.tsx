@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n'
 import type { InsightsGranularity, InsightsRankBy, ModelsResponse } from '../api'
 import { DonutChart } from '../charts/DonutChart'
 import { formatMetricValue } from '../charts/theme'
-import { derivePeriodShare } from '../derive'
+import { derivePeriodShare, formatSharePercent } from '../derive'
 
 export interface PeriodShareSectionProps {
   models: ModelsResponse | null
@@ -85,7 +85,7 @@ export const PeriodShareSection = memo(function PeriodShareSection({
                     {slice.label}
                   </span>
                   <span className="insights-share-legend-pct">
-                    {slice.sharePercent.toFixed(1)}%
+                    {formatSharePercent(slice.sharePercent)}
                   </span>
                 </li>
               ))}

@@ -1028,4 +1028,84 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(scrollIntoView).toHaveBeenCalledTimes(2)
     expect(scrollIntoView).toHaveBeenLastCalledWith({ behavior: 'auto', block: 'start' })
   })
+
+  it('displays <0.1% for tiny positive shares in period share legend and donut tooltip', async () => {
+    const tinyModels: ModelsResponse = {
+      generated_at: '2026-12-02T12:30:00Z',
+      today: '2026-12-02',
+      data_since: '2026-12-01',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      cost_basis: 'current_catalog',
+      starts: ['2026-12-01', '2026-12-02'],
+      partial: [false, true],
+      final: [false, false],
+      total: makeColumnar(2, { total_tokens: ['1000000', '0'] }),
+      series: [
+        { model: 'model-major', ...makeColumnar(2, { total_tokens: ['999476', '0'] }) },
+        { model: 'model-minor', ...makeColumnar(2, { total_tokens: ['500', '0'] }) },
+        { model: 'model-trace', ...makeColumnar(2, { total_tokens: ['24', '0'] }) },
+      ],
+      other: makeColumnar(2),
+      models: [
+        {
+          model: 'model-major',
+          current: makeSummary({ total_tokens: '999476', request_count: '100' }),
+          previous: null,
+          first_seen: '2026-11-01',
+          cost: null,
+          cache_savings: null,
+        },
+        {
+          model: 'model-minor',
+          current: makeSummary({ total_tokens: '500', request_count: '1' }),
+          previous: null,
+          first_seen: '2026-11-01',
+          cost: null,
+          cache_savings: null,
+        },
+        {
+          model: 'model-trace',
+          current: makeSummary({ total_tokens: '24', request_count: '1' }),
+          previous: null,
+          first_seen: '2026-11-01',
+          cost: null,
+          cache_savings: null,
+        },
+      ],
+    }
+
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(tinyModels))
+    }))
+
+    renderInsights()
+    const shareTitle = await screen.findByRole('heading', { name: 'Period Share' })
+    const shareCard = shareTitle.closest('.insights-share-card') as HTMLElement
+
+    const legendItems = await within(shareCard).findAllByRole('listitem')
+    expect(legendItems.map((el) => el.textContent)).toEqual([
+      'model-major99.9%',
+      'model-minor<0.1%',
+      'model-trace<0.1%',
+    ])
+
+    const donutCall = chartMocks.doughnutCalls.at(-1)!
+    const labelCb = (
+      donutCall.options.plugins as {
+        tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
+      }
+    ).tooltip.callbacks.label
+    expect(labelCb({ dataIndex: 0 })).toContain('(99.9%)')
+    expect(labelCb({ dataIndex: 1 })).toContain('(<0.1%)')
+    expect(labelCb({ dataIndex: 2 })).toContain('(<0.1%)')
+  })
 })

@@ -15,6 +15,7 @@ import {
   formatDelta,
   formatDurationMs,
   formatPercent,
+  formatSharePercent,
   sortRankingRows,
 } from '../derive'
 
@@ -99,6 +100,15 @@ describe('insights derive calculations', () => {
 
     expect(formatPercent(99.456, 1)).toBe('99.5%')
     expect(formatPercent(null)).toBe('—')
+    expect(formatSharePercent(null)).toBe('—')
+    expect(formatSharePercent(Number.NaN)).toBe('—')
+    expect(formatSharePercent(0)).toBe('0.0%')
+    expect(formatSharePercent(0.004)).toBe('<0.1%')
+    expect(formatSharePercent(0.05)).toBe('<0.1%')
+    expect(formatSharePercent(0.099)).toBe('<0.1%')
+    expect(formatSharePercent(0.1)).toBe('0.1%')
+    expect(formatSharePercent(12.34)).toBe('12.3%')
+    expect(formatSharePercent(100)).toBe('100.0%')
     expect(formatDelta(12.34, '%')).toBe('+12.3%')
     expect(formatDelta(-4.56, '%')).toBe('-4.6%')
     expect(formatDelta(0, '%')).toBe('0.0%')

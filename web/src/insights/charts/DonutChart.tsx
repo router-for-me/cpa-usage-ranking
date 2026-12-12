@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { ChartData, ChartOptions } from 'chart.js'
 import type { InsightsRankBy } from '../api'
-import type { ShareSlice } from '../derive'
+import { formatSharePercent, type ShareSlice } from '../derive'
 import { withAlpha } from '../palette'
 import { InsightsDoughnut } from './lifecycle'
 import { formatMetricValue, readChartTheme } from './theme'
@@ -63,7 +63,7 @@ export function DonutChart({
           label(item) {
             const slice = slices[item.dataIndex]
             if (!slice) return ''
-            return ` ${slice.label}: ${formatMetricValue(slice.rawValue, rankBy)} (${slice.sharePercent.toFixed(1)}%)`
+            return ` ${slice.label}: ${formatMetricValue(slice.rawValue, rankBy)} (${formatSharePercent(slice.sharePercent)})`
           },
         },
       },
