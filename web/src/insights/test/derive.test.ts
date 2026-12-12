@@ -584,6 +584,22 @@ describe('insights derive calculations', () => {
       other: 0,
     })
 
+    // 极小非零分段（如 100 万里仅 40 缓存写）保留未舍入百分比，不提前截断为 0。
+    const tiny = computeTokenBreakdown({
+      total_tokens: '1000000',
+      input_tokens: '800000',
+      output_tokens: '200000',
+      cache_read_tokens: '200000',
+      cache_write_tokens: '40',
+      reasoning_tokens: '10',
+    })!
+    expect(tiny.raw.cacheWrite).toBe(40n)
+    expect(tiny.raw.reasoning).toBe(10n)
+    expect(tiny.percents.cacheWrite).toBeCloseTo(0.004, 6)
+    expect(tiny.percents.reasoning).toBeCloseTo(0.001, 6)
+    expect(tiny.percents.cacheWrite).toBeGreaterThan(0)
+    expect(tiny.percents.reasoning).toBeGreaterThan(0)
+
     // deriveTokenComposition：保留 data_since 之前的空白桶、0 分母留空、缓存命中率按 cache_read / input。
     const models: ModelsResponse = {
       generated_at: '2026-12-02T12:00:00Z',

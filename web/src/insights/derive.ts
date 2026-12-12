@@ -775,7 +775,7 @@ export function computeTokenBreakdown(counts: TokenCountsInput | null | undefine
 
   const percents = {} as Record<TokenSegmentKey, number>
   for (const key of TOKEN_SEGMENT_ORDER) {
-    percents[key] = computeRatioPercent(raw[key], denom) ?? 0
+    percents[key] = computeExactRatioPercent(raw[key], denom)
   }
 
   return { total, raw, percents }

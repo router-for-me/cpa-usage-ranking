@@ -1039,4 +1039,72 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(within(legend).getByText('Other')).toBeVisible()
     expect(within(legend).getByText('Cache Hit Rate')).toBeVisible()
   })
+
+  it('includes tiny non-zero segments in TokenCompositionChart tooltip, sorts by raw count, and formats as <0.1%', () => {
+    const tinyData: TokenCompositionData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      segments: [
+        { key: 'uncachedInput', label: 'Uncached Input', color: '#3b82f6', values: [99.995], rawValues: ['999950'], hasPositive: true },
+        { key: 'cacheRead', label: 'Cache Read', color: '#06b6d4', values: [0], rawValues: ['0'], hasPositive: false },
+        { key: 'cacheWrite', label: 'Cache Write', color: '#14b8a6', values: [0.004], rawValues: ['40'], hasPositive: true },
+        { key: 'nonReasoningOutput', label: 'Non-reasoning Output', color: '#7c3aed', values: [0], rawValues: ['0'], hasPositive: false },
+        { key: 'reasoning', label: 'Reasoning', color: '#f59e0b', values: [0.001], rawValues: ['10'], hasPositive: true },
+        { key: 'other', label: 'Other', color: '#94a3b8', values: [0], rawValues: ['0'], hasPositive: false },
+      ],
+      hasOtherSegment: false,
+      cacheHitRates: [0],
+      bucketTotalsRaw: ['1000000'],
+      hasAnyData: true,
+    }
+
+    render(
+      <TokenCompositionChart
+        chartData={tinyData}
+        granularity="day"
+        animationKey="composition:day:tiny"
+        visualKey="en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        cacheHitLabel="Cache Hit Rate"
+        ariaLabel="Token composition chart"
+        legendAriaLabel="Token composition legend"
+      />,
+    )
+
+    const call = captured.comboCalls.at(-1)!
+    const tooltip = (call.options.plugins as {
+      tooltip: {
+        filter: (item: TooltipItem<'bar' | 'line'>) => boolean
+        itemSort: (a: TooltipItem<'bar' | 'line'>, b: TooltipItem<'bar' | 'line'>) => number
+        callbacks: {
+          label: (item: TooltipItem<'bar' | 'line'>) => string
+        }
+      }
+    }).tooltip
+
+    // visibleSegments 不含 other（hasOtherSegment=false）：
+    // datasetIndex 0 = 命中率折线, 1 = uncachedInput, 2 = cacheRead(0), 3 = cacheWrite(40), 4 = nonReasoningOutput(0), 5 = reasoning(10)
+    const uncachedItem = { dataIndex: 0, datasetIndex: 1, parsed: { y: 99.995 }, dataset: { label: 'Uncached Input' } } as TooltipItem<'bar' | 'line'>
+    const cacheReadZero = { dataIndex: 0, datasetIndex: 2, parsed: { y: 0 }, dataset: { label: 'Cache Read' } } as TooltipItem<'bar' | 'line'>
+    const cacheWriteTiny = { dataIndex: 0, datasetIndex: 3, parsed: { y: 0.004 }, dataset: { label: 'Cache Write' } } as TooltipItem<'bar' | 'line'>
+    const reasoningTiny = { dataIndex: 0, datasetIndex: 5, parsed: { y: 0.001 }, dataset: { label: 'Reasoning' } } as TooltipItem<'bar' | 'line'>
+
+    // 原始计数 > 0 的极小分段保留在提示框中，原始计数为 0 的分段被过滤。
+    expect(tooltip.filter(uncachedItem)).toBe(true)
+    expect(tooltip.filter(cacheWriteTiny)).toBe(true)
+    expect(tooltip.filter(reasoningTiny)).toBe(true)
+    expect(tooltip.filter(cacheReadZero)).toBe(false)
+
+    // 按原始计数降序排列（40 排在 10 之前，即使 parsed.y 都极小或被传入 0）。
+    expect(tooltip.itemSort(cacheWriteTiny, reasoningTiny)).toBeLessThan(0)
+    expect(tooltip.itemSort(reasoningTiny, cacheWriteTiny)).toBeGreaterThan(0)
+    const cacheWriteRoundedZero = { dataIndex: 0, datasetIndex: 3, parsed: { y: 0 }, dataset: { label: 'Cache Write' } } as TooltipItem<'bar' | 'line'>
+    expect(tooltip.filter(cacheWriteRoundedZero)).toBe(true)
+    expect(tooltip.callbacks.label(cacheWriteRoundedZero)).toBe(' Cache Write: <0.1% (40)')
+
+    // 极小占比显示 <0.1%，而非 0.0% 或 0%。
+    expect(tooltip.callbacks.label(cacheWriteTiny)).toBe(' Cache Write: <0.1% (40)')
+    expect(tooltip.callbacks.label(reasoningTiny)).toBe(' Reasoning: <0.1% (10)')
+  })
 })

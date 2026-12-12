@@ -429,12 +429,19 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(topModelsCard.querySelector('.insights-panel-sub')).toBeNull()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
 
-    // ⑥ Token 构成 + 缓存节省卡（1 个模型有缓存价 $1.50，2 个缺价模型）。
+    // ⑥ Token 构成 + 缓存节省卡（1 个模型有缓存价 $1.50，2 个缺价模型以金额右侧圆点提示）。
     const compositionSection = screen.getByRole('heading', { name: 'Token Composition' }).closest('.insights-composition-grid') as HTMLElement
     expect(within(compositionSection).getByText('Translucent bar: today (in progress)')).toBeVisible()
     expect(within(compositionSection).getByTestId('insights-combo-canvas')).toBeVisible()
     expect(within(compositionSection).getByText('$1.50')).toBeVisible()
-    expect(within(compositionSection).getByText('Excludes 2 models missing cache pricing')).toBeVisible()
+    expect(compositionSection.querySelector('.insights-savings-note')).toBeNull()
+    const missingHintBtn = within(compositionSection).getByRole('button', {
+      name: 'Excludes 2 models missing cache pricing',
+    })
+    expect(missingHintBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(within(compositionSection).getByRole('tooltip')).toHaveTextContent(
+      'Excludes 2 models missing cache pricing',
+    )
     expect(
       within(compositionSection).getByText(
         '100% stacked token composition chart with cache hit rate overlay. Complete-day cache hit rate 35.3%; estimated cache savings $1.50.',
@@ -764,7 +771,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Token 构成' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '缓存节省' })).toBeVisible()
-    expect(screen.getByText('不含 2 个缺少缓存价格的模型')).toBeVisible()
+    expect(screen.getByRole('button', { name: '不含 2 个缺少缓存价格的模型' })).toBeVisible()
+    expect(screen.getByRole('tooltip')).toHaveTextContent('不含 2 个缺少缓存价格的模型')
 
     const allButton = screen.getByRole('button', { name: '全部' })
     fireEvent.pointerEnter(allButton)
@@ -1231,9 +1239,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(labelCb({ dataIndex: 2 })).toContain('(<0.1%)')
   })
 
-  it('shows dash on Cache Savings card when all models lack cache pricing and preserves missing-price count', async () => {
-    const fixture = makeModelsFixture('day', 'tokens')
-    fixture.models = fixture.models.map((item) => ({ ...item, cache_savings: null }))
+  it('shows dash with hint dot when all models lack cache pricing, and omits the dot when all models are priced', async () => {
+    const user = userEvent.setup()
+    const allMissingFixture = makeModelsFixture('day', 'tokens')
+    allMissingFixture.models = allMissingFixture.models.map((item) => ({ ...item, cache_savings: null }))
 
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
@@ -1243,12 +1252,48 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       if (url.includes('/v1/insights/overview')) {
         return Promise.resolve(jsonResponse(makeOverviewFixture()))
       }
-      return Promise.resolve(jsonResponse(fixture))
+      return Promise.resolve(jsonResponse(allMissingFixture))
+    }))
+
+    const { unmount } = renderInsights()
+    const savingsCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
+    expect(await within(savingsCard).findByText('—')).toBeVisible()
+    const hintBtn = within(savingsCard).getByRole('button', {
+      name: 'Excludes 3 models missing cache pricing',
+    })
+    const tooltip = within(savingsCard).getByRole('tooltip')
+    expect(tooltip).toHaveTextContent('Excludes 3 models missing cache pricing')
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 点击/触屏轻点小圆点展开说明，按 Esc 收起。
+    await user.click(hintBtn)
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(tooltip).toHaveClass('is-open')
+    await user.keyboard('{Escape}')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(tooltip).not.toHaveClass('is-open')
+
+    unmount()
+    clearInsightsCache()
+
+    // 所有模型都有缓存价格时不显示缺价提示圆点。
+    const allPricedFixture = makeModelsFixture('day', 'tokens')
+    allPricedFixture.models = allPricedFixture.models.map((item) => ({ ...item, cache_savings: '1.00' }))
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(allPricedFixture))
     }))
 
     renderInsights()
-    const savingsCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
-    expect(await within(savingsCard).findByText('Excludes 3 models missing cache pricing')).toBeVisible()
-    expect(within(savingsCard).getByText('—')).toBeVisible()
+    const pricedCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
+    expect(await within(pricedCard).findByText('$3.00')).toBeVisible()
+    expect(within(pricedCard).queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(pricedCard.querySelector('.insights-savings-hint-btn')).toBeNull()
   })
 })

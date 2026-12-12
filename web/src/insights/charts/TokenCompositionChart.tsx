@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js'
 import { formatCount } from '../../formatMetrics'
 import type { InsightsGranularity } from '../api'
-import type { TokenCompositionData } from '../derive'
+import { parseBigInt, type TokenCompositionData, type TokenCompositionSegment } from '../derive'
 import { CACHE_HIT_LINE_COLOR, withAlpha } from '../palette'
 import { InsightsCombo } from './lifecycle'
 import {
@@ -21,6 +21,23 @@ export interface TokenCompositionChartProps {
   cacheHitLabel: string
   ariaLabel: string
   legendAriaLabel: string
+}
+
+function getSegmentRawCount(
+  item: TooltipItem<'bar' | 'line'>,
+  visibleSegments: readonly TokenCompositionSegment[],
+): bigint | null {
+  const segment = visibleSegments[item.datasetIndex - 1]
+  const raw = segment?.rawValues[item.dataIndex] ?? null
+  return parseBigInt(raw)
+}
+
+function formatSegmentPercent(pct: number | null, rawCount: bigint | null): string {
+  if (pct === null || !Number.isFinite(pct)) return '—'
+  if ((rawCount !== null && rawCount > 0n && pct < 0.1) || (pct > 0 && pct < 0.1)) {
+    return '<0.1%'
+  }
+  return `${pct.toFixed(1)}%`
 }
 
 export function TokenCompositionChart({
@@ -183,13 +200,19 @@ export function TokenCompositionChart({
         filter(item: TooltipItem<'bar' | 'line'>) {
           const val = item.parsed.y
           if (val === null || !Number.isFinite(val)) return false
-          // 缓存命中率折线在输入大于 0 时允许展示 0.0%；堆叠柱分段仅展示正值段。
+          // 缓存命中率折线在输入大于 0 时允许展示 0.0%；堆叠柱分段按原始计数过滤，避免极小占比被舍入丢弃。
           if (item.datasetIndex === 0) return true
-          return val > 0
+          const rawCount = getSegmentRawCount(item, visibleSegments)
+          return rawCount !== null ? rawCount > 0n : val > 0
         },
         itemSort(a: TooltipItem<'bar' | 'line'>, b: TooltipItem<'bar' | 'line'>) {
           if (a.datasetIndex === 0 && b.datasetIndex !== 0) return 1
           if (b.datasetIndex === 0 && a.datasetIndex !== 0) return -1
+          const rawA = getSegmentRawCount(a, visibleSegments)
+          const rawB = getSegmentRawCount(b, visibleSegments)
+          if (rawA !== null && rawB !== null && rawA !== rawB) {
+            return rawB > rawA ? 1 : -1
+          }
           return (b.parsed.y ?? 0) - (a.parsed.y ?? 0)
         },
         callbacks: {
@@ -203,12 +226,14 @@ export function TokenCompositionChart({
           },
           label(item) {
             const val = item.parsed.y
-            const pctText = val !== null && Number.isFinite(val) ? `${val.toFixed(1)}%` : '—'
             if (item.datasetIndex === 0) {
+              const pctText = val !== null && Number.isFinite(val) ? `${val.toFixed(1)}%` : '—'
               return ` ${cacheHitLabel}: ${pctText}`
             }
             const segment = visibleSegments[item.datasetIndex - 1]
             const raw = segment?.rawValues[item.dataIndex] ?? null
+            const rawCount = parseBigInt(raw)
+            const pctText = formatSegmentPercent(val, rawCount)
             return raw !== null
               ? ` ${segment.label}: ${pctText} (${formatCount(raw)})`
               : ` ${segment?.label ?? item.dataset.label}: ${pctText}`

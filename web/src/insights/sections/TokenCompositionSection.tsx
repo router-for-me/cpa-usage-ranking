@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
@@ -49,6 +49,29 @@ export const TokenCompositionSection = memo(function TokenCompositionSection({
     [models, segmentLabels],
   )
   const savings = useMemo(() => deriveCacheSavingsSummary(models), [models])
+  const [hintOpen, setHintOpen] = useState(false)
+  const hintRef = useRef<HTMLSpanElement | null>(null)
+  const isHintOpen = hintOpen && savings.missingCount > 0
+
+  useEffect(() => {
+    if (!isHintOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (hintRef.current && event.target instanceof Node && !hintRef.current.contains(event.target)) {
+        setHintOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHintOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [isHintOpen])
 
   const dataGranularity = models?.granularity ?? granularity
   const compositionSubtitle = dataGranularity === 'week'
@@ -64,6 +87,7 @@ export const TokenCompositionSection = memo(function TokenCompositionSection({
   const animationKey = models ? `composition:${models.granularity}:${models.generated_at}` : 'composition:empty'
   const hitRateText = savings.cacheHitRate !== null ? formatPercent(savings.cacheHitRate, 1) : null
   const totalModelsCount = savings.pricedCount + savings.missingCount
+  const missingNote = savings.missingCount > 0 ? m.insights.savingsMissingNote(savings.missingCount) : null
 
   return (
     <section
@@ -144,18 +168,35 @@ export const TokenCompositionSection = memo(function TokenCompositionSection({
         ) : models ? (
           <div className="insights-panel-body insights-savings-body">
             <div className="insights-savings-hero">
-              <strong
-                className={`insights-savings-value${savings.totalRaw === null ? ' is-empty' : ''}`}
-                title={savings.totalRaw !== null ? exactSignedCurrency(savings.totalRaw, locale) : undefined}
-              >
-                {savings.formatted}
-              </strong>
+              <div className="insights-savings-value-row">
+                <strong
+                  className={`insights-savings-value${savings.totalRaw === null ? ' is-empty' : ''}`}
+                  title={savings.totalRaw !== null ? exactSignedCurrency(savings.totalRaw, locale) : undefined}
+                >
+                  {savings.formatted}
+                </strong>
 
-              {savings.missingCount > 0 && (
-                <p className="insights-savings-note">
-                  {m.insights.savingsMissingNote(savings.missingCount)}
-                </p>
-              )}
+                {missingNote !== null && (
+                  <span ref={hintRef} className="insights-savings-hint">
+                    <button
+                      type="button"
+                      className="insights-savings-hint-btn"
+                      aria-label={missingNote}
+                      aria-expanded={isHintOpen}
+                      onClick={() => setHintOpen((open) => !open)}
+                      onBlur={() => setHintOpen(false)}
+                    >
+                      <span className="insights-savings-hint-dot" aria-hidden="true" />
+                    </button>
+                    <span
+                      role="tooltip"
+                      className={`insights-savings-hint-tip${isHintOpen ? ' is-open' : ''}`}
+                    >
+                      {missingNote}
+                    </span>
+                  </span>
+                )}
+              </div>
 
               {!savings.hasModels && (
                 <p className="insights-savings-empty-detail">

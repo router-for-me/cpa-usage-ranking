@@ -1003,6 +1003,8 @@
 }
 
 .insights-savings-hero {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1010,6 +1012,14 @@
   border-radius: 16px;
   background: radial-gradient(ellipse 68% 120% at 0% 0%, var(--prism-teal-soft), transparent 72%), var(--surface-subtle);
   border: 1px solid var(--line);
+}
+
+.insights-savings-value-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .insights-savings-value {
@@ -1026,15 +1036,75 @@
   color: var(--subtle);
 }
 
-.insights-savings-note {
-  font-size: 12px;
-  font-weight: 580;
-  line-height: 1.45;
-  color: var(--warning);
-  padding: 6px 10px;
-  border-radius: 10px;
+.insights-savings-hint {
+  display: inline-flex;
+  align-items: center;
+}
+
+.insights-savings-hint-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.insights-savings-hint-btn:hover,
+.insights-savings-hint-btn:focus-visible,
+.insights-savings-hint-btn[aria-expanded="true"] {
   background: var(--warning-soft);
-  border: 1px solid var(--warning-border);
+}
+
+.insights-savings-hint-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--prism-amber-dot);
+  box-shadow: 0 0 0 3px var(--warning-soft);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.insights-savings-hint-btn:hover .insights-savings-hint-dot,
+.insights-savings-hint-btn:focus-visible .insights-savings-hint-dot,
+.insights-savings-hint-btn[aria-expanded="true"] .insights-savings-hint-dot {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 4px var(--warning-border);
+}
+
+.insights-savings-hint-tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 6;
+  width: max-content;
+  max-width: 100%;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 540;
+  line-height: 1.4;
+  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.28);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-3px);
+  transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+}
+
+.insights-savings-hint-btn:hover + .insights-savings-hint-tip,
+.insights-savings-hint-btn:focus + .insights-savings-hint-tip,
+.insights-savings-hint-tip.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
 }
 
 .insights-savings-empty-detail {
