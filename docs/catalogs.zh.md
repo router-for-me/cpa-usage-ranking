@@ -24,7 +24,7 @@
 ### 公开 HTTP 接口
 
 - `GET` / `HEAD` / `OPTIONS /v1/models`：精确路由（带尾斜杠返回 `404`，非只读方法返回 `405`），直接无锁输出当前内存中的 `models.json` 原始 JSON（与目录文件同构），不读磁盘、不查 SQLite。
-- 附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）以及匿名公开只读 CORS 响应头。
+- 附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）以及匿名公开只读 CORS 响应头；不启用 gzip 压缩，保持原始字节、强 `ETag`、`304` 与 `Range` 语义不变；与 `/v1/leaderboards/*` 共用公开只读接口限流（超限返回 `429 public_read_rate_limited`，附带 `Retry-After` 与 CORS 响应头；`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。
 
 ### 解析与存储规则
 

@@ -24,7 +24,7 @@ After opening SQLite, the server checks the persisted catalog path `<dir(RANKING
 ### Public HTTP Endpoint
 
 - `GET` / `HEAD` / `OPTIONS /v1/models`: exact route (trailing slash returns `404`; non-read methods return `405`) serving the active in-memory catalog JSON verbatim (same schema as `models.json`) without reading disk or SQLite.
-- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers.
+- Emits `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache`, strong content-derived `ETag: "<sha256>"` (supporting `If-None-Match` → `304 Not Modified`), and anonymous public read-only CORS headers. Served uncompressed so raw bytes, strong `ETag`, `304`, and `Range` semantics remain unchanged. Shares the public read-only API rate limit (`429 public_read_rate_limited` with `Retry-After` and CORS headers) with `/v1/leaderboards/*` (`GET`/`HEAD` including `304` count; `OPTIONS` does not).
 
 ### Resolution and Storage
 

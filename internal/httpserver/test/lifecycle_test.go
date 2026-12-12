@@ -113,7 +113,13 @@ func startLifecycle(t *testing.T, dbPath, catalogPath string, clock *atomic.Int6
 	if err := httpserver.MountReports(f.router, auth.NewAuthenticator(f.repo), admission, f.writer, int64(limits.MaxBodyBytes)); err != nil {
 		t.Fatal(err)
 	}
-	httpserver.MountLeaderboards(f.router, f.cache)
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountLeaderboards(f.router, f.cache, publicRead); err != nil {
+		t.Fatal(err)
+	}
 	f.server = httptest.NewServer(f.router)
 	f.server.Client().Timeout = 5 * time.Second
 	if status := f.status(t, "/readyz"); status != http.StatusServiceUnavailable {
@@ -647,8 +653,16 @@ func TestModelCatalogHotSwapEndToEndPersistenceAndRestart(t *testing.T) {
 		if err := httpserver.MountReports(f.router, auth.NewAuthenticator(f.repo), admission, f.writer, int64(limits.MaxBodyBytes)); err != nil {
 			t.Fatal(err)
 		}
-		httpserver.MountLeaderboards(f.router, f.cache)
-		httpserver.MountModels(f.router, mgr)
+		publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := httpserver.MountLeaderboards(f.router, f.cache, publicRead); err != nil {
+			t.Fatal(err)
+		}
+		if err := httpserver.MountModels(f.router, mgr, publicRead); err != nil {
+			t.Fatal(err)
+		}
 		adminSvc, err := admin.New(admin.Owner{Username: "owner", Password: "isolated-test-password"}, f.db)
 		if err != nil {
 			t.Fatal(err)
@@ -901,7 +915,13 @@ func TestCostLeaderboardReflectsModelCatalogHotRefresh(t *testing.T) {
 	if err := httpserver.MountReports(f.router, auth.NewAuthenticator(f.repo), admission, f.writer, int64(limits.MaxBodyBytes)); err != nil {
 		t.Fatal(err)
 	}
-	httpserver.MountLeaderboards(f.router, f.cache)
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := httpserver.MountLeaderboards(f.router, f.cache, publicRead); err != nil {
+		t.Fatal(err)
+	}
 	f.server = httptest.NewServer(f.router)
 	f.server.Client().Timeout = 5 * time.Second
 	worker, cancel := context.WithCancel(ctx)

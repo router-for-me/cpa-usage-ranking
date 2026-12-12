@@ -36,6 +36,7 @@ type Config struct {
 	RegistrationEnabled              bool
 	RegistrationMaxBodyBytes         int
 	ClientAuthRequestsPerSecond      int
+	PublicReadRequestsPerMinute      int
 	ReportIngestion                  reports.IngestionLimits
 	ReportWriter                     reports.WriterOptions
 	StatisticsMaxCandidates          int
@@ -55,6 +56,7 @@ func Load() (Config, error) {
 		RegistrationIPv6By64:  true, RegistrationEnabled: true, RegistrationMaxBodyBytes: 4096,
 		RegistrationRequests:        registration.DefaultRequestLimits(),
 		ClientAuthRequestsPerSecond: network.DefaultClientAuthRequestsPerSecond,
+		PublicReadRequestsPerMinute: network.DefaultPublicReadRequestsPerMinute,
 		MaxSeatsPerGitHubAccount:    registration.DefaultMaxSeatsPerGitHubAccount,
 		ReportIngestion:             reports.DefaultIngestionLimits(), ReportWriter: reports.DefaultWriterOptions(),
 		DailyRetentionDays:      reports.DefaultMaintenanceOptions().DailyRetentionDays,
@@ -142,6 +144,7 @@ func Load() (Config, error) {
 		{"RANKING_REGISTRATION_REQUEST_MAX_SOURCES", &cfg.RegistrationRequests.MaxSources},
 		{"RANKING_REGISTRATION_MAX_BODY_BYTES", &cfg.RegistrationMaxBodyBytes},
 		{"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", &cfg.ClientAuthRequestsPerSecond},
+		{"RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE", &cfg.PublicReadRequestsPerMinute},
 		{"RANKING_REPORT_MAX_BODY_BYTES", &cfg.ReportIngestion.MaxBodyBytes},
 		{"RANKING_REPORT_MAX_ITEMS", &cfg.ReportIngestion.MaxItems},
 		{"RANKING_REPORT_DECODE_CONCURRENCY", &cfg.ReportIngestion.ConcurrentDecodes},

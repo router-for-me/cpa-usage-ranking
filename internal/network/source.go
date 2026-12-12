@@ -8,7 +8,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const DefaultClientAuthRequestsPerSecond = 32
+const (
+	DefaultClientAuthRequestsPerSecond = 32
+	DefaultPublicReadRequestsPerMinute = 1200
+)
 
 var ErrInvalidSource = errors.New("invalid registration source address")
 

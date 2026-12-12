@@ -170,8 +170,18 @@ func run(logger *slog.Logger) (err error) {
 	defer func() { stopCache(); <-cacheDone }()
 	ready := readiness.NewWithRegistry(db, modelManager.Registry, catalog, cs)
 	router := httpserver.NewRouterWithClientLimit(logger, ready.Ready, cfg.ClientAuthRequestsPerSecond)
-	httpserver.MountLeaderboards(router, cs)
-	httpserver.MountModels(router, modelManager)
+	publicReadOptions := httpserver.DefaultPublicReadOptions()
+	publicReadOptions.SourceRequestsPerMinute = cfg.PublicReadRequestsPerMinute
+	publicRead, err := httpserver.NewPublicRead(publicReadOptions)
+	if err != nil {
+		return err
+	}
+	if err := httpserver.MountLeaderboards(router, cs, publicRead); err != nil {
+		return err
+	}
+	if err := httpserver.MountModels(router, modelManager, publicRead); err != nil {
+		return err
+	}
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return fmt.Errorf("configure trusted proxies: %w", err)
 	}

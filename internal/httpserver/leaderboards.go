@@ -3,6 +3,7 @@ package httpserver
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"cpa-usage-ranking/internal/cache"
@@ -15,9 +16,11 @@ type leaderboardCache interface {
 }
 
 // MountLeaderboards 只读取已发布的缓存轮次，不触发数据库查询或计算。
-func MountLeaderboards(router *gin.Engine, source leaderboardCache) {
+func MountLeaderboards(router *gin.Engine, source leaderboardCache, publicRead *PublicRead) error {
+	if router == nil || source == nil || publicRead == nil {
+		return fmt.Errorf("invalid leaderboard HTTP configuration")
+	}
 	serve := func(c *gin.Context) {
-		setPublicReadCORS(c)
 		board, period := c.Param("board"), c.Param("period")
 		switch board {
 		case leaderboard.Overall, leaderboard.Usage, leaderboard.Cost, leaderboard.Cache, leaderboard.Success, leaderboard.TTFT:
@@ -63,11 +66,6 @@ func MountLeaderboards(router *gin.Engine, source leaderboardCache) {
 			Entries     json.RawMessage `json:"entries"`
 		}{board, period, entry.Start, end, entry.GeneratedAt, boards[board]})
 	}
-	options := func(c *gin.Context) {
-		setPublicReadCORS(c)
-		c.Status(http.StatusNoContent)
-	}
-	router.GET("/v1/leaderboards/:board/:period", serve)
-	router.HEAD("/v1/leaderboards/:board/:period", serve)
-	router.OPTIONS("/v1/leaderboards/:board/:period", options)
+	publicRead.MountCompressed(router, "/v1/leaderboards/:board/:period", serve)
+	return nil
 }

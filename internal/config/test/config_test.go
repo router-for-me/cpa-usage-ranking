@@ -17,7 +17,7 @@ func clearEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, key := range []string{"RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT", "RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", "RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
+	for _, key := range []string{"RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT", "RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS", "RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY", "RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS", "RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL", "RANKING_REPORT_STATE_TTL", "RANKING_REPORT_TRANSACTION_TIMEOUT", "RANKING_SETTLED_DAY_RETENTION_DAYS", "RANKING_CACHE_REFRESH_INTERVAL"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -34,8 +34,8 @@ func TestDefaults(t *testing.T) {
 	if cfg.HTTPAddr != "127.0.0.1:8080" || cfg.ShutdownTimeout != 10*time.Second || cfg.WebDir != "" || cfg.SQLitePath != "data/ranking.db" || cfg.ModelsPath != "config/models.json" || cfg.ModelsURL != "" || cfg.ModelsRefreshInterval != 30*time.Minute || len(cfg.TrustedProxies) != 0 || !cfg.RegistrationIPv6By64 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
-	if cfg.ReportIngestion.MaxBodyBytes != 512<<10 || cfg.ReportIngestion.MaxItems != 1024 || cfg.ReportIngestion.ConcurrentDecodes != 16 || cfg.ReportIngestion.ClientInterval != 10*time.Second || cfg.ReportIngestion.ClientBurst != 10 || cfg.ReportWriter.QueueCapacity != 128 || cfg.DailyRetentionDays != 31 {
-		t.Fatalf("unexpected report defaults: %+v %+v", cfg.ReportIngestion, cfg.ReportWriter)
+	if cfg.ReportIngestion.MaxBodyBytes != 512<<10 || cfg.ReportIngestion.MaxItems != 1024 || cfg.ReportIngestion.ConcurrentDecodes != 16 || cfg.ReportIngestion.ClientInterval != 10*time.Second || cfg.ReportIngestion.ClientBurst != 10 || cfg.ReportWriter.QueueCapacity != 128 || cfg.DailyRetentionDays != 31 || cfg.PublicReadRequestsPerMinute != 1200 {
+		t.Fatalf("unexpected report/limit defaults: %+v %+v %d", cfg.ReportIngestion, cfg.ReportWriter, cfg.PublicReadRequestsPerMinute)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestBlankValuesFallBackToDefaults(t *testing.T) {
 		"RANKING_PUBLIC_ORIGIN", "RANKING_GITHUB_CLIENT_ID", "RANKING_GITHUB_CLIENT_SECRET",
 		"RANKING_REGISTRATION_ENABLED", "RANKING_REGISTRATION_MAX_BODY_BYTES",
 		"RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT", "RANKING_REGISTRATION_ALLOWED_RETURN_ORIGINS",
-		"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT",
+		"RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE", "RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT",
 		"RANKING_REPORT_MAX_BODY_BYTES", "RANKING_REPORT_MAX_ITEMS", "RANKING_REPORT_DECODE_CONCURRENCY",
 		"RANKING_REPORT_CLIENT_BURST", "RANKING_REPORT_GLOBAL_BURST", "RANKING_REPORT_MAX_CLIENTS",
 		"RANKING_REPORT_QUEUE_CAPACITY", "RANKING_REPORT_CLIENT_INTERVAL", "RANKING_REPORT_GLOBAL_INTERVAL",
@@ -85,7 +85,7 @@ func TestBlankValuesFallBackToDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatalf("blank value %q failed: %v", blank, err)
 		}
-		if cfg.HTTPAddr != "127.0.0.1:8080" || cfg.SQLitePath != "data/ranking.db" || cfg.ModelsPath != "config/models.json" || cfg.ModelsURL != "" || cfg.ModelsRefreshInterval != 30*time.Minute || cfg.WebDir != "" || len(cfg.TrustedProxies) != 0 || cfg.GitHub != nil || cfg.AdminOwner != nil || cfg.AdminAllowLocalHTTP {
+		if cfg.HTTPAddr != "127.0.0.1:8080" || cfg.SQLitePath != "data/ranking.db" || cfg.ModelsPath != "config/models.json" || cfg.ModelsURL != "" || cfg.ModelsRefreshInterval != 30*time.Minute || cfg.WebDir != "" || len(cfg.TrustedProxies) != 0 || cfg.GitHub != nil || cfg.AdminOwner != nil || cfg.AdminAllowLocalHTTP || cfg.PublicReadRequestsPerMinute != 1200 {
 			t.Fatalf("unexpected config for blank value %q: %+v", blank, cfg)
 		}
 	}
@@ -103,6 +103,7 @@ func TestInvalidValues(t *testing.T) {
 		"RANKING_REGISTRATION_REQUEST_WINDOW":      {"0s", "-1s", "forever"},
 		"RANKING_REGISTRATION_ENABLED":             {"yes", "2"},
 		"RANKING_REGISTRATION_MAX_BODY_BYTES":      {"0", "-1", "4096.5"},
+		"RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE":  {"0", "-1", "1.5", "999999999999999999999"},
 		"RANKING_REPORT_MAX_BODY_BYTES":            {"0", "-1"},
 		"RANKING_REPORT_MAX_ITEMS":                 {"0", "-1"},
 		"RANKING_REPORT_DECODE_CONCURRENCY":        {"0", "-1"},
@@ -176,11 +177,12 @@ func TestStatisticsAndClientAuthLimits(t *testing.T) {
 	t.Setenv("RANKING_STATISTICS_MAX_CANDIDATES", "150000")
 	t.Setenv("RANKING_STATISTICS_READ_TIMEOUT", "21s")
 	t.Setenv("RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "600")
+	t.Setenv("RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE", "2400")
 	cfg, err := config.Load()
-	if err != nil || cfg.StatisticsMaxCandidates != 150000 || cfg.StatisticsReadTimeout != 21*time.Second || cfg.ClientAuthRequestsPerSecond != 600 {
+	if err != nil || cfg.StatisticsMaxCandidates != 150000 || cfg.StatisticsReadTimeout != 21*time.Second || cfg.ClientAuthRequestsPerSecond != 600 || cfg.PublicReadRequestsPerMinute != 2400 {
 		t.Fatalf("limit configuration: %+v %v", cfg, err)
 	}
-	for _, name := range []string{"RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT", "RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT"} {
+	for _, name := range []string{"RANKING_STATISTICS_MAX_CANDIDATES", "RANKING_STATISTICS_READ_TIMEOUT", "RANKING_CLIENT_AUTH_REQUESTS_PER_SECOND", "RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE", "RANKING_MAX_SEATS_PER_GITHUB_ACCOUNT"} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, "0")
 			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), name) {
