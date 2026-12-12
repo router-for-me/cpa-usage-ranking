@@ -271,7 +271,6 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
 
           <PeriodShareSection
             models={modelsResult.data}
-            granularity={activeSelection.granularity}
             rankBy={activeSelection.rankBy}
             loading={modelsResult.loading}
             error={modelsResult.error}
@@ -281,7 +280,6 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
 
         <ModelRankingSection
           models={modelsResult.data}
-          granularity={activeSelection.granularity}
           loading={modelsResult.loading}
           error={modelsResult.error}
           onRetry={modelsResult.retry}

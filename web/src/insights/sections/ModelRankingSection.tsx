@@ -2,7 +2,7 @@ import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, typ
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
-import type { InsightsGranularity, ModelsResponse } from '../api'
+import type { ModelsResponse } from '../api'
 import {
   deriveRankingRows,
   formatDelta,
@@ -17,7 +17,6 @@ import {
 
 export interface ModelRankingSectionProps {
   models: ModelsResponse | null
-  granularity: InsightsGranularity
   loading: boolean
   error: string | null
   onRetry: () => void
@@ -163,7 +162,6 @@ const RankingTableRow = memo(function RankingTableRow({
 
 export const ModelRankingSection = memo(function ModelRankingSection({
   models,
-  granularity,
   loading,
   error,
   onRetry,
@@ -241,15 +239,12 @@ export const ModelRankingSection = memo(function ModelRankingSection({
     setExpanded(true)
   }
 
-  const dataGranularity = activeModels?.granularity ?? granularity
-  const subtitle = dataGranularity === 'week' ? m.insights.rankingSubWeek : m.insights.rankingSubDay
 
   return (
     <SpotlightCard className="insights-panel insights-ranking-card" aria-labelledby="insights-ranking-title">
       <div className="insights-panel-head">
         <div className="insights-panel-copy">
           <h2 id="insights-ranking-title">{m.insights.rankingTitle}</h2>
-          <p className="insights-panel-sub">{subtitle}</p>
         </div>
         {sortedRows.length > 0 && (
           <div className="insights-ranking-meta">

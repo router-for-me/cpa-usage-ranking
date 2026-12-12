@@ -1,14 +1,13 @@
 import { memo, useMemo } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { useI18n } from '../../i18n'
-import type { InsightsGranularity, InsightsRankBy, ModelsResponse } from '../api'
+import type { InsightsRankBy, ModelsResponse } from '../api'
 import { DonutChart } from '../charts/DonutChart'
 import { formatMetricValue } from '../charts/theme'
 import { derivePeriodShare, formatSharePercent } from '../derive'
 
 export interface PeriodShareSectionProps {
   models: ModelsResponse | null
-  granularity: InsightsGranularity
   rankBy: InsightsRankBy
   loading: boolean
   error: string | null
@@ -17,7 +16,6 @@ export interface PeriodShareSectionProps {
 
 export const PeriodShareSection = memo(function PeriodShareSection({
   models,
-  granularity,
   rankBy,
   loading,
   error,
@@ -29,16 +27,12 @@ export const PeriodShareSection = memo(function PeriodShareSection({
     [models, m.insights.otherLabel],
   )
 
-  const dataGranularity = models?.granularity ?? granularity
   const dataRankBy = models?.rank_by ?? rankBy
   const metricLabel = dataRankBy === 'requests'
     ? m.insights.metricRequests
     : dataRankBy === 'cost'
       ? m.insights.metricCost
       : m.insights.metricTokens
-  const subtitle = dataGranularity === 'week'
-    ? m.insights.shareSubWeek(metricLabel)
-    : m.insights.shareSubDay(metricLabel)
   const centerValue = formatMetricValue(shareData.totalRaw, shareData.rankBy)
   const animationKey = models ? `${models.granularity}:${models.rank_by}:${models.generated_at}` : 'empty'
 
@@ -47,7 +41,6 @@ export const PeriodShareSection = memo(function PeriodShareSection({
       <div className="insights-panel-head insights-panel-head--compact">
         <div className="insights-panel-copy">
           <h2 id="insights-share-title">{m.insights.shareTitle}</h2>
-          <p className="insights-panel-sub">{subtitle}</p>
         </div>
       </div>
 

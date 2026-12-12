@@ -366,7 +366,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
 
     // ② Top Models：半透明「今天进行中」说明与堆叠柱渲染。
-    expect(screen.getByText('Translucent bar: today (in progress)')).toBeVisible()
+    // 不再显示「半透明柱」说明小标签与面板副标题。
+    expect(screen.queryByText(/Translucent bar/)).not.toBeInTheDocument()
+    expect(document.querySelector('.insights-panel-sub')).toBeNull()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
 
     // ④ 本期份额：中心显示完整日总量（1.00 M，不含今日的 100 K）。
@@ -484,19 +486,18 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=requests')
     })
-    expect(await screen.findByText('Translucent bar: this week (in progress)')).toBeVisible()
-
-    const rankingTable = screen.getByRole('table')
-    const weekRows = within(rankingTable).getAllByRole('row').slice(1)
-    for (const row of weekRows) {
-      const cells = within(row).getAllByRole('cell')
-      expect(cells[4]).toHaveTextContent('—')
-    }
+    await waitFor(() => {
+      const weekRows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+      for (const row of weekRows) {
+        const cells = within(row).getAllByRole('cell')
+        expect(cells[4]).toHaveTextContent('—')
+      }
+    })
 
     // 60s 内切回「30 天」直接复用缓存，零新增请求。
     const countBeforeReturn = modelRequests.length
     await user.click(screen.getByRole('button', { name: '30 Days' }))
-    expect(await screen.findByText('Translucent bar: today (in progress)')).toBeVisible()
+    expect(await within(screen.getByRole('table')).findByText('+50.0%')).toBeVisible()
     expect(modelRequests).toHaveLength(countBeforeReturn)
   })
 
@@ -607,7 +608,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.queryByText(/暂无用量记录/)).not.toBeInTheDocument()
   })
 
-  it('keeps Top Models subtitle aligned with rendered dataGranularity while waiting for a new granularity response', async () => {
+  it('keeps rendered data aligned with the previous granularity while waiting for a new granularity response', async () => {
     let resolveWeek!: (response: Response) => void
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
@@ -627,20 +628,21 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     const user = userEvent.setup()
     renderInsights()
-    expect(await screen.findByText('Daily top 10 + other · Last 30 days + today')).toBeVisible()
+    expect(await within(await screen.findByRole('table')).findByText('+50.0%')).toBeVisible()
 
     const allButton = screen.getByRole('button', { name: 'All' })
     await user.click(allButton)
 
-    // 按钮立即高亮，但在周粒度响应返回前，副标题仍与当前已展示的日粒度图表保持一致。
+    // 按钮立即高亮，但在周粒度响应返回前，表格仍展示已渲染的日粒度数据（含环比）。
     expect(allButton).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('Daily top 10 + other · Last 30 days + today')).toBeVisible()
-    expect(screen.queryByText('Weekly top 10 + other · Last 52 weeks + this week')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('+50.0%')).toBeVisible()
 
     await act(async () => {
       resolveWeek(jsonResponse(makeModelsFixture('week', 'tokens')))
     })
-    expect(await screen.findByText('Weekly top 10 + other · Last 52 weeks + this week')).toBeVisible()
+    await waitFor(() => {
+      expect(within(screen.getByRole('table')).queryByText('+50.0%')).not.toBeInTheDocument()
+    })
   })
 
   it('prefetches sibling granularity on hover and renders localized Chinese copy', async () => {
@@ -664,7 +666,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     }))
 
     renderInsights()
-    expect(await screen.findByText('半透明柱：今天（进行中）')).toBeVisible()
+    await screen.findByRole('table')
     const zhKpiSection = screen.getByRole('region', { name: '全站每日概览指标' })
     expect(
       Array.from(zhKpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card .insights-kpi-label'))
@@ -893,7 +895,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const rankingCard = rankingTable.closest('.insights-ranking-card') as HTMLElement
 
     // 默认收起显示前 10 行，表头右上角仍显示模型总数（15）。
-    expect(within(rankingCard).getByText('15 models · Complete days')).toBeVisible()
+    expect(within(rankingCard).getByText('15 models')).toBeVisible()
     let bodyRows = within(rankingTable).getAllByRole('row').slice(1)
     expect(bodyRows).toHaveLength(10)
     expect(bodyRows[0]).toHaveTextContent('model-01')
@@ -930,13 +932,13 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
 
     await user.click(screen.getByRole('button', { name: 'All' }))
-    expect(await within(rankingCard).findByText('12 models · Complete days')).toBeVisible()
+    expect(await within(rankingCard).findByText('12 models')).toBeVisible()
     expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(12)
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
 
     // 中文文案同步验证（展开态 -> 收起态）。
     setLocale('zh')
-    expect(await within(rankingCard).findByText('共 12 个模型 · 完整日汇总')).toBeVisible()
+    expect(await within(rankingCard).findByText('共 12 个模型')).toBeVisible()
     expect(toggleBtn).toHaveTextContent('收起')
 
     // 收起后回到 10 行，按钮显示「展开全部 12 个模型」，aria-expanded 恢复 false。
@@ -962,7 +964,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const rankingTable = await screen.findByRole('table')
     const rankingCard = rankingTable.closest('.insights-ranking-card') as HTMLElement
 
-    expect(within(rankingCard).getByText('10 models · Complete days')).toBeVisible()
+    expect(within(rankingCard).getByText('10 models')).toBeVisible()
     expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(10)
     expect(within(rankingCard).queryByRole('button', { name: /Show all|Show top 10/i })).not.toBeInTheDocument()
   })

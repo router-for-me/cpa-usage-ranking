@@ -71,9 +71,6 @@ export const TopModelsSection = memo(function TopModelsSection({
     log: m.insights.scaleLog,
   }
 
-  const subtitle = dataGranularity === 'week' ? m.insights.topModelsSubWeek : m.insights.topModelsSubDay
-  const hasPartialBucket = chartData.partial.some(Boolean)
-  const partialNote = dataGranularity === 'week' ? m.insights.partialBadgeWeek : m.insights.partialBadgeDay
   const inProgressLabel = dataGranularity === 'week' ? m.insights.weekInProgress : m.insights.todayInProgress
   const animationKey = models ? `${models.granularity}:${models.rank_by}:${models.generated_at}` : 'empty'
   const visualKey = `${valueMode}:${scaleMode}:${locale}`
@@ -84,7 +81,6 @@ export const TopModelsSection = memo(function TopModelsSection({
       <div className="insights-panel-head">
         <div className="insights-panel-copy">
           <h2 id="insights-top-models-title">{m.insights.topModelsTitle}</h2>
-          <p className="insights-panel-sub">{subtitle}</p>
         </div>
 
         <div className="insights-control-bar">
@@ -154,12 +150,6 @@ export const TopModelsSection = memo(function TopModelsSection({
               chartData.hasAnyData,
             )}
           </p>
-          {hasPartialBucket && (
-            <div className="insights-partial-note">
-              <span className="insights-partial-swatch" aria-hidden="true" />
-              <span>{partialNote}</span>
-            </div>
-          )}
           <div className="insights-chart-scope">
             <StackedBar
               chartData={chartData}
