@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
-import { exactMetric, formatCount } from '../../formatMetrics'
+import { exactMetric } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { InsightsGranularity, ModelsResponse } from '../api'
 import { TokenProfileChart } from '../charts/TokenProfileChart'
@@ -80,7 +80,6 @@ export const TokenProfileSection = memo(function TokenProfileSection({
     : m.insights.todayInProgress
   // ⑥ 不随 rank_by 变化，仅在粒度或快照更新时重播入场动画。
   const animationKey = models ? `profile:${models.granularity}:${models.generated_at}` : 'profile:empty'
-  const totalModelsCount = savings.pricedCount + savings.missingCount
   const missingNote = savings.missingCount > 0 ? m.insights.savingsMissingNote(savings.missingCount) : null
 
   return (
@@ -206,37 +205,54 @@ export const TokenProfileSection = memo(function TokenProfileSection({
                 )}
               </div>
 
-              {!savings.hasModels && (
+              {savings.totalRaw === null && (
                 <p className="insights-savings-empty-detail">
                   {m.insights.savingsEmptyDetail}
                 </p>
               )}
             </div>
 
-            {savings.hasModels && (
-              <dl className="insights-savings-stats">
-                <div className="insights-savings-stat-row">
-                  <dt>{m.insights.savingsPeriodHitRate}</dt>
-                  <dd>{formatPercent(savings.cacheHitRate, 1)}</dd>
-                </div>
-                <div className="insights-savings-stat-row">
-                  <dt>{m.insights.savingsCacheReadTokens}</dt>
-                  <dd
-                    title={
-                      savings.cacheReadTotalRaw !== null
-                        ? exactMetric(savings.cacheReadTotalRaw, 'count', locale)
-                        : undefined
-                    }
-                  >
-                    {savings.cacheReadTotalRaw !== null ? formatCount(savings.cacheReadTotalRaw) : '—'}
-                  </dd>
-                </div>
-                <div className="insights-savings-stat-row">
-                  <dt>{m.insights.savingsPricedModels(savings.pricedCount, totalModelsCount)}</dt>
-                  <dd className="insights-savings-basis">{m.insights.costBasisNote}</dd>
-                </div>
-              </dl>
+            {savings.topSavers.length > 0 && (
+              <div className="insights-top-savers">
+                <h3 className="insights-top-savers-title">{m.insights.savingsTopSaversTitle}</h3>
+                <ol className="insights-top-savers-list">
+                  {savings.topSavers.map((item) => (
+                    <li key={item.model} className="insights-top-saver-item">
+                      <div className="insights-top-saver-row">
+                        <span
+                          className="insights-color-dot"
+                          style={{ backgroundColor: item.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="insights-top-saver-name" title={item.model}>
+                          {item.model}
+                        </span>
+                        <span
+                          className="insights-top-saver-amount"
+                          title={exactMetric(item.rawValue, 'currency', locale)}
+                        >
+                          {item.formatted}
+                        </span>
+                        <span className="insights-top-saver-pct">
+                          {formatPercent(item.sharePercent, 1)}
+                        </span>
+                      </div>
+                      <span className="insights-top-saver-track" aria-hidden="true">
+                        <span
+                          className="insights-top-saver-fill"
+                          style={{
+                            width: `${item.sharePercent}%`,
+                            backgroundColor: item.color,
+                          }}
+                        />
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             )}
+
+            <p className="insights-savings-footnote">{m.insights.costBasisNote}</p>
           </div>
         ) : (
           <div className="insights-chart-placeholder insights-chart-placeholder--donut" aria-hidden="true" />

@@ -737,15 +737,23 @@ export interface TokenCompositionDonutData {
   hasAnyData: boolean
 }
 
+export interface TopCacheSaver {
+  model: string
+  color: string
+  rawValue: string
+  formatted: string
+  cents: bigint
+  sharePercent: number
+}
+
 export interface CacheSavingsSummary {
-  /** 未舍入累加后的精确十进制美元字符串；全部缺价或无模型时为 null。 */
+  /** 未舍入累加后的精确十进制美元字符串；全部缺价、无模型或无任何正向节省时为 null。 */
   totalRaw: string | null
-  /** 按花费格式舍入并格式化后的展示文本；全部算不了时为 '—'。 */
+  /** 按花费格式舍入并格式化后的展示文本；全部算不了或无任何节省时为 '—'。 */
   formatted: string
   pricedCount: number
   missingCount: number
-  cacheReadTotalRaw: string | null
-  cacheHitRate: number | null
+  topSavers: TopCacheSaver[]
   hasModels: boolean
 }
 
@@ -1056,7 +1064,23 @@ export function formatSignedCurrency(raw: string): string {
   return negative ? `-${formatted}` : formatted
 }
 
-// 未舍入累加各模型的 cache_savings（按最高小数位对齐后用 BigInt 求和），最后统一按花费口径格式化。
+function exactDecimalToSignedCents(dec: ExactDecimal): bigint {
+  const negative = dec.value < 0n
+  const abs = negative ? -dec.value : dec.value
+  let absCents: bigint
+  if (dec.scale === 2) {
+    absCents = abs
+  } else if (dec.scale < 2) {
+    absCents = abs * (10n ** BigInt(2 - dec.scale))
+  } else {
+    const divisor = 10n ** BigInt(dec.scale - 2)
+    absCents = (abs + divisor / 2n) / divisor
+  }
+  return negative ? -absCents : absCents
+}
+
+// 未舍入累加各模型的 cache_savings（按最高小数位对齐后用 BigInt 求和），
+// 同时以美分 BigInt 统计正向节省排名前 5 的模型及占全部可算节省模型的百分比。
 export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheSavingsSummary {
   if (!models || models.models.length === 0) {
     return {
@@ -1064,30 +1088,38 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
       formatted: '—',
       pricedCount: 0,
       missingCount: 0,
-      cacheReadTotalRaw: null,
-      cacheHitRate: null,
+      topSavers: [],
       hasModels: false,
     }
   }
 
+  const colorMap = buildModelColorMap(models.series.map((s) => s.model))
   const parsedSavings: ExactDecimal[] = []
+  const positiveCandidates: Array<{
+    model: string
+    rawValue: string
+    cents: bigint
+  }> = []
   let missingCount = 0
-  let totalCacheRead = 0n
-  let totalInput = 0n
+  let totalPricedCents = 0n
 
   for (const item of models.models) {
-    totalCacheRead += parseBigInt(item.current.cache_read_tokens) ?? 0n
-    totalInput += parseBigInt(item.current.input_tokens) ?? 0n
     const parsed = parseSignedDecimal(item.cache_savings)
     if (parsed === null) {
       missingCount += 1
-    } else {
-      parsedSavings.push(parsed)
+      continue
+    }
+    parsedSavings.push(parsed)
+    const cents = exactDecimalToSignedCents(parsed)
+    totalPricedCents += cents
+    if (cents > 0n && item.cache_savings !== null) {
+      positiveCandidates.push({
+        model: item.model,
+        rawValue: item.cache_savings,
+        cents,
+      })
     }
   }
-
-  const cacheReadTotalRaw = totalCacheRead.toString()
-  const cacheHitRate = computeRatioPercent(totalCacheRead, totalInput)
 
   if (parsedSavings.length === 0) {
     return {
@@ -1095,8 +1127,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
       formatted: '—',
       pricedCount: 0,
       missingCount,
-      cacheReadTotalRaw,
-      cacheHitRate,
+      topSavers: [],
       hasModels: true,
     }
   }
@@ -1112,23 +1143,48 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     sum += shift === 0 ? dec.value : dec.value * (10n ** BigInt(shift))
   }
 
-  const negative = sum < 0n
-  const abs = negative ? -sum : sum
+  // 全部可计价模型没有任何正向节省时，走空态（显示「—」，不展示列表）。
+  if (sum <= 0n) {
+    return {
+      totalRaw: null,
+      formatted: '—',
+      pricedCount: parsedSavings.length,
+      missingCount,
+      topSavers: [],
+      hasModels: true,
+    }
+  }
+
   const factor = 10n ** BigInt(maxScale)
-  const whole = abs / factor
-  let frac = (abs % factor).toString().padStart(maxScale, '0')
+  const whole = sum / factor
+  let frac = (sum % factor).toString().padStart(maxScale, '0')
   while (frac.length > 2 && frac.endsWith('0')) {
     frac = frac.slice(0, -1)
   }
-  const totalRaw = `${negative && abs > 0n ? '-' : ''}${whole.toString()}.${frac}`
+  const totalRaw = `${whole.toString()}.${frac}`
+
+  positiveCandidates.sort((a, b) => {
+    if (a.cents !== b.cents) return b.cents > a.cents ? 1 : -1
+    return a.model.localeCompare(b.model, undefined, { sensitivity: 'base' })
+  })
+
+  const topSavers: TopCacheSaver[] = totalPricedCents > 0n
+    ? positiveCandidates.slice(0, 5).map((item) => ({
+      model: item.model,
+      color: colorMap.get(item.model) ?? OTHER_MODEL_COLOR,
+      rawValue: item.rawValue,
+      formatted: formatCurrency(item.rawValue),
+      cents: item.cents,
+      sharePercent: computeRatioPercent(item.cents, totalPricedCents) ?? 0,
+    }))
+    : []
 
   return {
     totalRaw,
     formatted: formatSignedCurrency(totalRaw),
     pricedCount: parsedSavings.length,
     missingCount,
-    cacheReadTotalRaw,
-    cacheHitRate,
+    topSavers,
     hasModels: true,
   }
 }

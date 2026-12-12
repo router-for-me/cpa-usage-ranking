@@ -816,10 +816,71 @@ describe('insights derive calculations', () => {
     expect(unrounded.formatted).toBe('$0.01')
     expect(unrounded.pricedCount).toBe(3)
     expect(unrounded.missingCount).toBe(1)
-    expect(unrounded.cacheReadTotalRaw).toBe('1000')
-    expect(unrounded.cacheHitRate).toBe(20)
 
-    // 全部缺少缓存价格时显示「—」，同时保留缺价计数。
+    // 排序且只取前 5 个，排除 null 与 0.00，百分比分母为全部可算节省模型之和（美分 BigInt），颜色与 ②④ 一致。
+    const rankedModels: ModelsResponse = {
+      ...baseModels,
+      series: [
+        { model: 'model-rank1', ...makeColumnar(1) },
+        { model: 'model-rank2', ...makeColumnar(1) },
+        { model: 'model-rank3', ...makeColumnar(1) },
+      ],
+      models: [
+        { model: 'model-zero', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
+        { model: 'model-null', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: null },
+        { model: 'model-sixth', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
+        { model: 'model-rank2', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '50.00', cache_savings: '80.00' },
+        { model: 'model-fifth', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '10.00' },
+        { model: 'model-rank1', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '100.00', cache_savings: '50.00' },
+        { model: 'model-fourth', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '15.00', cache_savings: '15.00' },
+        { model: 'model-rank3', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '40.00', cache_savings: '40.00' },
+      ],
+    }
+    const topFive = deriveCacheSavingsSummary(rankedModels)
+    // 全部可算节省合计：80 + 50 + 40 + 15 + 10 + 5 + 0 = 200.00（不含 null，但分母包含排第 6 的 5.00）。
+    expect(topFive.totalRaw).toBe('200.00')
+    expect(topFive.formatted).toBe('$200.00')
+    expect(topFive.missingCount).toBe(1)
+    expect(topFive.topSavers).toHaveLength(5)
+    expect(topFive.topSavers.map((item) => [item.model, item.formatted, item.sharePercent])).toEqual([
+      ['model-rank2', '$80.00', 40],
+      ['model-rank1', '$50.00', 25],
+      ['model-rank3', '$40.00', 20],
+      ['model-fourth', '$15.00', 7.5],
+      ['model-fifth', '$10.00', 5],
+    ])
+    // 颜色复用 ②④ 调色规则：前 N 按排名色，非 series 模型用灰色。
+    expect(topFive.topSavers[0].color).toBe('#f05228')
+    expect(topFive.topSavers[1].color).toBe('#7c3aed')
+    expect(topFive.topSavers[2].color).toBe('#06b6d4')
+    expect(topFive.topSavers[3].color).toBe('#94a3b8')
+    expect(topFive.topSavers[4].color).toBe('#94a3b8')
+
+    // 不足 5 个时按实际正向模型数量返回。
+    const fewerThanFive = deriveCacheSavingsSummary({
+      ...rankedModels,
+      models: [
+        rankedModels.models[0], // 0.00
+        rankedModels.models[1], // null
+        rankedModels.models[5], // 50.00
+        rankedModels.models[7], // 40.00
+      ],
+    })
+    expect(fewerThanFive.topSavers.map((item) => [item.model, item.sharePercent])).toEqual([
+      ['model-rank1', 55.56],
+      ['model-rank3', 44.44],
+    ])
+
+    // 全部可计价模型节省为 0 时走空态（显示「—」，不展示列表）。
+    const allZero = deriveCacheSavingsSummary({
+      ...baseModels,
+      models: baseModels.models.slice(0, 2).map((item) => ({ ...item, cache_savings: '0.00' })),
+    })
+    expect(allZero.totalRaw).toBeNull()
+    expect(allZero.formatted).toBe('—')
+    expect(allZero.topSavers).toEqual([])
+
+    // 全部缺少缓存价格时显示「—」，同时保留缺价计数且列表为空。
     const allMissing = deriveCacheSavingsSummary({
       ...baseModels,
       models: baseModels.models.slice(0, 2).map((item) => ({ ...item, cache_savings: null })),
@@ -829,12 +890,14 @@ describe('insights derive calculations', () => {
     expect(allMissing.formatted).toBe('—')
     expect(allMissing.pricedCount).toBe(0)
     expect(allMissing.missingCount).toBe(2)
+    expect(allMissing.topSavers).toEqual([])
 
     // 空模型列表时显示「—」。
     const empty = deriveCacheSavingsSummary({ ...baseModels, models: [] })
     expect(empty.hasModels).toBe(false)
     expect(empty.formatted).toBe('—')
     expect(empty.missingCount).toBe(0)
+    expect(empty.topSavers).toEqual([])
 
     // 大数 BigInt 与负值格式化验证。
     const huge = deriveCacheSavingsSummary({
@@ -846,6 +909,7 @@ describe('insights derive calculations', () => {
     })
     expect(huge.totalRaw).toBe('1000000000.00')
     expect(huge.formatted).toBe('$1.00 B')
+    expect(huge.topSavers[0].sharePercent).toBe(100)
 
     expect(formatSignedCurrency('-0.15')).toBe('-$0.15')
     expect(formatSignedCurrency('-0.001')).toBe('$0.00')
