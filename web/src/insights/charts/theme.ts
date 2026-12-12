@@ -219,6 +219,29 @@ export function formatAxisNumber(
   return String(Math.round(value))
 }
 
+function decimalsForTickStep(step: number, maxDecimals = 3): number {
+  for (let d = 0; d <= maxDecimals; d++) {
+    const scaled = step * 10 ** d
+    if (Math.abs(scaled - Math.round(scaled)) < 1e-4 && Math.round(scaled) > 0) {
+      return d
+    }
+  }
+  return Math.min(maxDecimals, Math.max(1, Math.ceil(-Math.log10(step) - 1e-9)))
+}
+
+export function formatRatioAxisPercent(value: number, tickStep?: number): string {
+  if (!Number.isFinite(value)) return ''
+  if (value === 0) return '0%'
+  if (tickStep !== undefined && Number.isFinite(tickStep) && tickStep > 0) {
+    const decimals = decimalsForTickStep(tickStep, 3)
+    return `${Number(value.toFixed(decimals))}%`
+  }
+  const abs = Math.abs(value)
+  if (abs >= 10) return `${Number(value.toFixed(1))}%`
+  if (abs >= 0.01) return `${Number(value.toFixed(2))}%`
+  return `${Number(value.toFixed(3))}%`
+}
+
 export function formatMetricValue(raw: string | null, rankBy: InsightsRankBy): string {
   if (raw === null) return '—'
   if (rankBy === 'cost') return formatCurrency(raw)

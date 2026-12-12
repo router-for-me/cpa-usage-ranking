@@ -10,9 +10,11 @@ import type {
 } from './api'
 import {
   OTHER_MODEL_COLOR,
+  TOKEN_PROFILE_COLORS,
   TOKEN_SEGMENT_COLORS,
   TOKEN_SEGMENT_ORDER,
   buildModelColorMap,
+  type TokenProfileMetricKey,
   type TokenSegmentKey,
 } from './palette'
 import { classifyModelVendor, formatVendorLabel, type VendorMeta } from './vendors'
@@ -702,22 +704,30 @@ export interface TokenBreakdown {
   percents: Record<TokenSegmentKey, number>
 }
 
-export interface TokenCompositionSegment {
-  key: TokenSegmentKey
-  label: string
+export type TokenProfileMetricKind = 'percent' | 'count'
+
+export interface TokenProfileMetric {
+  key: TokenProfileMetricKey
+  kind: TokenProfileMetricKind
   color: string
+  /** 是否属于部分占整体型比例（受限于 [0, 100%] 纵轴上限）。 */
+  boundedPercent: boolean
+  /** 仅由完整桶先求和后相除得到的本期数值；分母为 0 或无完整桶数据时为 null。 */
+  periodValue: number | null
+  /** 仅用于 avgTokensPerRequest 悬停精确整数展示的 BigInt 十进制串。 */
+  periodExactRaw: string | null
+  /** 格式化后的本期数值展示文本；无数据时为 '—'。 */
+  periodFormatted: string
+  /** 每个桶独立计算的数值序列（含末尾进行中桶）；空桶或分母为 0 为 null。 */
   values: (number | null)[]
-  rawValues: (string | null)[]
-  hasPositive: boolean
+  /** 每个桶格式化后的提示框展示文本；空桶或分母为 0 为 null。 */
+  bucketFormatted: (string | null)[]
 }
 
-export interface TokenCompositionData {
+export interface TokenProfileData {
   starts: string[]
   partial: boolean[]
-  segments: TokenCompositionSegment[]
-  hasOtherSegment: boolean
-  cacheHitRates: (number | null)[]
-  bucketTotalsRaw: (string | null)[]
+  metrics: TokenProfileMetric[]
   hasAnyData: boolean
 }
 
@@ -743,7 +753,203 @@ function clampNonNegativeBigInt(value: bigint): bigint {
   return value > 0n ? value : 0n
 }
 
-// ⑥ 堆叠柱与模型详情环形图共用的 6 段 Token 构成 BigInt 计算：
+// 用 BigInt 精确计算百分比（放大 1e8 保留 6 位小数），避免 > 2^53 计数精度损失且不吞掉小比例。
+function computeBigIntRatioPercent(
+  numerator: bigint,
+  denominator: bigint,
+  clamp100: boolean,
+): number | null {
+  if (denominator <= 0n) return null
+  if (numerator <= 0n) return 0
+  if (clamp100 && numerator >= denominator) return 100
+  const scaled = (numerator * 100_000_000n + denominator / 2n) / denominator
+  const value = Number(scaled) / 1_000_000
+  if (!Number.isFinite(value)) return clamp100 ? 100 : null
+  return clamp100 ? clampPercent(value) : Math.max(0, value)
+}
+
+function computeBigIntAverageCount(
+  numerator: bigint,
+  denominator: bigint,
+): { numeric: number; exactRaw: string; formatted: string } | null {
+  if (denominator <= 0n) return null
+  if (numerator <= 0n) {
+    return { numeric: 0, exactRaw: '0', formatted: '0' }
+  }
+  const roundedInt = (numerator + denominator / 2n) / denominator
+  const scaled2 = (numerator * 100n + denominator / 2n) / denominator
+  const numeric = Number(scaled2) / 100
+  if (!Number.isFinite(numeric)) return null
+  if (roundedInt >= 1000n) {
+    const exactRaw = roundedInt.toString()
+    return {
+      numeric,
+      exactRaw,
+      formatted: formatCount(exactRaw),
+    }
+  }
+  if (numerator % denominator === 0n) {
+    const exact = (numerator / denominator).toString()
+    return { numeric, exactRaw: exact, formatted: exact }
+  }
+  const formatted = numeric < 10 ? Number(numeric.toFixed(2)).toString() : roundedInt.toString()
+  return {
+    numeric,
+    exactRaw: roundedInt > 0n ? roundedInt.toString() : formatted,
+    formatted,
+  }
+}
+
+export function formatAdaptivePercent(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '—'
+  if (value === 0) return '0.0%'
+  const abs = Math.abs(value)
+  if (abs >= 10) return `${value.toFixed(1)}%`
+  if (abs >= 0.01) return `${value.toFixed(2)}%`
+  if (abs >= 0.001) return `${value.toFixed(3)}%`
+  return '<0.001%'
+}
+
+interface TokenProfileMetricSpec {
+  key: TokenProfileMetricKey
+  kind: TokenProfileMetricKind
+  boundedPercent: boolean
+  numeratorField: keyof Pick<
+    ColumnarMetrics,
+    'cache_read_tokens' | 'total_tokens' | 'output_tokens' | 'reasoning_tokens'
+  >
+  denominatorField: keyof Pick<
+    ColumnarMetrics,
+    'input_tokens' | 'request_count' | 'output_tokens'
+  >
+}
+
+const TOKEN_PROFILE_SPECS: readonly TokenProfileMetricSpec[] = [
+  {
+    key: 'cacheHitRate',
+    kind: 'percent',
+    boundedPercent: true,
+    numeratorField: 'cache_read_tokens',
+    denominatorField: 'input_tokens',
+  },
+  {
+    key: 'avgTokensPerRequest',
+    kind: 'count',
+    boundedPercent: false,
+    numeratorField: 'total_tokens',
+    denominatorField: 'request_count',
+  },
+  {
+    key: 'outputInputRatio',
+    kind: 'percent',
+    boundedPercent: false,
+    numeratorField: 'output_tokens',
+    denominatorField: 'input_tokens',
+  },
+  {
+    key: 'reasoningOutputRatio',
+    kind: 'percent',
+    boundedPercent: true,
+    numeratorField: 'reasoning_tokens',
+    denominatorField: 'output_tokens',
+  },
+] as const
+
+export function deriveTokenProfile(models: ModelsResponse | null): TokenProfileData {
+  if (!models || models.starts.length === 0) {
+    return {
+      starts: [],
+      partial: [],
+      metrics: TOKEN_PROFILE_SPECS.map((spec) => ({
+        key: spec.key,
+        kind: spec.kind,
+        color: TOKEN_PROFILE_COLORS[spec.key],
+        boundedPercent: spec.boundedPercent,
+        periodValue: null,
+        periodExactRaw: null,
+        periodFormatted: '—',
+        values: [],
+        bucketFormatted: [],
+      })),
+      hasAnyData: false,
+    }
+  }
+
+  const len = models.starts.length
+  const { total, partial } = models
+
+  const metrics: TokenProfileMetric[] = TOKEN_PROFILE_SPECS.map((spec) => {
+    const numArr = total[spec.numeratorField]
+    const denArr = total[spec.denominatorField]
+    const values = new Array<number | null>(len).fill(null)
+    const bucketFormatted = new Array<string | null>(len).fill(null)
+    let periodNum = 0n
+    let periodDen = 0n
+
+    for (let i = 0; i < len; i++) {
+      const num = parseBigInt(numArr[i])
+      const den = parseBigInt(denArr[i])
+      if (!partial[i] && num !== null && den !== null) {
+        // 本期数值只计入完整桶，用 BigInt 先求和再相除，不取各桶比例均值。
+        periodNum += num
+        periodDen += den
+      }
+      if (num === null || den === null || den <= 0n) {
+        continue
+      }
+      if (spec.kind === 'percent') {
+        const pct = computeBigIntRatioPercent(num, den, spec.boundedPercent)
+        values[i] = pct
+        bucketFormatted[i] = pct !== null ? formatAdaptivePercent(pct) : null
+      } else {
+        const avg = computeBigIntAverageCount(num, den)
+        if (avg) {
+          values[i] = avg.numeric
+          bucketFormatted[i] = avg.formatted
+        }
+      }
+    }
+
+    if (spec.kind === 'percent') {
+      const periodValue = computeBigIntRatioPercent(periodNum, periodDen, spec.boundedPercent)
+      return {
+        key: spec.key,
+        kind: spec.kind,
+        color: TOKEN_PROFILE_COLORS[spec.key],
+        boundedPercent: spec.boundedPercent,
+        periodValue,
+        periodExactRaw: null,
+        periodFormatted: formatAdaptivePercent(periodValue),
+        values,
+        bucketFormatted,
+      }
+    }
+
+    const periodAvg = computeBigIntAverageCount(periodNum, periodDen)
+    return {
+      key: spec.key,
+      kind: spec.kind,
+      color: TOKEN_PROFILE_COLORS[spec.key],
+      boundedPercent: spec.boundedPercent,
+      periodValue: periodAvg?.numeric ?? null,
+      periodExactRaw: periodAvg?.exactRaw ?? null,
+      periodFormatted: periodAvg?.formatted ?? '—',
+      values,
+      bucketFormatted,
+    }
+  })
+
+  const hasAnyData = metrics.some((metric) => metric.values.some((v) => v !== null))
+
+  return {
+    starts: models.starts,
+    partial: models.partial,
+    metrics,
+    hasAnyData,
+  }
+}
+
+// 模型详情环形图使用的 6 段 Token 构成 BigInt 计算：
 // output_tokens 已包含推理量，因此非推理输出 = output - reasoning；
 // 负数差值（接口数据异常时）按 0 处理，分母默认为 total_tokens。
 export function computeTokenBreakdown(counts: TokenCountsInput | null | undefined): TokenBreakdown | null {
@@ -766,7 +972,7 @@ export function computeTokenBreakdown(counts: TokenCountsInput | null | undefine
     other: clampNonNegativeBigInt(total - input - output),
   }
 
-  // 正常数据满足 partsSum === total；异常负差值被截断为 0 导致分项之和大于 total 时，以 partsSum 归一化避免 100% 堆叠柱溢出。
+  // 正常数据满足 partsSum === total；异常负差值被截断为 0 导致分项之和大于 total 时，以 partsSum 归一化避免百分比溢出。
   let partsSum = 0n
   for (const key of TOKEN_SEGMENT_ORDER) {
     partsSum += raw[key]
@@ -779,83 +985,6 @@ export function computeTokenBreakdown(counts: TokenCountsInput | null | undefine
   }
 
   return { total, raw, percents }
-}
-
-export function deriveTokenComposition(
-  models: ModelsResponse | null,
-  segmentLabels: Record<TokenSegmentKey, string>,
-): TokenCompositionData {
-  if (!models || models.starts.length === 0) {
-    return {
-      starts: [],
-      partial: [],
-      segments: [],
-      hasOtherSegment: false,
-      cacheHitRates: [],
-      bucketTotalsRaw: [],
-      hasAnyData: false,
-    }
-  }
-
-  const len = models.starts.length
-  const { total } = models
-  const valuesByKey = {} as Record<TokenSegmentKey, (number | null)[]>
-  const rawByKey = {} as Record<TokenSegmentKey, (string | null)[]>
-  const positiveByKey = {} as Record<TokenSegmentKey, boolean>
-
-  for (const key of TOKEN_SEGMENT_ORDER) {
-    valuesByKey[key] = new Array<number | null>(len).fill(null)
-    rawByKey[key] = new Array<string | null>(len).fill(null)
-    positiveByKey[key] = false
-  }
-
-  const cacheHitRates = new Array<number | null>(len).fill(null)
-  const bucketTotalsRaw = new Array<string | null>(len).fill(null)
-  let hasAnyData = false
-
-  for (let i = 0; i < len; i++) {
-    const totalStr = total.total_tokens[i]
-    bucketTotalsRaw[i] = totalStr
-    cacheHitRates[i] = computeCacheHitRate(total.cache_read_tokens[i], total.input_tokens[i])
-
-    const breakdown = computeTokenBreakdown({
-      total_tokens: totalStr,
-      input_tokens: total.input_tokens[i],
-      output_tokens: total.output_tokens[i],
-      cache_read_tokens: total.cache_read_tokens[i],
-      cache_write_tokens: total.cache_write_tokens[i],
-      reasoning_tokens: total.reasoning_tokens[i],
-    })
-    if (!breakdown) continue
-
-    hasAnyData = true
-    for (const key of TOKEN_SEGMENT_ORDER) {
-      valuesByKey[key][i] = breakdown.percents[key]
-      rawByKey[key][i] = breakdown.raw[key].toString()
-      if (breakdown.raw[key] > 0n) {
-        positiveByKey[key] = true
-      }
-    }
-  }
-
-  const segments: TokenCompositionSegment[] = TOKEN_SEGMENT_ORDER.map((key) => ({
-    key,
-    label: segmentLabels[key],
-    color: TOKEN_SEGMENT_COLORS[key],
-    values: valuesByKey[key],
-    rawValues: rawByKey[key],
-    hasPositive: positiveByKey[key],
-  }))
-
-  return {
-    starts: models.starts,
-    partial: models.partial,
-    segments,
-    hasOtherSegment: positiveByKey.other,
-    cacheHitRates,
-    bucketTotalsRaw,
-    hasAnyData,
-  }
 }
 
 export function deriveTokenCompositionDonut(

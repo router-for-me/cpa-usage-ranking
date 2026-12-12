@@ -31,7 +31,7 @@ export const TOKEN_SEGMENT_ORDER: readonly TokenSegmentKey[] = [
   'other',
 ] as const
 
-// ⑥ Token 构成堆叠柱与模型详情环形图共用的 6 段语义色板。
+// 模型详情 Token 构成环形图使用的 6 段语义色板。
 export const TOKEN_SEGMENT_COLORS: Readonly<Record<TokenSegmentKey, string>> = {
   uncachedInput: '#3b82f6', // Sapphire — 未缓存输入
   cacheRead: '#06b6d4', // Teal — 缓存读
@@ -41,8 +41,19 @@ export const TOKEN_SEGMENT_COLORS: Readonly<Record<TokenSegmentKey, string>> = {
   other: '#94a3b8', // Slate — 其他
 }
 
-// 缓存命中率折线采用高对比深岩灰色，在 6 段彩色堆叠柱之上清晰可辨。
-export const CACHE_HIT_LINE_COLOR = '#0f172a'
+export type TokenProfileMetricKey =
+  | 'cacheHitRate'
+  | 'avgTokensPerRequest'
+  | 'outputInputRatio'
+  | 'reasoningOutputRatio'
+
+// ⑥ Token 结构 4 张比例趋势小折线图的语义色板。
+export const TOKEN_PROFILE_COLORS: Readonly<Record<TokenProfileMetricKey, string>> = {
+  cacheHitRate: '#06b6d4', // Teal — 缓存命中率
+  avgTokensPerRequest: '#7c3aed', // Violet — 平均每次请求 Tokens
+  outputInputRatio: '#3b82f6', // Sapphire — 输出 / 输入
+  reasoningOutputRatio: '#f59e0b', // Amber — 推理占输出
+}
 
 export function modelColorForRank(rankIndex: number): string {
   const safeIndex = ((Math.trunc(rankIndex) % MODEL_PALETTE.length) + MODEL_PALETTE.length) % MODEL_PALETTE.length

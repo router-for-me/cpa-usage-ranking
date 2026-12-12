@@ -15,9 +15,10 @@ import {
   deriveOverviewKpis,
   derivePeriodShare,
   deriveRankingRows,
-  deriveTokenComposition,
   deriveTokenCompositionDonut,
+  deriveTokenProfile,
   deriveTopModelsChartData,
+  formatAdaptivePercent,
   formatDelta,
   formatDurationMs,
   formatPercent,
@@ -600,45 +601,7 @@ describe('insights derive calculations', () => {
     expect(tiny.percents.cacheWrite).toBeGreaterThan(0)
     expect(tiny.percents.reasoning).toBeGreaterThan(0)
 
-    // deriveTokenComposition：保留 data_since 之前的空白桶、0 分母留空、缓存命中率按 cache_read / input。
-    const models: ModelsResponse = {
-      generated_at: '2026-12-02T12:00:00Z',
-      today: '2026-12-02',
-      data_since: '2026-11-30',
-      cost_basis: 'current_catalog',
-      granularity: 'day',
-      top: '10',
-      rank_by: 'tokens',
-      starts: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
-      partial: [false, false, false, true],
-      final: [true, true, false, false],
-      total: makeColumnar(4, {
-        total_tokens: [null, '0', '1000', '500'],
-        input_tokens: [null, '0', '600', '0'],
-        output_tokens: [null, '0', '300', '500'],
-        cache_read_tokens: [null, '0', '300', '0'],
-        cache_write_tokens: [null, '0', '60', '0'],
-        reasoning_tokens: [null, '0', '100', '250'],
-      }),
-      series: [],
-      other: null,
-      models: [],
-    }
-
-    const comp = deriveTokenComposition(models, labels)
-    expect(comp.hasAnyData).toBe(true)
-    expect(comp.hasOtherSegment).toBe(true)
-    // 桶 0（null）与桶 1（total=0）留空；桶 2 有 input=600 -> 命中率 50%；桶 3 input=0 -> 命中率 null。
-    expect(comp.cacheHitRates).toEqual([null, null, 50, null])
-    const segByKey = new Map(comp.segments.map((s) => [s.key, s]))
-    expect(segByKey.get('uncachedInput')!.values).toEqual([null, null, 24, 0])
-    expect(segByKey.get('cacheRead')!.values).toEqual([null, null, 30, 0])
-    expect(segByKey.get('cacheWrite')!.values).toEqual([null, null, 6, 0])
-    expect(segByKey.get('nonReasoningOutput')!.values).toEqual([null, null, 20, 50])
-    expect(segByKey.get('reasoning')!.values).toEqual([null, null, 10, 50])
-    expect(segByKey.get('other')!.values).toEqual([null, null, 10, 0])
-
-    // deriveTokenCompositionDonut 仅保留非零分段。
+    // deriveTokenCompositionDonut 仅保留非零分段（供模型详情弹窗使用）。
     const donut = deriveTokenCompositionDonut(
       makeSummary({
         total_tokens: '1000',
@@ -658,6 +621,141 @@ describe('insights derive calculations', () => {
       ['nonReasoningOutput', '300', 30],
       ['reasoning', '100', 10],
     ])
+  })
+
+  it('derives 4 token profile ratios using BigInt sum-then-divide over complete buckets, keeping nulls/zero-denoms as gaps and excluding in-progress bucket from period totals', () => {
+    const models: ModelsResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-11-30',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+      partial: [false, false, false, false, true],
+      final: [true, true, true, false, false],
+      total: makeColumnar(5, {
+        // 桶 0：null；桶 1：分母全为 0；桶 2/3：权重悬殊的完整日；桶 4：今日进行中（极端数值不得污染本期值）。
+        total_tokens: [null, '0', '1000', '10000', '500000'],
+        input_tokens: [null, '0', '600', '9400', '400000'],
+        output_tokens: [null, '0', '400', '600', '100000'],
+        cache_read_tokens: [null, '0', '300', '9400', '0'],
+        reasoning_tokens: [null, '0', '200', '100', '100000'],
+        request_count: [null, '0', '10', '30', '1'],
+      }),
+      series: [],
+      other: null,
+      models: [],
+    }
+
+    const profile = deriveTokenProfile(models)
+    expect(profile.hasAnyData).toBe(true)
+    expect(profile.starts).toEqual(models.starts)
+    expect(profile.partial).toEqual(models.partial)
+    expect(profile.metrics.map((m) => m.key)).toEqual([
+      'cacheHitRate',
+      'avgTokensPerRequest',
+      'outputInputRatio',
+      'reasoningOutputRatio',
+    ])
+
+    const byKey = new Map(profile.metrics.map((m) => [m.key, m]))
+
+    // 1. 缓存命中率：完整日先求和 (300+9400)/(600+9400) = 97.0%（非日均值 75%），不含进行中桶的 0%。
+    const cacheHit = byKey.get('cacheHitRate')!
+    expect(cacheHit.values).toEqual([null, null, 50, 100, 0])
+    expect(cacheHit.periodValue).toBe(97)
+    expect(cacheHit.periodFormatted).toBe('97.0%')
+
+    // 2. 平均每次请求 Tokens：完整日 (1000+10000)/(10+30) = 275（非日均值 216.67），不含进行中桶 500K。
+    const avgTokens = byKey.get('avgTokensPerRequest')!
+    expect(avgTokens.values[0]).toBeNull()
+    expect(avgTokens.values[1]).toBeNull()
+    expect(avgTokens.values[2]).toBe(100)
+    expect(avgTokens.values[3]).toBeCloseTo(333.33, 2)
+    expect(avgTokens.values[4]).toBe(500000)
+    expect(avgTokens.bucketFormatted[4]).toBe('500.00 K')
+    expect(avgTokens.periodValue).toBe(275)
+    expect(avgTokens.periodFormatted).toBe('275')
+
+    // 3. 输出 / 输入：完整日 (400+600)/(600+9400) = 10.0%（非日均值 36.5%），不含进行中桶 25%。
+    const outIn = byKey.get('outputInputRatio')!
+    expect(outIn.values[0]).toBeNull()
+    expect(outIn.values[1]).toBeNull()
+    expect(outIn.values[2]).toBeCloseTo(66.666667, 4)
+    expect(outIn.values[3]).toBeCloseTo(6.382979, 4)
+    expect(outIn.values[4]).toBe(25)
+    expect(outIn.periodValue).toBe(10)
+    expect(outIn.periodFormatted).toBe('10.0%')
+
+    // 4. 推理占输出：完整日 (200+100)/(400+600) = 30.0%（非日均值 33.3%），不含进行中桶 100%。
+    const reasoningOut = byKey.get('reasoningOutputRatio')!
+    expect(reasoningOut.values[0]).toBeNull()
+    expect(reasoningOut.values[1]).toBeNull()
+    expect(reasoningOut.values[2]).toBe(50)
+    expect(reasoningOut.values[3]).toBeCloseTo(16.666667, 4)
+    expect(reasoningOut.values[4]).toBe(100)
+    expect(reasoningOut.periodValue).toBe(30)
+    expect(reasoningOut.periodFormatted).toBe('30.0%')
+
+    // 大整数 BigInt 求和与极小比例（~0.67%）、周桶、以及分母为 0 显示「—」验证。
+    const weekModels: ModelsResponse = {
+      ...models,
+      granularity: 'week',
+      starts: ['2026-11-16', '2026-11-23', '2026-11-30'],
+      partial: [false, false, true],
+      final: [true, false, false],
+      total: makeColumnar(3, {
+        total_tokens: [null, '1290000000000000', '100000'],
+        input_tokens: [null, '1281300000000000', '90000'],
+        output_tokens: [null, '8700000000000', '0'],
+        cache_read_tokens: [null, '1180000000000000', '0'],
+        reasoning_tokens: [null, '3500000000000', '0'],
+        request_count: [null, '10000000000', '0'],
+      }),
+    }
+    const weekProfile = deriveTokenProfile(weekModels)
+    const weekByKey = new Map(weekProfile.metrics.map((m) => [m.key, m]))
+    expect(weekProfile.starts).toEqual(['2026-11-16', '2026-11-23', '2026-11-30'])
+    expect(weekByKey.get('avgTokensPerRequest')!.periodFormatted).toBe('129.00 K')
+    expect(weekByKey.get('avgTokensPerRequest')!.values).toEqual([null, 129000, null])
+    expect(weekByKey.get('outputInputRatio')!.periodFormatted).toBe('0.68%')
+    expect(weekByKey.get('reasoningOutputRatio')!.values).toEqual([null, 40.229885, null])
+    expect(weekByKey.get('reasoningOutputRatio')!.periodFormatted).toBe('40.2%')
+
+    // 所有完整桶分母均为 0 时，本期数值全部显示「—」，且进行中桶仍保留折线点。
+    const onlyPartial: ModelsResponse = {
+      ...models,
+      starts: ['2026-12-01', '2026-12-02'],
+      partial: [false, true],
+      final: [false, false],
+      total: makeColumnar(2, {
+        total_tokens: ['0', '5000'],
+        input_tokens: ['0', '4000'],
+        output_tokens: ['0', '0'],
+        cache_read_tokens: ['0', '2000'],
+        reasoning_tokens: ['0', '0'],
+        request_count: ['0', '5'],
+      }),
+    }
+    const partialProfile = deriveTokenProfile(onlyPartial)
+    expect(partialProfile.hasAnyData).toBe(true)
+    for (const metric of partialProfile.metrics) {
+      expect(metric.periodValue).toBeNull()
+      expect(metric.periodFormatted).toBe('—')
+    }
+    expect(partialProfile.metrics[0].values).toEqual([null, 50])
+    expect(partialProfile.metrics[1].values).toEqual([null, 1000])
+    expect(partialProfile.metrics[2].values).toEqual([null, 0])
+    expect(partialProfile.metrics[3].values).toEqual([null, null])
+
+    expect(formatAdaptivePercent(null)).toBe('—')
+    expect(formatAdaptivePercent(0)).toBe('0.0%')
+    expect(formatAdaptivePercent(0.004)).toBe('0.004%')
+    expect(formatAdaptivePercent(0.674)).toBe('0.67%')
+    expect(formatAdaptivePercent(40.29)).toBe('40.3%')
+    expect(formatAdaptivePercent(125.4)).toBe('125.4%')
   })
 
   it('aggregates cache savings without intermediate rounding, tracks missing cache pricing, and renders dash when none are priced', () => {

@@ -14,7 +14,7 @@ import { KpiSection } from './sections/KpiSection'
 import { ModelDetailDialog } from './sections/ModelDetailDialog'
 import { ModelRankingSection } from './sections/ModelRankingSection'
 import { PeriodShareSection } from './sections/PeriodShareSection'
-import { TokenCompositionSection } from './sections/TokenCompositionSection'
+import { TokenProfileSection } from './sections/TokenProfileSection'
 import { TopModelsSection } from './sections/TopModelsSection'
 import { useInsightsModels, useInsightsOverview } from './useInsightsData'
 import '../styles/app.css'
@@ -313,7 +313,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
           onSelectModel={handleSelectModel}
         />
 
-        <TokenCompositionSection
+        <TokenProfileSection
           models={modelsResult.data}
           granularity={activeSelection.granularity}
           loading={modelsResult.loading}

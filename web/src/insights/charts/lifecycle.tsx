@@ -2,7 +2,6 @@ import './registry'
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   Bar as NativeBar,
-  Chart as NativeChart,
   Doughnut as NativeDoughnut,
   Line as NativeLine,
   type ChartProps,
@@ -134,16 +133,4 @@ export function InsightsLine({ animationKey, visualKey = '', options, plugins, c
 export function InsightsDoughnut({ animationKey, visualKey = '', options, plugins, chartRef, ...rest }: InsightsChartProps<'doughnut'>) {
   const lifecycle = useLifecycleProps<'doughnut'>(animationKey, visualKey, options, plugins)
   return <NativeDoughnut ref={chartRef} {...rest} {...lifecycle} />
-}
-
-export function InsightsCombo({
-  animationKey,
-  visualKey = '',
-  options,
-  plugins,
-  chartRef,
-  ...rest
-}: InsightsChartProps<'bar' | 'line'>) {
-  const lifecycle = useLifecycleProps<'bar' | 'line'>(animationKey, visualKey, options, plugins)
-  return <NativeChart type="bar" ref={chartRef} {...rest} {...lifecycle} />
 }

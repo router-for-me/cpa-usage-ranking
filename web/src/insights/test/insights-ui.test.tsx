@@ -10,7 +10,7 @@ const chartMocks = vi.hoisted(() => ({
   barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
   comboCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
   doughnutCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
-  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
 }))
 
 vi.mock('react-chartjs-2', () => ({
@@ -43,6 +43,7 @@ vi.mock('react-chartjs-2', () => ({
       data: props.data,
       options: props.options ?? {},
       updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
     })
     return <canvas data-testid="insights-sparkline-canvas" aria-label={props['aria-label']} />
   },
@@ -421,7 +422,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(successRateCard).toHaveClass('insights-kpi-card--compact')
     expect(successRateCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('Today 100.00%')
     expect(successRateCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 100.00%')
-    expect(screen.getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
+    expect(within(kpiSection).getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
 
     // ② Top Models 不再显示「半透明柱」说明小标签与面板副标题。
     const topModelsCard = screen.getByRole('heading', { name: 'Top Models' }).closest('.insights-top-models-card') as HTMLElement
@@ -429,24 +430,44 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(topModelsCard.querySelector('.insights-panel-sub')).toBeNull()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
 
-    // ⑥ Token 构成 + 缓存节省卡（1 个模型有缓存价 $1.50，2 个缺价模型以金额右侧圆点提示）。
-    const compositionSection = screen.getByRole('heading', { name: 'Token Composition' }).closest('.insights-composition-grid') as HTMLElement
-    expect(within(compositionSection).getByText('Translucent bar: today (in progress)')).toBeVisible()
-    expect(within(compositionSection).getByTestId('insights-combo-canvas')).toBeVisible()
-    expect(within(compositionSection).getByText('$1.50')).toBeVisible()
-    expect(compositionSection.querySelector('.insights-savings-note')).toBeNull()
-    const missingHintBtn = within(compositionSection).getByRole('button', {
+    // ⑥ Token 结构：4 张比例趋势小折线图与本期完整日数值、读屏摘要，旧 100% 堆叠图已移除。
+    const profileSection = screen.getByRole('heading', { name: 'Token Profile' }).closest('.insights-composition-grid') as HTMLElement
+    expect(within(profileSection).getByText('Daily trends · Last 30 days + today')).toBeVisible()
+    expect(within(profileSection).queryByTestId('insights-combo-canvas')).not.toBeInTheDocument()
+    expect(within(profileSection).queryByRole('heading', { name: 'Token Composition' })).not.toBeInTheDocument()
+
+    const profileCard = profileSection.querySelector('.insights-profile-card') as HTMLElement
+    expect(within(profileCard).getAllByTestId('insights-sparkline-canvas')).toHaveLength(4)
+
+    const hitTile = profileCard.querySelector('[data-profile-metric="cacheHitRate"]') as HTMLElement
+    expect(within(hitTile).getByText('Cache Hit Rate')).toBeVisible()
+    expect(within(hitTile).getByText('40.0%')).toBeVisible()
+    expect(within(hitTile).getByText('Cache Hit Rate: 40.0%')).toBeInTheDocument()
+
+    const avgTile = profileCard.querySelector('[data-profile-metric="avgTokensPerRequest"]') as HTMLElement
+    expect(within(avgTile).getByText('Avg Tokens / Request')).toBeVisible()
+    expect(within(avgTile).getByText('10.00 K')).toBeVisible()
+    expect(within(avgTile).getByText('Avg Tokens / Request: 10.00 K')).toBeInTheDocument()
+
+    const outInTile = profileCard.querySelector('[data-profile-metric="outputInputRatio"]') as HTMLElement
+    expect(within(outInTile).getByText('Output / Input')).toBeVisible()
+    expect(within(outInTile).getByText('42.9%')).toBeVisible()
+    expect(within(outInTile).getByText('Output / Input: 42.9%')).toBeInTheDocument()
+
+    const reasoningTile = profileCard.querySelector('[data-profile-metric="reasoningOutputRatio"]') as HTMLElement
+    expect(within(reasoningTile).getByText('Reasoning / Output')).toBeVisible()
+    expect(within(reasoningTile).getByText('33.3%')).toBeVisible()
+    expect(within(reasoningTile).getByText('Reasoning / Output: 33.3%')).toBeInTheDocument()
+
+    expect(within(profileSection).getByText('$1.50')).toBeVisible()
+    expect(profileSection.querySelector('.insights-savings-note')).toBeNull()
+    const missingHintBtn = within(profileSection).getByRole('button', {
       name: 'Excludes 2 models missing cache pricing',
     })
     expect(missingHintBtn).toHaveAttribute('aria-expanded', 'false')
-    expect(within(compositionSection).getByRole('tooltip')).toHaveTextContent(
+    expect(within(profileSection).getByRole('tooltip')).toHaveTextContent(
       'Excludes 2 models missing cache pricing',
     )
-    expect(
-      within(compositionSection).getByText(
-        '100% stacked token composition chart with cache hit rate overlay. Complete-day cache hit rate 35.3%; estimated cache savings $1.50.',
-      ),
-    ).toBeInTheDocument()
 
     // ④ 本期份额：中心显示完整日总量（1.00 M，不含今日的 100 K）。
     const shareCard = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card') as HTMLElement
@@ -561,7 +582,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       ])
     })
 
-    // 切换到「全部」（granularity=week）：重新请求，且排行表环比恒为「—」。
+    // 切换到「全部」（granularity=week）：重新请求，⑥ 切换周桶副标题，且排行表环比恒为「—」。
     await user.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=requests')
@@ -573,6 +594,13 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         expect(cells[4]).toHaveTextContent('—')
       }
     })
+    // ⑥ 切换到「全部」后 4 张比例小图均使用周桶横轴。
+    const recentProfileCalls = chartMocks.lineCalls.filter((c) => c.ariaLabel?.endsWith('trend chart')).slice(-4)
+    expect(recentProfileCalls).toHaveLength(4)
+    for (const call of recentProfileCalls) {
+      expect(call.data.labels).toEqual(['11-16', '11-23', '11-30*'])
+    }
+    expect(chartMocks.comboCalls).toHaveLength(0)
 
     // 60s 内切回「30 天」直接复用缓存，零新增请求。
     const countBeforeReturn = modelRequests.length
@@ -769,7 +797,12 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(zhSuccessCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：100.00%')
     expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
-    expect(screen.getByRole('heading', { name: 'Token 构成' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Token 结构' })).toBeVisible()
+    expect(screen.getByText('每天趋势 · 近 30 天 + 今天')).toBeVisible()
+    expect(screen.getByText('缓存命中率：40.0%')).toBeInTheDocument()
+    expect(screen.getByText('平均每次请求 Tokens：10.00 K')).toBeInTheDocument()
+    expect(screen.getByText('输出 / 输入：42.9%')).toBeInTheDocument()
+    expect(screen.getByText('推理占输出：33.3%')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '缓存节省' })).toBeVisible()
     expect(screen.getByRole('button', { name: '不含 2 个缺少缓存价格的模型' })).toBeVisible()
     expect(screen.getByRole('tooltip')).toHaveTextContent('不含 2 个缺少缓存价格的模型')

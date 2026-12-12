@@ -3,15 +3,15 @@ import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { InsightsGranularity, ModelsResponse } from '../api'
-import { TokenCompositionChart } from '../charts/TokenCompositionChart'
+import { TokenProfileChart } from '../charts/TokenProfileChart'
 import {
   deriveCacheSavingsSummary,
-  deriveTokenComposition,
+  deriveTokenProfile,
   formatPercent,
 } from '../derive'
-import type { TokenSegmentKey } from '../palette'
+import type { TokenProfileMetricKey } from '../palette'
 
-export interface TokenCompositionSectionProps {
+export interface TokenProfileSectionProps {
   models: ModelsResponse | null
   granularity: InsightsGranularity
   loading: boolean
@@ -26,28 +26,23 @@ function exactSignedCurrency(raw: string, locale: 'en' | 'zh'): string {
   return exactMetric(raw, 'currency', locale)
 }
 
-export const TokenCompositionSection = memo(function TokenCompositionSection({
+export const TokenProfileSection = memo(function TokenProfileSection({
   models,
   granularity,
   loading,
   error,
   onRetry,
-}: TokenCompositionSectionProps) {
+}: TokenProfileSectionProps) {
   const { locale, m } = useI18n()
 
-  const segmentLabels = useMemo<Record<TokenSegmentKey, string>>(() => ({
-    uncachedInput: m.insights.segUncachedInput,
-    cacheRead: m.insights.segCacheRead,
-    cacheWrite: m.insights.segCacheWrite,
-    nonReasoningOutput: m.insights.segNonReasoningOutput,
-    reasoning: m.insights.segReasoning,
-    other: m.insights.segOther,
+  const metricLabels = useMemo<Record<TokenProfileMetricKey, string>>(() => ({
+    cacheHitRate: m.insights.tokenProfileCacheHit,
+    avgTokensPerRequest: m.insights.tokenProfileAvgTokens,
+    outputInputRatio: m.insights.tokenProfileOutputInput,
+    reasoningOutputRatio: m.insights.tokenProfileReasoningOutput,
   }), [m.insights])
 
-  const chartData = useMemo(
-    () => deriveTokenComposition(models, segmentLabels),
-    [models, segmentLabels],
-  )
+  const profileData = useMemo(() => deriveTokenProfile(models), [models])
   const savings = useMemo(() => deriveCacheSavingsSummary(models), [models])
   const [hintOpen, setHintOpen] = useState(false)
   const hintRef = useRef<HTMLSpanElement | null>(null)
@@ -74,31 +69,30 @@ export const TokenCompositionSection = memo(function TokenCompositionSection({
   }, [isHintOpen])
 
   const dataGranularity = models?.granularity ?? granularity
-  const compositionSubtitle = dataGranularity === 'week'
-    ? m.insights.compositionSubWeek
-    : m.insights.compositionSubDay
+  const profileSubtitle = dataGranularity === 'week'
+    ? m.insights.tokenProfileSubWeek
+    : m.insights.tokenProfileSubDay
   const savingsSubtitle = dataGranularity === 'week'
     ? m.insights.savingsSubWeek
     : m.insights.savingsSubDay
-  const hasPartialBucket = chartData.partial.some(Boolean)
-  const partialNote = dataGranularity === 'week' ? m.insights.partialBadgeWeek : m.insights.partialBadgeDay
-  const inProgressLabel = dataGranularity === 'week' ? m.insights.weekInProgress : m.insights.todayInProgress
+  const inProgressLabel = dataGranularity === 'week'
+    ? m.insights.weekInProgress
+    : m.insights.todayInProgress
   // ⑥ 不随 rank_by 变化，仅在粒度或快照更新时重播入场动画。
-  const animationKey = models ? `composition:${models.granularity}:${models.generated_at}` : 'composition:empty'
-  const hitRateText = savings.cacheHitRate !== null ? formatPercent(savings.cacheHitRate, 1) : null
+  const animationKey = models ? `profile:${models.granularity}:${models.generated_at}` : 'profile:empty'
   const totalModelsCount = savings.pricedCount + savings.missingCount
   const missingNote = savings.missingCount > 0 ? m.insights.savingsMissingNote(savings.missingCount) : null
 
   return (
     <section
       className="insights-composition-grid"
-      aria-labelledby="insights-composition-title"
+      aria-labelledby="insights-profile-title"
     >
-      <SpotlightCard className="insights-panel insights-composition-card">
+      <SpotlightCard className="insights-panel insights-profile-card">
         <div className="insights-panel-head insights-panel-head--compact">
           <div className="insights-panel-copy">
-            <h2 id="insights-composition-title">{m.insights.compositionTitle}</h2>
-            <p className="insights-panel-sub">{compositionSubtitle}</p>
+            <h2 id="insights-profile-title">{m.insights.tokenProfileTitle}</h2>
+            <p className="insights-panel-sub">{profileSubtitle}</p>
           </div>
         </div>
 
@@ -109,38 +103,52 @@ export const TokenCompositionSection = memo(function TokenCompositionSection({
               {m.insights.retryButton}
             </button>
           </div>
-        ) : chartData.hasAnyData ? (
+        ) : profileData.hasAnyData ? (
           <div className="insights-panel-body">
-            <p className="sr-only">
-              {m.insights.compositionSummary(chartData.hasAnyData, hitRateText, savings.formatted)}
-            </p>
-            {hasPartialBucket && (
-              <div className="insights-partial-note">
-                <span className="insights-partial-swatch" aria-hidden="true" />
-                <span>{partialNote}</span>
-              </div>
-            )}
-            <div className="insights-chart-scope">
-              <TokenCompositionChart
-                chartData={chartData}
-                granularity={dataGranularity}
-                animationKey={animationKey}
-                visualKey={locale}
-                inProgressLabel={inProgressLabel}
-                totalLabel={m.insights.tooltipTotal}
-                cacheHitLabel={m.insights.cacheHitRateLabel}
-                ariaLabel={m.insights.compositionAria}
-                legendAriaLabel={m.insights.compositionLegendAria}
-              />
+            <div className="insights-profile-grid">
+              {profileData.metrics.map((metric) => {
+                const label = metricLabels[metric.key]
+                const exactTitle = metric.kind === 'count' && metric.periodExactRaw !== null
+                  ? exactMetric(metric.periodExactRaw, 'count', locale)
+                  : undefined
+                return (
+                  <article
+                    key={metric.key}
+                    className="insights-profile-tile"
+                    data-profile-metric={metric.key}
+                  >
+                    <div className="insights-profile-head">
+                      <h3 className="insights-profile-label">{label}</h3>
+                      <strong
+                        className={`insights-profile-value${metric.periodValue === null ? ' is-empty' : ''}`}
+                        title={exactTitle}
+                      >
+                        {metric.periodFormatted}
+                      </strong>
+                    </div>
+                    <p className="sr-only">
+                      {m.insights.tokenProfileMetricSummary(label, metric.periodFormatted)}
+                    </p>
+                    <TokenProfileChart
+                      starts={profileData.starts}
+                      partial={profileData.partial}
+                      metric={metric}
+                      granularity={dataGranularity}
+                      animationKey={animationKey}
+                      visualKey={locale}
+                      label={label}
+                      inProgressLabel={inProgressLabel}
+                      ariaLabel={m.insights.tokenProfileChartAria(label)}
+                    />
+                  </article>
+                )
+              })}
             </div>
           </div>
         ) : !loading && !error && models ? (
           <div className="insights-card-empty">
-            <p className="sr-only">
-              {m.insights.compositionSummary(false, null, savings.formatted)}
-            </p>
-            <h3>{m.insights.compositionEmptyTitle}</h3>
-            <p>{m.insights.compositionEmptyDetail}</p>
+            <h3>{m.insights.tokenProfileEmptyTitle}</h3>
+            <p>{m.insights.tokenProfileEmptyDetail}</p>
           </div>
         ) : (
           <div className="insights-chart-placeholder" aria-hidden="true" />

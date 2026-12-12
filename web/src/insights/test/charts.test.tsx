@@ -4,8 +4,14 @@ import { Chart as ChartJS, type BarElement, type ChartOptions, type Plugin, type
 import { useEffect, type Ref } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
-import { computeLogAxisMin, computeTickStep, formatAxisNumber, formatBucketTitle } from '../charts/theme'
-import type { TokenCompositionData, TopModelsChartData } from '../derive'
+import {
+  computeLogAxisMin,
+  computeTickStep,
+  formatAxisNumber,
+  formatBucketTitle,
+  formatRatioAxisPercent,
+} from '../charts/theme'
+import type { TokenProfileMetric, TopModelsChartData } from '../derive'
 
 type MockChartInstance = {
   data: { datasets: unknown[] }
@@ -17,24 +23,11 @@ type MockChartInstance = {
 
 const captured = vi.hoisted(() => ({
   calls: [] as Array<{ options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
-  comboCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
   barChart: null as MockChartInstance | null,
 }))
 
 vi.mock('react-chartjs-2', () => ({
-  Chart: (props: {
-    data?: Record<string, unknown>
-    options?: Record<string, unknown>
-    updateMode?: unknown
-    'aria-label'?: string
-  }) => {
-    captured.comboCalls.push({
-      data: props.data ?? {},
-      options: props.options ?? {},
-      updateMode: props.updateMode,
-    })
-    return <canvas data-testid="mock-combo" aria-label={props['aria-label']} />
-  },
   Bar: (props: {
     ref?: Ref<unknown>
     data?: { datasets?: unknown[] }
@@ -80,13 +73,26 @@ vi.mock('react-chartjs-2', () => ({
     }
     return <canvas data-testid="mock-bar" />
   },
-  Line: () => <canvas data-testid="mock-line" />,
+  Line: (props: {
+    data?: Record<string, unknown>
+    options?: Record<string, unknown>
+    updateMode?: unknown
+    'aria-label'?: string
+  }) => {
+    captured.lineCalls.push({
+      data: props.data ?? {},
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
+    })
+    return <canvas data-testid="mock-line" aria-label={props['aria-label']} />
+  },
   Doughnut: () => <canvas data-testid="mock-doughnut" />,
 }))
 
 import { InsightsBar } from '../charts/lifecycle'
 import { StackedBar } from '../charts/StackedBar'
-import { TokenCompositionChart } from '../charts/TokenCompositionChart'
+import { TokenProfileChart } from '../charts/TokenProfileChart'
 
 function createStubCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
@@ -148,7 +154,7 @@ function createStubCanvas(): HTMLCanvasElement {
 
 afterEach(() => {
   captured.calls.length = 0
-  captured.comboCalls.length = 0
+  captured.lineCalls.length = 0
   captured.barChart = null
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -945,166 +951,153 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(captured.barChart!.isDatasetVisible(1)).toBe(true)
   })
 
-  it('configures TokenCompositionChart with 100% left stacked bar, right-axis cache hit line, partial styling, and tooltip', () => {
-    const sampleData: TokenCompositionData = {
-      starts: ['2026-11-30', '2026-12-01', '2026-12-02'],
-      partial: [false, false, true],
-      segments: [
-        { key: 'uncachedInput', label: 'Uncached Input', color: '#3b82f6', values: [null, 30, 50], rawValues: [null, '300', '250'], hasPositive: true },
-        { key: 'cacheRead', label: 'Cache Read', color: '#06b6d4', values: [null, 20, 0], rawValues: [null, '200', '0'], hasPositive: true },
-        { key: 'cacheWrite', label: 'Cache Write', color: '#14b8a6', values: [null, 10, 0], rawValues: [null, '100', '0'], hasPositive: true },
-        { key: 'nonReasoningOutput', label: 'Non-reasoning Output', color: '#7c3aed', values: [null, 20, 50], rawValues: [null, '200', '250'], hasPositive: true },
-        { key: 'reasoning', label: 'Reasoning', color: '#f59e0b', values: [null, 10, 0], rawValues: [null, '100', '0'], hasPositive: true },
-        { key: 'other', label: 'Other', color: '#94a3b8', values: [null, 10, 0], rawValues: [null, '100', '0'], hasPositive: true },
-      ],
-      hasOtherSegment: true,
-      cacheHitRates: [null, 33.33, 0],
-      bucketTotalsRaw: [null, '1000', '500'],
-      hasAnyData: true,
+  it('configures TokenProfileChart with independent non-zero y-axis, gap-breaking nulls, hollow in-progress point, and adaptive tick labels', () => {
+    const ratioMetric: TokenProfileMetric = {
+      key: 'outputInputRatio',
+      kind: 'percent',
+      color: '#3b82f6',
+      boundedPercent: false,
+      periodValue: 0.67,
+      periodExactRaw: null,
+      periodFormatted: '0.67%',
+      values: [null, 0.62, null, 0.71, 0.65],
+      bucketFormatted: [null, '0.62%', null, '0.71%', '0.65%'],
+    }
+    const avgMetric: TokenProfileMetric = {
+      key: 'avgTokensPerRequest',
+      kind: 'count',
+      color: '#7c3aed',
+      boundedPercent: false,
+      periodValue: 129032.26,
+      periodExactRaw: '129032',
+      periodFormatted: '129.03 K',
+      values: [null, 125000, null, 132000, 129000],
+      bucketFormatted: [null, '125.00 K', null, '132.00 K', '129.00 K'],
     }
 
-    render(
-      <TokenCompositionChart
-        chartData={sampleData}
+    const { rerender } = render(
+      <TokenProfileChart
+        starts={['2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']}
+        partial={[false, false, false, false, true]}
+        metric={ratioMetric}
         granularity="day"
-        animationKey="composition:day:t1"
+        animationKey="profile:day:t1"
         visualKey="en"
+        label="Output / Input"
         inProgressLabel="Today · In progress"
-        totalLabel="Total"
-        cacheHitLabel="Cache Hit Rate"
-        ariaLabel="Token composition chart"
-        legendAriaLabel="Token composition legend"
+        ariaLabel="Output / Input trend chart"
       />,
     )
 
-    const call = captured.comboCalls.at(-1)!
-    const datasets = call.data.datasets as Array<{
-      type: string
-      yAxisID: string
-      label: string
-      backgroundColor?: string[] | string
+    const pctCall = captured.lineCalls.at(-1)!
+    expect(pctCall.data.labels).toEqual(['11-28', '11-29', '11-30', '12-01', '12-02*'])
+    const pctDataset = (pctCall.data.datasets as Array<{
       data: (number | null)[]
-    }>
-    expect(datasets).toHaveLength(7)
-    expect(datasets[0].type).toBe('line')
-    expect(datasets[0].yAxisID).toBe('y1')
-    expect(datasets[0].data).toEqual([null, 33.33, 0])
+      spanGaps: boolean
+      pointRadius: number[]
+      pointBackgroundColor: string[]
+      pointBorderWidth: number[]
+    }>)[0]
+    expect(pctDataset.data).toEqual([null, 0.62, null, 0.71, 0.65])
+    expect(pctDataset.spanGaps).toBe(false)
+    // 空桶无点，进行中桶沿用弹窗折线的空心加粗圆点样式。
+    expect(pctDataset.pointRadius).toEqual([0, 2, 0, 2, 3.5])
+    expect(pctDataset.pointBackgroundColor[3]).toBe('#3b82f6')
+    expect(pctDataset.pointBackgroundColor[4]).toBe('#ffffff')
+    expect(pctDataset.pointBorderWidth[3]).toBe(1.5)
+    expect(pctDataset.pointBorderWidth[4]).toBe(2)
 
-    for (let i = 1; i < datasets.length; i++) {
-      expect(datasets[i].type).toBe('bar')
-      expect(datasets[i].yAxisID).toBe('y')
-      const bg = datasets[i].backgroundColor as string[]
-      // 最后一桶半透明（0.42），完整桶不透明（0.88）。
-      expect(bg[1]).toContain('0.88')
-      expect(bg[2]).toContain('0.42')
-    }
+    const pctY = (pctCall.options.scales as {
+      y: {
+        beginAtZero: boolean
+        ticks: { maxTicksLimit: number; callback: (v: number, i: number, ticks: { value: number }[]) => string }
+      }
+    }).y
+    expect(pctY.beginAtZero).toBe(false)
+    expect(pctY.ticks.maxTicksLimit).toBe(4)
+    const smallPctTicks = [0.6, 0.65, 0.7, 0.75].map((value) => ({ value }))
+    expect(smallPctTicks.map((t, i) => pctY.ticks.callback(t.value, i, smallPctTicks))).toEqual([
+      '0.6%',
+      '0.65%',
+      '0.7%',
+      '0.75%',
+    ])
+    expect(formatRatioAxisPercent(91.5, 0.5)).toBe('91.5%')
+    expect(formatRatioAxisPercent(40, 10)).toBe('40%')
 
-    const scales = call.options.scales as {
-      y: { min: number; max: number; position: string; stacked: boolean }
-      y1: { min: number; max: number; position: string; stacked: boolean }
-    }
-    expect(scales.y).toMatchObject({ position: 'left', stacked: true, min: 0, max: 100 })
-    expect(scales.y1).toMatchObject({ position: 'right', stacked: false, min: 0, max: 100 })
-
-    const tooltip = (call.options.plugins as {
+    const pctTooltip = (pctCall.options.plugins as {
       tooltip: {
-        filter: (item: TooltipItem<'bar' | 'line'>) => boolean
-        itemSort: (a: TooltipItem<'bar' | 'line'>, b: TooltipItem<'bar' | 'line'>) => number
         callbacks: {
-          title: (items: TooltipItem<'bar' | 'line'>[]) => string
-          label: (item: TooltipItem<'bar' | 'line'>) => string
-          footer: (items: TooltipItem<'bar' | 'line'>[]) => string
+          title: (items: TooltipItem<'line'>[]) => string
+          label: (item: TooltipItem<'line'>) => string
         }
       }
     }).tooltip
+    const partialItem = { dataIndex: 4, parsed: { y: 0.65 } } as TooltipItem<'line'>
+    const completeItem = { dataIndex: 1, parsed: { y: 0.62 } } as TooltipItem<'line'>
+    expect(pctTooltip.callbacks.title([partialItem])).toBe('2026-12-02 UTC · Today · In progress')
+    expect(pctTooltip.callbacks.title([completeItem])).toBe('2026-11-29 UTC')
+    expect(pctTooltip.callbacks.label(partialItem)).toBe(' Output / Input: 0.65%')
 
-    const hitLineZero = { dataIndex: 2, datasetIndex: 0, parsed: { y: 0 }, dataset: { label: 'Cache Hit Rate' } } as TooltipItem<'bar' | 'line'>
-    const barZero = { dataIndex: 2, datasetIndex: 2, parsed: { y: 0 }, dataset: { label: 'Cache Read' } } as TooltipItem<'bar' | 'line'>
-    const barPos = { dataIndex: 1, datasetIndex: 1, parsed: { y: 30 }, dataset: { label: 'Uncached Input' } } as TooltipItem<'bar' | 'line'>
-    const hitLinePos = { dataIndex: 1, datasetIndex: 0, parsed: { y: 33.33 }, dataset: { label: 'Cache Hit Rate' } } as TooltipItem<'bar' | 'line'>
-
-    // 命中率为 0% 时仍展示，0% 的堆叠分段过滤掉。
-    expect(tooltip.filter(hitLineZero)).toBe(true)
-    expect(tooltip.filter(barZero)).toBe(false)
-    // 命中率折线排在堆叠分段之后。
-    expect(tooltip.itemSort(hitLinePos, barPos)).toBeGreaterThan(0)
-    expect(tooltip.callbacks.title([hitLineZero])).toBe('2026-12-02 UTC · Today · In progress')
-    expect(tooltip.callbacks.label(hitLinePos)).toBe(' Cache Hit Rate: 33.3%')
-    expect(tooltip.callbacks.label(barPos)).toBe(' Uncached Input: 30.0% (300)')
-    expect(tooltip.callbacks.footer([barPos])).toBe('Total: 1.00 K')
-
-    // 图例列出所有可见分段 + 缓存命中率折线。
-    const legend = screen.getByRole('list', { name: 'Token composition legend' })
-    expect(within(legend).getByText('Uncached Input')).toBeVisible()
-    expect(within(legend).getByText('Other')).toBeVisible()
-    expect(within(legend).getByText('Cache Hit Rate')).toBeVisible()
-  })
-
-  it('includes tiny non-zero segments in TokenCompositionChart tooltip, sorts by raw count, and formats as <0.1%', () => {
-    const tinyData: TokenCompositionData = {
-      starts: ['2026-12-01'],
-      partial: [false],
-      segments: [
-        { key: 'uncachedInput', label: 'Uncached Input', color: '#3b82f6', values: [99.995], rawValues: ['999950'], hasPositive: true },
-        { key: 'cacheRead', label: 'Cache Read', color: '#06b6d4', values: [0], rawValues: ['0'], hasPositive: false },
-        { key: 'cacheWrite', label: 'Cache Write', color: '#14b8a6', values: [0.004], rawValues: ['40'], hasPositive: true },
-        { key: 'nonReasoningOutput', label: 'Non-reasoning Output', color: '#7c3aed', values: [0], rawValues: ['0'], hasPositive: false },
-        { key: 'reasoning', label: 'Reasoning', color: '#f59e0b', values: [0.001], rawValues: ['10'], hasPositive: true },
-        { key: 'other', label: 'Other', color: '#94a3b8', values: [0], rawValues: ['0'], hasPositive: false },
-      ],
-      hasOtherSegment: false,
-      cacheHitRates: [0],
-      bucketTotalsRaw: ['1000000'],
-      hasAnyData: true,
-    }
-
-    render(
-      <TokenCompositionChart
-        chartData={tinyData}
-        granularity="day"
-        animationKey="composition:day:tiny"
+    // 平均每次请求 Tokens 使用数量格式纵轴（例如 129K）与完整周标题。
+    rerender(
+      <TokenProfileChart
+        starts={['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']}
+        partial={[false, false, false, false, true]}
+        metric={avgMetric}
+        granularity="week"
+        animationKey="profile:week:t2"
         visualKey="en"
-        inProgressLabel="Today"
-        totalLabel="Total"
-        cacheHitLabel="Cache Hit Rate"
-        ariaLabel="Token composition chart"
-        legendAriaLabel="Token composition legend"
+        label="Avg Tokens / Request"
+        inProgressLabel="This week · In progress"
+        ariaLabel="Avg Tokens / Request trend chart"
       />,
     )
 
-    const call = captured.comboCalls.at(-1)!
-    const tooltip = (call.options.plugins as {
+    const countCall = captured.lineCalls.at(-1)!
+    const countY = (countCall.options.scales as {
+      y: {
+        beginAtZero: boolean
+        ticks: { callback: (v: number, i: number, ticks: { value: number }[]) => string }
+      }
+    }).y
+    expect(countY.beginAtZero).toBe(false)
+    const countTicks = [125_000, 129_000, 133_000].map((value) => ({ value }))
+    expect(countTicks.map((t, i) => countY.ticks.callback(t.value, i, countTicks))).toEqual([
+      '125K',
+      '129K',
+      '133K',
+    ])
+    const countTooltip = (countCall.options.plugins as {
       tooltip: {
-        filter: (item: TooltipItem<'bar' | 'line'>) => boolean
-        itemSort: (a: TooltipItem<'bar' | 'line'>, b: TooltipItem<'bar' | 'line'>) => number
         callbacks: {
-          label: (item: TooltipItem<'bar' | 'line'>) => string
+          title: (items: TooltipItem<'line'>[]) => string
+          label: (item: TooltipItem<'line'>) => string
         }
       }
     }).tooltip
+    const weekPartial = { dataIndex: 4, parsed: { y: 129000 } } as TooltipItem<'line'>
+    expect(countTooltip.callbacks.title([weekPartial])).toBe('2026-11-30 – 2026-12-06 UTC · This week · In progress')
+    expect(countTooltip.callbacks.label(weekPartial)).toBe(' Avg Tokens / Request: 129.00 K')
 
-    // visibleSegments 不含 other（hasOtherSegment=false）：
-    // datasetIndex 0 = 命中率折线, 1 = uncachedInput, 2 = cacheRead(0), 3 = cacheWrite(40), 4 = nonReasoningOutput(0), 5 = reasoning(10)
-    const uncachedItem = { dataIndex: 0, datasetIndex: 1, parsed: { y: 99.995 }, dataset: { label: 'Uncached Input' } } as TooltipItem<'bar' | 'line'>
-    const cacheReadZero = { dataIndex: 0, datasetIndex: 2, parsed: { y: 0 }, dataset: { label: 'Cache Read' } } as TooltipItem<'bar' | 'line'>
-    const cacheWriteTiny = { dataIndex: 0, datasetIndex: 3, parsed: { y: 0.004 }, dataset: { label: 'Cache Write' } } as TooltipItem<'bar' | 'line'>
-    const reasoningTiny = { dataIndex: 0, datasetIndex: 5, parsed: { y: 0.001 }, dataset: { label: 'Reasoning' } } as TooltipItem<'bar' | 'line'>
-
-    // 原始计数 > 0 的极小分段保留在提示框中，原始计数为 0 的分段被过滤。
-    expect(tooltip.filter(uncachedItem)).toBe(true)
-    expect(tooltip.filter(cacheWriteTiny)).toBe(true)
-    expect(tooltip.filter(reasoningTiny)).toBe(true)
-    expect(tooltip.filter(cacheReadZero)).toBe(false)
-
-    // 按原始计数降序排列（40 排在 10 之前，即使 parsed.y 都极小或被传入 0）。
-    expect(tooltip.itemSort(cacheWriteTiny, reasoningTiny)).toBeLessThan(0)
-    expect(tooltip.itemSort(reasoningTiny, cacheWriteTiny)).toBeGreaterThan(0)
-    const cacheWriteRoundedZero = { dataIndex: 0, datasetIndex: 3, parsed: { y: 0 }, dataset: { label: 'Cache Write' } } as TooltipItem<'bar' | 'line'>
-    expect(tooltip.filter(cacheWriteRoundedZero)).toBe(true)
-    expect(tooltip.callbacks.label(cacheWriteRoundedZero)).toBe(' Cache Write: <0.1% (40)')
-
-    // 极小占比显示 <0.1%，而非 0.0% 或 0%。
-    expect(tooltip.callbacks.label(cacheWriteTiny)).toBe(' Cache Write: <0.1% (40)')
-    expect(tooltip.callbacks.label(reasoningTiny)).toBe(' Reasoning: <0.1% (10)')
+    // 真实 Chart.js 实例验证：0.62%–0.71% 纵轴不强从 0 起步，且生成 3–4 个不重复刻度。
+    ensureInsightsChartsRegistered()
+    const pctCanvas = createStubCanvas()
+    const pctChart = new ChartJS(pctCanvas, {
+      type: 'line',
+      data: pctCall.data as { labels: string[]; datasets: { data: (number | null)[] }[] },
+      options: { ...(pctCall.options as ChartOptions<'line'>), responsive: false, maintainAspectRatio: false, animation: false },
+    })
+    try {
+      const yScale = pctChart.scales.y
+      const labels = yScale.ticks.map((t) => t.label).filter(Boolean)
+      expect(yScale.min).toBeGreaterThan(0)
+      expect(yScale.max).toBeLessThan(1)
+      expect(labels.length).toBeGreaterThanOrEqual(3)
+      expect(labels.length).toBeLessThanOrEqual(4)
+      expect(new Set(labels).size).toBe(labels.length)
+    } finally {
+      pctChart.destroy()
+    }
   })
 })
