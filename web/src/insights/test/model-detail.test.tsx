@@ -492,4 +492,130 @@ describe('Insights ModelDetailDialog', () => {
     expect(lineCall.options.animation).toBe(false)
     expect(lineCall.updateMode).toBe('none')
   })
+
+  it('moves focus to the active page granularity button when closing after the opened row disappears', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models/')) {
+        const parsed = new URL(url, 'http://localhost')
+        const modelName = decodeURIComponent(parsed.pathname.slice('/v1/insights/models/'.length))
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeModelDetailFixture(modelName, gran)))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        // model-legacy 仅出现在「全部」视图中，切回「30 天」后排行表不再有该行。
+        const names = gran === 'week' ? ['model-alpha', 'model-legacy'] : ['model-alpha']
+        return Promise.resolve(jsonResponse(makeModelsFixture(gran, names)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    render(
+      <SessionProvider>
+        <InsightsApp />
+      </SessionProvider>,
+    )
+
+    // 先切到「All」，打开仅在全部视图存在的 model-legacy 弹窗。
+    await screen.findByRole('table')
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    const legacyBtn = await screen.findByRole('button', { name: 'Inspect model-legacy details' })
+    await user.click(legacyBtn)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Complete days · Last 52 weeks')).toBeVisible()
+
+    // 在弹窗内切到「30 Days」，排行表更新后 model-legacy 行消失。
+    await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Inspect model-legacy details' })).not.toBeInTheDocument()
+    })
+
+    // 按 Esc 关闭弹窗，焦点应落到页面上当前选中的粒度按钮（30 Days），而非 body。
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
+    const page30dBtn = within(pageGranularityGroup).getByRole('button', { name: '30 Days' })
+    expect(page30dBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(page30dBtn).toHaveFocus()
+  })
+
+  it('keeps dialog granularity highlight synced with page on detail 503 and retries when clicking the failed granularity', async () => {
+    let weekDetailAttempts = 0
+    let weekModelsCalls = 0
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models/')) {
+        const parsed = new URL(url, 'http://localhost')
+        const modelName = decodeURIComponent(parsed.pathname.slice('/v1/insights/models/'.length))
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        if (gran === 'week') {
+          weekDetailAttempts += 1
+          if (weekDetailAttempts === 1) {
+            return Promise.resolve(jsonResponse({ error: { code: 'unavailable', message: 'busy' } }, 503))
+          }
+        }
+        return Promise.resolve(jsonResponse(makeModelDetailFixture(modelName, gran)))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        if (gran === 'week') weekModelsCalls += 1
+        return Promise.resolve(jsonResponse(makeModelsFixture(gran)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    render(
+      <SessionProvider>
+        <InsightsApp />
+      </SessionProvider>,
+    )
+
+    const rankingTable = await screen.findByRole('table')
+    await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-alpha details' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('+50.0%')).toBeVisible()
+
+    // 在弹窗内从 30 Days 切到 All：列表接口 200 成功，但详情接口首次返回 503。
+    const dialogAllBtn = within(dialog).getByRole('button', { name: 'All' })
+    const dialog30dBtn = within(dialog).getByRole('button', { name: '30 Days' })
+    await user.click(dialogAllBtn)
+
+    expect(await within(dialog).findByRole('alert')).toBeVisible()
+    expect(weekDetailAttempts).toBe(1)
+
+    // 页面与弹窗均保持高亮「All」，不再出现页面 All、弹窗 30 Days 的错位。
+    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
+    const pageAllBtn = within(pageGranularityGroup).getByRole('button', { name: 'All' })
+    expect(pageAllBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(dialogAllBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(dialog30dBtn).toHaveAttribute('aria-pressed', 'false')
+
+    // 再次点击弹窗内失败的「All」按钮，直接重试详情请求并恢复成功状态。
+    const modelsCallsBeforeRetry = weekModelsCalls
+    await user.click(dialogAllBtn)
+    await waitFor(() => {
+      expect(weekDetailAttempts).toBe(2)
+    })
+    expect(await within(dialog).findByText('Complete days · Last 52 weeks')).toBeVisible()
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    expect(weekModelsCalls).toBe(modelsCallsBeforeRetry)
+  })
 })

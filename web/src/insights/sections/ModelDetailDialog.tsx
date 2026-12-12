@@ -48,6 +48,12 @@ function findRankingRowButton(modelName: string): HTMLButtonElement | null {
   return null
 }
 
+function findActiveGranularityButton(): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>(
+    '.insights-shell[data-active="true"] .insights-granularity-control button[aria-pressed="true"]',
+  )
+}
+
 export function ModelDetailDialog({
   model,
   granularity,
@@ -65,14 +71,14 @@ export function ModelDetailDialog({
   const detailResult = useInsightsModelDetail(model, granularity, active)
   const detail = detailResult.data
 
-  const activeGranularity: InsightsGranularity =
-    detailResult.error && detail ? detail.granularity : granularity
-  const dataGranularity: InsightsGranularity = detail?.granularity ?? activeGranularity
+  // 弹窗粒度高亮与页面当前选中粒度保持一致，避免列表成功但详情失败时两者错位。
+  const dataGranularity: InsightsGranularity = detail?.granularity ?? granularity
   const isSwitching = Boolean(detailResult.loading && detail && detail.granularity !== granularity)
 
-  useSlidingIndicator(granularityRef, granularityThumbRef, activeGranularity, locale)
+  useSlidingIndicator(granularityRef, granularityThumbRef, granularity, locale)
 
-  // 沿用 #37 弹窗做法：在绘制前同步 showModal() 消除打开闪烁；关闭时按打开时的模型名将焦点还回排行表对应行。
+  // 沿用 #37 弹窗做法：在绘制前同步 showModal() 消除打开闪烁；关闭时优先将焦点还回排行表对应行，
+  // 若切换粒度后原行已消失，则落到页面当前选中的粒度按钮，避免焦点丢失到 body。
   useLayoutEffect(() => {
     const element = dialogRef.current
     if (!element) return
@@ -83,11 +89,14 @@ export function ModelDetailDialog({
     return () => {
       if (element.open) element.close()
       const rowButton = findRankingRowButton(openedModel)
+      const activeGranularityBtn = findActiveGranularityButton()
       const focusTarget = rowButton && rowButton.isConnected
         ? rowButton
-        : trigger && trigger !== document.body && trigger.isConnected
-          ? trigger
-          : null
+        : activeGranularityBtn && activeGranularityBtn.isConnected
+          ? activeGranularityBtn
+          : trigger && trigger !== document.body && trigger.isConnected
+            ? trigger
+            : null
       if (focusTarget) {
         focusTarget.focus({ preventScroll: true })
       }
@@ -206,8 +215,16 @@ export function ModelDetailDialog({
                 <button
                   key={item}
                   type="button"
-                  aria-pressed={activeGranularity === item}
-                  onClick={() => onGranularityChange(item)}
+                  aria-pressed={granularity === item}
+                  onClick={() => {
+                    if (item === granularity) {
+                      if (detailResult.error) {
+                        detailResult.retry()
+                      }
+                      return
+                    }
+                    onGranularityChange(item)
+                  }}
                 >
                   {granularityLabels[item]}
                 </button>
