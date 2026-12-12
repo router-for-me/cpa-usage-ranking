@@ -22,6 +22,7 @@ import (
 	"cpa-usage-ranking/internal/clients"
 	"cpa-usage-ranking/internal/config"
 	"cpa-usage-ranking/internal/httpserver"
+	"cpa-usage-ranking/internal/insights"
 	"cpa-usage-ranking/internal/leaderboard"
 	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/readiness"
@@ -90,6 +91,7 @@ func run(logger *slog.Logger) (err error) {
 	}
 	var reportWriter *reports.Writer
 	var cacheService atomic.Pointer[cache.Cache]
+	var insightsService atomic.Pointer[insights.Service]
 	var roundRegistry atomic.Pointer[models.Registry]
 	modelManager, err := models.NewManager(ctx, db.Writer, models.ManagerOptions{
 		Seed:            &modelSeed,
@@ -103,6 +105,9 @@ func run(logger *slog.Logger) (err error) {
 		OnUpdated: func() {
 			if cs := cacheService.Load(); cs != nil {
 				cs.RequestRefresh()
+			}
+			if is := insightsService.Load(); is != nil {
+				is.RequestRefresh()
 			}
 		},
 	})
@@ -168,6 +173,24 @@ func run(logger *slog.Logger) (err error) {
 		}
 	}()
 	defer func() { stopCache(); <-cacheDone }()
+	insightsOptions := insights.DefaultOptions()
+	insightsOptions.Interval = cfg.CacheRefreshInterval
+	insightsOptions.Stagger = cfg.CacheRefreshInterval / 2
+	insightsOptions.ReadTimeout = cfg.StatisticsReadTimeout
+	is, err := insights.New(db.Reader, modelManager.Registry, insightsOptions, logger)
+	if err != nil {
+		return err
+	}
+	insightsService.Store(is)
+	insightsCtx, stopInsights := context.WithCancel(context.Background())
+	insightsDone := make(chan struct{})
+	go func() {
+		defer close(insightsDone)
+		if err := is.Run(insightsCtx); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("insights worker stopped", "error", err.Error())
+		}
+	}()
+	defer func() { stopInsights(); <-insightsDone }()
 	ready := readiness.NewWithRegistry(db, modelManager.Registry, catalog, cs)
 	router := httpserver.NewRouterWithClientLimit(logger, ready.Ready, cfg.ClientAuthRequestsPerSecond)
 	publicReadOptions := httpserver.DefaultPublicReadOptions()
@@ -180,6 +203,9 @@ func run(logger *slog.Logger) (err error) {
 		return err
 	}
 	if err := httpserver.MountModels(router, modelManager, publicRead); err != nil {
+		return err
+	}
+	if err := httpserver.MountInsights(router, is, publicRead); err != nil {
 		return err
 	}
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {

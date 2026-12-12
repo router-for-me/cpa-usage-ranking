@@ -1,6 +1,8 @@
 package models
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"math"
 	"math/big"
 	"strconv"
@@ -130,13 +132,15 @@ func (p TokenPrice) String() string {
 	return digits[:split] + "." + digits[split:]
 }
 
-// PricingMeta 保存单个标准模型在总价榜中使用的只读默认参考单价（USD / 1,000,000 tokens）。
+// PricingMeta 保存单个标准模型在总价榜与 Insights 中使用的只读默认参考单价（USD / 1,000,000 tokens）。
 // 仅采信目录 default 档位；cache_read / cache_write 缺失时自动回退到同模型 default.input 单价。
+// ExplicitCacheRead 保留原始目录 default.cache_read 是否显式提供，供缓存节省区分缺价与回退价。
 type PricingMeta struct {
-	Input      TokenPrice
-	Output     TokenPrice
-	CacheRead  TokenPrice
-	CacheWrite TokenPrice
+	Input             TokenPrice
+	Output            TokenPrice
+	CacheRead         TokenPrice
+	CacheWrite        TokenPrice
+	ExplicitCacheRead bool
 }
 
 // HasAny 报告该模型是否至少有一项可用参考单价。
@@ -174,6 +178,7 @@ func buildPricingMeta(catalog *Catalog, ids map[string]int64) map[int64]PricingM
 		}
 		if price.CacheRead != nil {
 			meta.CacheRead = parseTokenPrice(*price.CacheRead)
+			meta.ExplicitCacheRead = meta.CacheRead.Valid()
 		} else {
 			meta.CacheRead = meta.Input
 		}
@@ -228,4 +233,54 @@ func pow10Big(exp int) *big.Int {
 		return pow10BigTable[exp]
 	}
 	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(exp)), nil)
+}
+
+// buildRegistryFingerprint 对当前目录的计价单位、规范名、别名与 default 单价生成稳定摘要，
+// 供 Insights 快照 ETag 感知目录更新（包括单价、下架或别名变更）。
+func buildRegistryFingerprint(catalog *Catalog, ids map[string]int64) [32]byte {
+	h := sha256.New()
+	writeStr := func(s string) {
+		var lenBuf [8]byte
+		binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(s)))
+		_, _ = h.Write(lenBuf[:])
+		_, _ = h.Write([]byte(s))
+	}
+	writeOpt := func(p *string) {
+		if p == nil {
+			_, _ = h.Write([]byte{0})
+			return
+		}
+		_, _ = h.Write([]byte{1})
+		writeStr(*p)
+	}
+	if catalog != nil {
+		writeStr(catalog.currency)
+		writeStr(catalog.priceUnit)
+		var buf [8]byte
+		binary.LittleEndian.PutUint64(buf[:], uint64(len(catalog.models)))
+		_, _ = h.Write(buf[:])
+		for _, model := range catalog.models {
+			writeStr(model.Name)
+			binary.LittleEndian.PutUint64(buf[:], uint64(ids[model.Name]))
+			_, _ = h.Write(buf[:])
+			binary.LittleEndian.PutUint64(buf[:], uint64(len(model.Aliases)))
+			_, _ = h.Write(buf[:])
+			for _, alias := range model.Aliases {
+				writeStr(alias)
+			}
+			price, hasDefault := model.Prices[Default]
+			if !hasDefault {
+				_, _ = h.Write([]byte{0})
+			} else {
+				_, _ = h.Write([]byte{1})
+				writeOpt(price.Input)
+				writeOpt(price.Output)
+				writeOpt(price.CacheRead)
+				writeOpt(price.CacheWrite)
+			}
+		}
+	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
 }

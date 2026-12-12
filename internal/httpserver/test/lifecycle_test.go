@@ -770,7 +770,7 @@ func TestOverallLeaderboardAppliesModelTiersEndToEnd(t *testing.T) {
 		"models":[
 			{"model_name":"free-flash","alias":[],"prices":{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}},
 			{"model_name":"mid-coder","alias":[],"prices":{"default":{"input":"1","output":"5","cache_read":"0.1","cache_write":null}}},
-			{"model_name":"frontier-opus","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}}
+			{"model_name":"model-frontier","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}}
 		]
 	}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -780,14 +780,14 @@ func TestOverallLeaderboardAppliesModelTiersEndToEnd(t *testing.T) {
 	clock.Store(when.UnixNano())
 	f := startLifecycle(t, filepath.Join(dir, "tiers.db"), catalogPath, &clock, true)
 	const day = "2026-11-02"
-	opusSecret, freeSecret := testSecret(31), testSecret(32)
-	opusSeat := f.register(t, opusSecret, 31, "OpusAgent")
+	frontierSecret, freeSecret := testSecret(31), testSecret(32)
+	frontierSeat := f.register(t, frontierSecret, 31, "FrontierAgent")
 	freeSeat := f.register(t, freeSecret, 32, "FreeFarmer")
 
-	opusReport := `{"schema_version":1,"revision":"1","items":[{"model":"frontier-opus","total_tokens":"2000000000","input_tokens":"1970000000","output_tokens":"30000000","cache_read_tokens":"1910000000","cache_write_tokens":"0","reasoning_tokens":"6000000","request_count":"15000","success_count":"14970","ttft_avg_ms":5000,"ttft_samples":"14970","latency_avg_ms":10000,"latency_samples":"14970"}]}`
+	frontierReport := `{"schema_version":1,"revision":"1","items":[{"model":"model-frontier","total_tokens":"2000000000","input_tokens":"1970000000","output_tokens":"30000000","cache_read_tokens":"1910000000","cache_write_tokens":"0","reasoning_tokens":"6000000","request_count":"15000","success_count":"14970","ttft_avg_ms":5000,"ttft_samples":"14970","latency_avg_ms":10000,"latency_samples":"14970"}]}`
 	freeReport := `{"schema_version":1,"revision":"1","items":[{"model":"free-flash","total_tokens":"2500000000","input_tokens":"2497000000","output_tokens":"3000000","cache_read_tokens":"2472000000","cache_write_tokens":"0","reasoning_tokens":"0","request_count":"25000","success_count":"24975","ttft_avg_ms":250,"ttft_samples":"24975","latency_avg_ms":600,"latency_samples":"24975"}]}`
 
-	expectRevision(t, f.report(t, day, opusSecret, opusReport, nil), 200, "1")
+	expectRevision(t, f.report(t, day, frontierSecret, frontierReport, nil), 200, "1")
 	expectRevision(t, f.report(t, day, freeSecret, freeReport, nil), 200, "1")
 	when = when.Add(time.Second)
 	clock.Store(when.UnixNano())
@@ -798,13 +798,13 @@ func TestOverallLeaderboardAppliesModelTiersEndToEnd(t *testing.T) {
 		t.Fatalf("usage board should still rank raw tokens first: %+v", usage.Entries)
 	}
 	overall := f.readBoard(t, "overall", "today")
-	if len(overall.Entries) != 2 || overall.Entries[0].ClientID != strconv.FormatInt(opusSeat.ID, 10) ||
+	if len(overall.Entries) != 2 || overall.Entries[0].ClientID != strconv.FormatInt(frontierSeat.ID, 10) ||
 		overall.Entries[0].Rank != 1 || overall.Entries[1].Rank != 2 {
-		t.Fatalf("overall board should rank frontier opus strictly ahead of free flash: %+v", overall.Entries)
+		t.Fatalf("overall board should rank the frontier model strictly ahead of free flash: %+v", overall.Entries)
 	}
-	// opus: uncached=60M*5 + cr=1910M*0.5 + out=30M*25 = 300 + 955 + 750 = $2005.00; free-flash = $0 -> excluded.
+	// model-frontier: uncached=60M*5 + cr=1910M*0.5 + out=30M*25 = 300 + 955 + 750 = $2005.00; free-flash = $0 -> excluded.
 	cost := f.readBoard(t, "cost", "today")
-	if len(cost.Entries) != 1 || cost.Entries[0].ClientID != strconv.FormatInt(opusSeat.ID, 10) ||
+	if len(cost.Entries) != 1 || cost.Entries[0].ClientID != strconv.FormatInt(frontierSeat.ID, 10) ||
 		cost.Entries[0].Rank != 1 || cost.Entries[0].Metric != "2005.00" {
 		t.Fatalf("cost board mismatch: %+v", cost.Entries)
 	}

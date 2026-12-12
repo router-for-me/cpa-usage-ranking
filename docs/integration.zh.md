@@ -15,6 +15,9 @@
 | `POST` | `/v1/clients/withdraw` | 已注册的 `Bearer <secret>` | 退出整个席位 |
 | `PUT` | `/v1/clients/report/{utc_day}` | 已注册的 `Bearer <secret>` | 原子替换该席位某个 UTC 日的完整累计快照 |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | 无需 | 读取最新发布的公开缓存榜单（最多 100 名；支持公开只读 CORS 与可选 `gzip` 压缩） |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/overview` | 无需 | 读取最近 366 个 UTC 日的列式全站合计（支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models` | 无需 | 读取分桶前 N / 全部模型趋势与完整日汇总（支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models/{model}` | 无需 | 读取单个模型的分桶趋势与完整日汇总（支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/models` | 无需 | 读取当前生效的标准模型、别名与参考价格目录（支持 `ETag` / `304` 与公开只读 CORS） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | 无需 | 获取内置回退头像清单、默认 ID 及相对图片路径（支持 CORS 与跨站资源加载） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | 无需 | 获取回退 WebP 头像二进制（`HEAD` 仅返回响应头；支持 CORS 与跨站资源加载） |
@@ -308,7 +311,7 @@ GET /v1/leaderboards/{board}/{period}
 
 - `board`：`overall`、`usage`、`cost`、`cache`、`success`、`ttft`
 - `period`：`today`、`yesterday`、`week`（上一完整 UTC 自然周，周一起）、`month`（上一完整 UTC 自然月）、`year`（当前 UTC 自然年）、`all`（累计）
-- 支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），并内置匿名公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, HEAD, OPTIONS`、`Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`、`Access-Control-Expose-Headers: ETag, Retry-After`），便于第三方纯前端面板直接在浏览器中跨站拉取榜单；与 `/v1/models` 共用公开只读接口限流（超限返回 `429 public_read_rate_limited`，附带 `Retry-After` 与 CORS 响应头）。
+- 支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），并内置匿名公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, HEAD, OPTIONS`、`Access-Control-Allow-Headers: Accept, If-None-Match, Cache-Control`、`Access-Control-Expose-Headers: ETag, Retry-After`），便于第三方纯前端面板直接在浏览器中跨站拉取榜单；与 `/v1/models`、`/v1/insights/*` 共用公开只读接口限流（超限返回 `429 public_read_rate_limited`，附带 `Retry-After` 与 CORS 响应头）。
 - 支持可选 `gzip` 响应压缩：当 `GET` 请求携带 `Accept-Encoding: gzip`（且 `q≠0`）且响应体不小于 `1,024` 字节时自动压缩返回，通过公开只读限流的 `GET`/`HEAD` 响应携带 `Vary: Accept-Encoding`；未声明接受 `gzip` 时返回原样未压缩 JSON。
 - 附加 URL 查询参数会被忽略（不提供分页或模型筛选）。
 - `client_id`、`avatar_id`、`metric` 均为十进制字符串（用量为整数，其余保留两位小数）；`avatar_url` 为可空的白名单 GitHub 头像地址（`https://avatars.githubusercontent.com/...` 或 `null`）；`rank` 为 JSON 整数，采用竞争排名（`1, 1, 3`）。仅 `overall` 条目附带 `details` 对象（`total_tokens`、`request_count`、`success_rate`、`cache_read_rate`、`ttft_mean_ms`、`latency_mean_ms`）。
@@ -324,7 +327,12 @@ GET /v1/leaderboards/{board}/{period}
 ### 获取模型目录
 
 - `GET` / `HEAD` / `OPTIONS /v1/models` 直接从内存无锁返回当前生效的模型目录原始 JSON（与 `config/models.json` 完全同构，包含 `currency`、`price_unit` 以及含 `model_name`、`alias` 与可选参考 `prices` 的 `models` 列表），不触盘、不查 SQLite。
-- 响应附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）与匿名公开只读 CORS 响应头；不启用 gzip 压缩，保持原始字节、强 `ETag`、`304` 与 `Range` 语义不变；与 `/v1/leaderboards/*` 共用公开只读接口限流（`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。详见[模型、头像与品牌资源目录](catalogs.zh.md#模型目录)。
+- 响应附带 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-cache`、基于内容生成的强 `ETag: "<sha256>"`（支持 `If-None-Match` 返回 `304 Not Modified`）与匿名公开只读 CORS 响应头；不启用 gzip 压缩，保持原始字节、强 `ETag`、`304` 与 `Range` 语义不变；与 `/v1/leaderboards/*`、`/v1/insights/*` 共用公开只读接口限流（`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。详见[模型、头像与品牌资源目录](catalogs.zh.md#模型目录)。
+
+### 读取公开洞察统计（Insights）
+
+- `GET` / `HEAD` / `OPTIONS` `/v1/insights/overview`、`/v1/insights/models` 与 `/v1/insights/models/{model}` 直接从不可变内存快照返回按 UTC 日与模型汇总的列式聚合数据（不含单席位明细与任何人数/座位数）。
+- 响应附带 `Cache-Control: no-cache`、弱 `ETag: W/"..."`（支持 `If-None-Match` 返回 `304 Not Modified` 且不占用计算并发名额）、公开只读 CORS 响应头，并在 `GET` 响应体不小于 `1,024` 字节且客户端接受 `gzip` 时启用可选压缩（通过限流的 `GET`/`HEAD` 携带 `Vary: Accept-Encoding`）；与 `/v1/leaderboards/*`、`/v1/models` 共用公开只读接口限流。完整响应结构、查询参数、`final` 含义与花费口径详见[Insights 公开统计接口](insights.zh.md)。
 
 ### 完成标志与非保证边界
 
@@ -357,7 +365,7 @@ GET /v1/leaderboards/{board}/{period}
 | `403` | `github_authorization_denied` | 本次 GitHub 授权未获批准（如用户拒绝或 OAuth 应用受限），停止流程且不自动再次拉起授权 |
 | `403` | `client_disabled` | 席位已被管理员封禁，停止上报并联系部署者 |
 | `403` | `client_withdrawn` | 停止上报及重试已完成的注册请求；仅在用户希望恢复席位时发起新注册 |
-| `404` / `405` | `not_found`、`method_not_allowed` | 检查路径与 HTTP 方法 |
+| `404` / `405` | `not_found`、`model_not_found`<br>`method_not_allowed` | 检查路径、模型名/别名与 HTTP 方法 |
 | `408` | `request_timeout` | 上报正文未在 `5s` 内读完；退避后可重试原修订号与正文 |
 | `409` | `revision_conflict`（附带 `revision`） | 核对本地持久化状态与并发写入后再修正 |
 | `409` | `github_account_seat_limit` | 达到该 GitHub 账号席位上限，不能创建新的 `server_id` 席位 |
@@ -369,6 +377,8 @@ GET /v1/leaderboards/{board}/{period}
 | `503` | `report_overloaded` | 保留原 `revision` 与正文，遵守 `Retry-After` 指数退避重试 |
 | `503` | `registration_closed` | 暂停新注册；不影响已有端上报，也不影响未过期注册请求的完成恢复 |
 | `503` | `leaderboard_unavailable` | 请求周期尚未发布过可用缓存，延迟重试，不要伪装为空榜 |
+| `503` | `insights_unavailable` | 首份 Insights 内存快照尚未构建完成，延迟重试 |
+| `503` | `insights_busy`（含 `Retry-After` 头） | Insights 重计算排队超时，按 `Retry-After` 叠加抖动后重试 |
 | `500` / 网络 | `internal_error` | 有界退避加抖动（保留凭据 / `revision` 与正文）；若为 GitHub 换码失败，待恢复后用原 Bearer 重新生成 `request_id` |
 
 ### 默认限流与接口边界
@@ -380,7 +390,8 @@ GET /v1/leaderboards/{board}/{period}
 | 注册请求体上限 | `4,096` 字节 | 可配置 |
 | 开始注册请求额度 | 每来源 `20` 次、全局 `200` 次 / `1m` 窗口；最多 `10,000` 个活跃来源 | 可配置 |
 | 注册事务状态 | 最长 `10m` 有效；全站最多保留 `2,000` 笔未过期事务（容量满时，`denied`、`failed` 或最早的 `completed` 终态记录可能被提前回收，之后 `complete` 返回 `410 registration_request_expired`） | 固定常量 |
-| 公开只读接口（`/v1/leaderboards/*`、`/v1/models`） | 每 IP / IPv6 `/64` 共 `1,200` 次、全站 `60,000` 次 / `1m` 窗口；最多 `10,000` 个活跃来源（`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计） | 可调整每来源额度 |
+| 公开只读接口（`/v1/leaderboards/*`、`/v1/insights/*`、`/v1/models`） | 每 IP / IPv6 `/64` 共 `1,200` 次、全站 `60,000` 次 / `1m` 窗口；最多 `10,000` 个活跃来源（`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计） | 可调整每来源额度 |
+| Insights 计算并发上限 | 同时最多 `2` 个计算请求（排队最长 `10s`，超时返回 `503 insights_busy`；计算与 JSON 编码完成后立即释放名额再写出响应；`304` 不占名额） | 固定常量 |
 | 上报与退出认证前额度 | 每 IP / IPv6 `/64` 共 `32` 次、全站 `2048` 次 / `1s` 窗口 | 可调整每来源额度 |
 | 上报正文与条目上限 | `524,288` 字节（`512 KiB`）；`1,024` 条原始模型项（匹配目录前） | 可配置 |
 | 单席位上报额度（同席各端共用） | 每 `10s` 补充 `1` 个令牌，突发 `10`（单席限流拒绝不消耗全局额度） | 可配置 |
@@ -388,6 +399,6 @@ GET /v1/leaderboards/{board}/{period}
 
 **协议边界：**
 - 每个上报端应串行调度请求并持久化待确认任务，避免进程重启丢失凭据、修订号或当日汇总。
-- 内建 CORS 严格限定在匿名公开只读路由（`/v1/leaderboards/{board}/{period}`、`/v1/models` 与 `/avatars/*`）；`/v1/clients/*` 与 `/v1/admin/*` 绝不输出 `Access-Control-Allow-Origin` 响应头，上报请由服务端或本地受信任进程完成。
-- 当前不提供凭据找回/轮换、独立资料修改接口、席位合并、单客户端统计查询、已提交快照回查、过期日期修复、逐模型或分页查询接口。
+- 内建 CORS 严格限定在匿名公开只读路由（`/v1/leaderboards/{board}/{period}`、`/v1/insights/*`、`/v1/models` 与 `/avatars/*`）；`/v1/clients/*` 与 `/v1/admin/*` 绝不输出 `Access-Control-Allow-Origin` 响应头，上报请由服务端或本地受信任进程完成。
+- 当前不提供凭据找回/轮换、独立资料修改接口、席位合并、单客户端统计查询、已提交快照回查、过期日期修复或榜单分页查询接口。
 - `/healthz` 与 `/readyz` 供独立运维监控使用，不属于客户端接入流程。

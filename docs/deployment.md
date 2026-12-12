@@ -77,7 +77,7 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 | `RANKING_STATISTICS_MAX_CANDIDATES` | `100000` | Candidate cap per period read |
 | `RANKING_STATISTICS_READ_TIMEOUT` | `15s` | Timeout for the read-only merge of one period |
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | Periodic leaderboard cache rebuild interval |
-| `RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE` | `1200` | Shared `1m` fixed-window limit for public read APIs (`/v1/leaderboards/*`, `/v1/models`) per IPv4 or IPv6 `/64` (fixed global cap `60000`, max `10000` tracked sources; `GET`/`HEAD` including `304` count, `OPTIONS` does not). Requires accurate `RANKING_TRUSTED_PROXIES` behind a reverse proxy, otherwise all clients share the proxy IP's quota |
+| `RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE` | `1200` | Shared `1m` fixed-window limit for public read APIs (`/v1/leaderboards/*`, `/v1/insights/*`, `/v1/models`) per IPv4 or IPv6 `/64` (fixed global cap `60000`, max `10000` tracked sources; `GET`/`HEAD` including `304` count, `OPTIONS` does not). Requires accurate `RANKING_TRUSTED_PROXIES` behind a reverse proxy, otherwise all clients share the proxy IP's quota |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | Drain deadline per graceful shutdown stage |
 | `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | Retention days (`1`–`36500`) for finalized daily total summaries |
 | `RANKING_HEALTHCHECK_URL` | Image: `http://127.0.0.1:8080/healthz` | Container `HEALTHCHECK` URL only (not read by the Go binary) |

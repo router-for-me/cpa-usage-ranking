@@ -183,7 +183,7 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 	INSERT INTO client_writers(id,client_id,token_hash) VALUES(3,7,zeroblob(32));
 	INSERT INTO registration_requests(id,token_hash,server_id,return_to,avatar_id,expires_at_ms,stage,github_id,display_name)
 		VALUES('req-v1',zeroblob(32),'550e8400-e29b-41d4-a716-446655440000','',12,999999,'approved',100,'v1-user');
-	INSERT INTO models(id,model_name) VALUES(1,'claude-fable-5');
+	INSERT INTO models(id,model_name) VALUES(1,'model-alpha');
 	INSERT INTO report_window(id,closed_before_day) VALUES(1,'2026-11-29');
 	INSERT INTO daily_reports(day,client_id,received_at_ms) VALUES('2026-11-30',7,789);
 	INSERT INTO daily_writer_versions(day,writer_id,client_id,revision,digest) VALUES('2026-11-30',3,7,2,zeroblob(32));

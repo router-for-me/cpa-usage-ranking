@@ -227,8 +227,8 @@ func TestRegistryPricingMeta(t *testing.T) {
 	hugeDigits := strings.Repeat("9", 400)
 	tinyDecimal := "0." + strings.Repeat("0", 30) + "1"
 	reg := register(t, db,
-		item("claude-opus", nil, `{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}`),
-		item("gpt-fallback", nil, `{"default":{"input":"2.50","output":"15.0","cache_read":"0.25","cache_write":null}}`),
+		item("model-priced", nil, `{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}`),
+		item("model-fallback", nil, `{"default":{"input":"2.50","output":"15.0","cache_read":"0.25","cache_write":null}}`),
 		item("pro-nocache", nil, `{"default":{"input":"30","output":"180","cache_read":null,"cache_write":null},"flex":{"input":"15","output":"90","cache_read":null,"cache_write":null}}`),
 		item("free-model", nil, `{"default":{"input":"0","output":"0","cache_read":"0","cache_write":null}}`),
 		item("unpriced-null", nil, `{"default":{"input":null,"output":null,"cache_read":null,"cache_write":null}}`),
@@ -248,17 +248,17 @@ func TestRegistryPricingMeta(t *testing.T) {
 		t.Fatal("unknown model_id returned pricing meta")
 	}
 
-	opus, ok := reg.PricingMeta(modelID(t, reg, "claude-opus"))
-	if !ok || opus.Input.String() != "5" || opus.Output.String() != "25" || opus.CacheRead.String() != "0.5" || opus.CacheWrite.String() != "6.25" {
-		t.Fatalf("claude-opus pricing = %+v, %v", opus, ok)
+	priced, ok := reg.PricingMeta(modelID(t, reg, "model-priced"))
+	if !ok || priced.Input.String() != "5" || priced.Output.String() != "25" || priced.CacheRead.String() != "0.5" || priced.CacheWrite.String() != "6.25" {
+		t.Fatalf("model-priced pricing = %+v, %v", priced, ok)
 	}
-	if v, ok := opus.CacheWrite.ScaledUint64(9); !ok || v != 6_250_000_000 {
-		t.Fatalf("claude-opus scaled cache_write = %d, %v", v, ok)
+	if v, ok := priced.CacheWrite.ScaledUint64(9); !ok || v != 6_250_000_000 {
+		t.Fatalf("model-priced scaled cache_write = %d, %v", v, ok)
 	}
 
-	gpt, ok := reg.PricingMeta(modelID(t, reg, "gpt-fallback"))
-	if !ok || gpt.Input.String() != "2.5" || gpt.Output.String() != "15" || gpt.CacheRead.String() != "0.25" || gpt.CacheWrite.String() != "2.5" {
-		t.Fatalf("gpt-fallback pricing = %+v, %v", gpt, ok)
+	fallback, ok := reg.PricingMeta(modelID(t, reg, "model-fallback"))
+	if !ok || fallback.Input.String() != "2.5" || fallback.Output.String() != "15" || fallback.CacheRead.String() != "0.25" || fallback.CacheWrite.String() != "2.5" {
+		t.Fatalf("model-fallback pricing = %+v, %v", fallback, ok)
 	}
 
 	pro, ok := reg.PricingMeta(modelID(t, reg, "pro-nocache"))
