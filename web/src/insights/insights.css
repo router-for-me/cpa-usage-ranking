@@ -2,6 +2,11 @@
    Insights Page — Lazy-Loaded Dashboard Styles (Scoped to Insights Chunk)
    ========================================================================== */
 
+/* Insights 页面（含详情弹窗）的卡片不显示鼠标光斑高亮，避免遮挡图表、表格和数字。 */
+.insights-shell .spotlight-card::after {
+  content: none;
+}
+
 .insights-main {
   padding-top: 18px;
   display: flex;
