@@ -1,0 +1,495 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { SessionProvider } from '../../admin/SessionProvider'
+import { setLocale } from '../../i18n'
+import type {
+  ColumnarMetrics,
+  MetricsSummary,
+  ModelDetailResponse,
+  ModelsResponse,
+  OverviewResponse,
+} from '../api'
+import { clearInsightsCache } from '../cache'
+
+const chartMocks = vi.hoisted(() => ({
+  barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
+  comboCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
+  doughnutCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
+  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
+}))
+
+vi.mock('react-chartjs-2', () => ({
+  Chart: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.comboCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
+    })
+    return <canvas data-testid="detail-mock-combo" aria-label={props['aria-label']} />
+  },
+  Bar: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.barCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
+    })
+    return <canvas data-testid="detail-mock-bar" aria-label={props['aria-label']} />
+  },
+  Doughnut: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.doughnutCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
+    })
+    return <canvas data-testid="detail-mock-donut" aria-label={props['aria-label']} />
+  },
+  Line: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.lineCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
+    })
+    return <canvas data-testid="detail-mock-line" aria-label={props['aria-label']} />
+  },
+}))
+
+import InsightsApp from '../InsightsApp'
+import { ModelDetailDialog } from '../sections/ModelDetailDialog'
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ETag: 'W/"model-detail-etag"' },
+  })
+
+function makeColumnar(len: number, overrides: Partial<ColumnarMetrics> = {}): ColumnarMetrics {
+  const fill = (v: string | null = '0') => Array.from({ length: len }, () => v)
+  return {
+    total_tokens: fill('0'),
+    input_tokens: fill('0'),
+    output_tokens: fill('0'),
+    cache_read_tokens: fill('0'),
+    cache_write_tokens: fill('0'),
+    reasoning_tokens: fill('0'),
+    request_count: fill('0'),
+    success_count: fill('0'),
+    ttft_sum_ms: fill('0.000'),
+    ttft_samples: fill('0'),
+    latency_sum_ms: fill('0.000'),
+    latency_samples: fill('0'),
+    cost: fill('0.00'),
+    ...overrides,
+  }
+}
+
+function makeSummary(overrides: Partial<MetricsSummary> = {}): MetricsSummary {
+  return {
+    total_tokens: '0',
+    input_tokens: '0',
+    output_tokens: '0',
+    cache_read_tokens: '0',
+    cache_write_tokens: '0',
+    reasoning_tokens: '0',
+    request_count: '0',
+    success_count: '0',
+    ttft_sum_ms: '0.000',
+    ttft_samples: '0',
+    latency_sum_ms: '0.000',
+    latency_samples: '0',
+    ...overrides,
+  }
+}
+
+function makeOverviewFixture(): OverviewResponse {
+  return {
+    generated_at: '2026-12-02T12:30:00Z',
+    today: '2026-12-02',
+    data_since: '2026-11-30',
+    cost_basis: 'current_catalog',
+    starts: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+    partial: [false, false, false, true],
+    final: [true, true, false, false],
+    days: {
+      ...makeColumnar(4, {
+        total_tokens: [null, '400000', '600000', '100000'],
+        request_count: [null, '40', '60', '10'],
+        success_count: [null, '39', '59', '10'],
+        cost: [null, '40.00', '60.00', '10.00'],
+      }),
+      model_count: [null, '2', '2', '1'],
+    },
+  }
+}
+
+function makeModelsFixture(
+  granularity: 'day' | 'week' = 'day',
+  modelNames: readonly string[] = ['model-alpha', 'vendor/model-beta:v1+test'],
+): ModelsResponse {
+  const isWeek = granularity === 'week'
+  const starts = isWeek
+    ? ['2026-11-16', '2026-11-23', '2026-11-30']
+    : ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']
+  const partial = isWeek ? [false, false, true] : [false, false, false, true]
+  const finalFlags = isWeek ? [true, false, false] : [true, true, false, false]
+  const len = starts.length
+
+  return {
+    generated_at: '2026-12-02T12:30:00Z',
+    today: '2026-12-02',
+    data_since: '2026-11-30',
+    cost_basis: 'current_catalog',
+    granularity,
+    top: '10',
+    rank_by: 'tokens',
+    starts,
+    partial,
+    final: finalFlags,
+    total: makeColumnar(len, {
+      total_tokens: isWeek ? [null, '600000', '100000'] : [null, '400000', '600000', '100000'],
+      input_tokens: isWeek ? [null, '400000', '60000'] : [null, '260000', '400000', '60000'],
+      output_tokens: isWeek ? [null, '200000', '40000'] : [null, '140000', '200000', '40000'],
+      cache_read_tokens: isWeek ? [null, '200000', '20000'] : [null, '120000', '200000', '20000'],
+    }),
+    series: modelNames.map((name) => ({
+      model: name,
+      ...makeColumnar(len, {
+        total_tokens: isWeek ? [null, '300000', '50000'] : [null, '200000', '300000', '50000'],
+      }),
+    })),
+    other: null,
+    models: modelNames.map((name, idx) => ({
+      model: name,
+      current: makeSummary({
+        total_tokens: idx === 0 ? '600000' : '300000',
+        input_tokens: idx === 0 ? '400000' : '200000',
+        output_tokens: idx === 0 ? '200000' : '100000',
+        cache_read_tokens: idx === 0 ? '200000' : '50000',
+        request_count: idx === 0 ? '50' : '25',
+        success_count: idx === 0 ? '49' : '24',
+        ttft_sum_ms: idx === 0 ? '10000.000' : '5000.000',
+        ttft_samples: idx === 0 ? '50' : '25',
+        latency_sum_ms: idx === 0 ? '50000.000' : '25000.000',
+        latency_samples: idx === 0 ? '50' : '25',
+      }),
+      previous: isWeek ? null : makeSummary({ total_tokens: '400000', request_count: '40' }),
+      first_seen: '2026-11-30',
+      cost: idx === 0 ? '60.00' : '30.00',
+      cache_savings: idx === 0 ? '1.50' : null,
+    })),
+  }
+}
+
+function makeModelDetailFixture(
+  model: string,
+  granularity: 'day' | 'week' = 'day',
+): ModelDetailResponse {
+  const isWeek = granularity === 'week'
+  const starts = isWeek
+    ? ['2026-11-16', '2026-11-23', '2026-11-30']
+    : ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']
+  const partial = isWeek ? [false, false, true] : [false, false, false, true]
+  const finalFlags = isWeek ? [true, false, false] : [true, true, false, false]
+  const len = starts.length
+
+  return {
+    generated_at: '2026-12-02T12:30:00Z',
+    today: '2026-12-02',
+    data_since: '2026-11-30',
+    cost_basis: 'current_catalog',
+    model,
+    granularity,
+    starts,
+    partial,
+    final: finalFlags,
+    buckets: makeColumnar(len, {
+      total_tokens: isWeek ? [null, '600000', '100000'] : [null, '240000', '360000', '60000'],
+      input_tokens: isWeek ? [null, '400000', '60000'] : [null, '160000', '240000', '40000'],
+      output_tokens: isWeek ? [null, '180000', '40000'] : [null, '70000', '110000', '20000'],
+      cache_read_tokens: isWeek ? [null, '180000', '20000'] : [null, '80000', '120000', '10000'],
+      cache_write_tokens: isWeek ? [null, '20000', '5000'] : [null, '10000', '20000', '5000'],
+      reasoning_tokens: isWeek ? [null, '60000', '10000'] : [null, '20000', '40000', '5000'],
+      request_count: isWeek ? [null, '50', '8'] : [null, '20', '30', '6'],
+      success_count: isWeek ? [null, '49', '8'] : [null, '19', '30', '6'],
+      ttft_sum_ms: isWeek ? [null, '10000.000', '1200.000'] : [null, '4000.000', '5400.000', '1200.000'],
+      ttft_samples: isWeek ? [null, '50', '8'] : [null, '20', '30', '6'],
+      latency_sum_ms: isWeek ? [null, '45000.000', '7200.000'] : [null, '20000.000', '27000.000', '6000.000'],
+      latency_samples: isWeek ? [null, '50', '8'] : [null, '20', '30', '6'],
+      cost: isWeek ? [null, '60.00', '10.00'] : [null, '24.00', '36.00', '6.00'],
+    }),
+    current: makeSummary({
+      total_tokens: '600000',
+      input_tokens: '400000',
+      output_tokens: '180000',
+      cache_read_tokens: '200000',
+      cache_write_tokens: '30000',
+      reasoning_tokens: '60000',
+      request_count: '50',
+      success_count: '49',
+      ttft_sum_ms: '9400.000',
+      ttft_samples: '50',
+      latency_sum_ms: '47000.000',
+      latency_samples: '50',
+    }),
+    previous: isWeek
+      ? null
+      : makeSummary({
+        total_tokens: '400000',
+        request_count: '40',
+        success_count: '38',
+        ttft_sum_ms: '8000.000',
+        ttft_samples: '40',
+        latency_sum_ms: '40000.000',
+        latency_samples: '40',
+      }),
+    first_seen: '2026-11-30',
+    cost: '60.00',
+    cache_savings: '1.50',
+  }
+}
+
+afterEach(() => {
+  chartMocks.barCalls.length = 0
+  chartMocks.comboCalls.length = 0
+  chartMocks.doughnutCalls.length = 0
+  chartMocks.lineCalls.length = 0
+  clearInsightsCache()
+  setLocale('en')
+  vi.unstubAllGlobals()
+})
+
+describe('Insights ModelDetailDialog', () => {
+  it('opens from a ranking row, moves focus into dialog, displays 6 KPIs with PoP deltas and 4 charts, and restores focus on Esc and close button', async () => {
+    const detailRequests: string[] = []
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models/')) {
+        detailRequests.push(url)
+        const parsed = new URL(url, 'http://localhost')
+        const modelName = decodeURIComponent(parsed.pathname.slice('/v1/insights/models/'.length))
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeModelDetailFixture(modelName, gran)))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeModelsFixture(gran)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    render(
+      <SessionProvider>
+        <InsightsApp />
+      </SessionProvider>,
+    )
+
+    const rankingTable = await screen.findByRole('table')
+    const alphaBtn = within(rankingTable).getByRole('button', { name: 'Inspect model-alpha details' })
+    await user.click(alphaBtn)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toBeVisible()
+    expect(detailRequests).toEqual(['/v1/insights/models/model-alpha?granularity=day'])
+
+    // 焦点自动进入弹窗关闭按钮。
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close model details' })
+    expect(closeBtn).toHaveFocus()
+
+    // 6 张 KPI 卡（含 previous 环比）。
+    expect(await within(dialog).findByText('First seen 2026-11-30 UTC')).toBeVisible()
+    const kpiRegion = within(dialog).getByRole('region', { name: 'Model period KPIs' })
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="tokens"]') as HTMLElement).getByText('600.00 K')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="tokens"]') as HTMLElement).getByText('+50.0%')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="requests"]') as HTMLElement).getByText('50')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="requests"]') as HTMLElement).getByText('+25.0%')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="successRate"]') as HTMLElement).getByText('98.00%')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="successRate"]') as HTMLElement).getByText('+3.00 pp')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="ttft"]') as HTMLElement).getByText('188 ms')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="ttft"]') as HTMLElement).getByText('-6.0%')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="latency"]') as HTMLElement).getByText('940 ms')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="latency"]') as HTMLElement).getByText('-6.0%')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="cost"]') as HTMLElement).getByText('$60.00')).toBeVisible()
+
+    // 4 张图表 + 读屏摘要全部渲染。
+    expect(within(dialog).getByLabelText('model-alpha tokens bar chart')).toBeVisible()
+    expect(within(dialog).getByLabelText('model-alpha token composition doughnut chart')).toBeVisible()
+    expect(within(dialog).getByLabelText('model-alpha TTFT and latency line chart')).toBeVisible()
+    expect(within(dialog).getByLabelText('model-alpha success rate line chart')).toBeVisible()
+    expect(within(dialog).getByText('Token trend bar chart for model-alpha. Complete-day total 600.00 K.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Success rate line chart for model-alpha. Period success rate 98.00%.')).toBeInTheDocument()
+
+    // 验证 Tokens 柱状图最后一桶半透明。
+    const detailBarCall = chartMocks.barCalls.find((c) => c.ariaLabel === 'model-alpha tokens bar chart')!
+    const detailBarBg = (detailBarCall.data.datasets as Array<{ backgroundColor: string[] }>)[0].backgroundColor
+    expect(detailBarBg[2]).toContain('0.88')
+    expect(detailBarBg[3]).toContain('0.42')
+
+    // 按 Esc 关闭，焦点回到 model-alpha 排行表行按钮。
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(alphaBtn).toHaveFocus()
+
+    // 点击含特殊字符模型行的非按钮单元格打开弹窗，验证 URL 编码与关闭按钮焦点返回。
+    const rows = within(rankingTable).getAllByRole('row').slice(1)
+    const betaRow = rows.find((r) => r.textContent?.includes('vendor/model-beta:v1+test'))!
+    const betaBtn = within(betaRow).getByRole('button', { name: 'Inspect vendor/model-beta:v1+test details' })
+    await user.click(within(betaRow).getAllByRole('cell')[2])
+
+    const betaDialog = await screen.findByRole('dialog')
+    expect(detailRequests).toContain('/v1/insights/models/vendor%2Fmodel-beta%3Av1%2Btest?granularity=day')
+    await user.click(within(betaDialog).getByRole('button', { name: 'Close model details' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(betaBtn).toHaveFocus()
+  })
+
+  it('refetches on granularity switch while open, reuses memory cache within 60s, and stops fetching after close', async () => {
+    const detailRequests: string[] = []
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models/')) {
+        detailRequests.push(url)
+        const parsed = new URL(url, 'http://localhost')
+        const modelName = decodeURIComponent(parsed.pathname.slice('/v1/insights/models/'.length))
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeModelDetailFixture(modelName, gran)))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeModelsFixture(gran)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    render(
+      <SessionProvider>
+        <InsightsApp />
+      </SessionProvider>,
+    )
+
+    const rankingTable = await screen.findByRole('table')
+    await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-alpha details' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('+50.0%')).toBeVisible()
+    expect(detailRequests).toEqual(['/v1/insights/models/model-alpha?granularity=day'])
+
+    // 弹窗打开期间切换粒度（day -> week）重新取数，且 week 不显示 previous 环比。
+    await user.click(within(dialog).getByRole('button', { name: 'All' }))
+    await waitFor(() => {
+      expect(detailRequests).toEqual([
+        '/v1/insights/models/model-alpha?granularity=day',
+        '/v1/insights/models/model-alpha?granularity=week',
+      ])
+    })
+    expect(await within(dialog).findByText('Complete days · Last 52 weeks')).toBeVisible()
+    expect(within(dialog).queryByText('+50.0%')).not.toBeInTheDocument()
+
+    // 60s 内切回 30 Days 命中内存缓存，零新增请求。
+    await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
+    expect(await within(dialog).findByText('+50.0%')).toBeVisible()
+    expect(detailRequests).toHaveLength(2)
+
+    // 关闭弹窗后再切换页面粒度，不再发起任何单模型详情请求。
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    await waitFor(() => {
+      expect(screen.getByText('Weekly top 10 + other · Last 52 weeks + this week')).toBeVisible()
+    })
+    expect(detailRequests).toHaveLength(2)
+  })
+
+  it('renders an explicit empty state on 404 without crashing', async () => {
+    vi.stubGlobal('fetch', vi.fn(() =>
+      Promise.resolve(jsonResponse({ error: { code: 'model_not_found', message: 'not found' } }, 404)),
+    ))
+
+    const onClose = vi.fn()
+    render(
+      <ModelDetailDialog
+        model="model-missing"
+        granularity="day"
+        onGranularityChange={vi.fn()}
+        onClose={onClose}
+      />,
+    )
+
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('heading', { name: 'Model not found' })).toBeVisible()
+    expect(within(dialog).getByText('No Insights records exist for “model-missing”.')).toBeVisible()
+    // 404 作为明确空态而非报错弹窗。
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+
+    // 中文文案同样正确展示。
+    setLocale('zh')
+    expect(await within(dialog).findByRole('heading', { name: '未找到该模型' })).toBeVisible()
+    expect(within(dialog).getByText('洞察数据中未找到模型“model-missing”。')).toBeVisible()
+  })
+
+  it('does not fetch model detail while page is hidden (active=false) and disables chart animation under reduced motion', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(makeModelDetailFixture('model-alpha', 'day'))))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
+
+    const { rerender } = render(
+      <ModelDetailDialog
+        model="model-alpha"
+        granularity="day"
+        active={false}
+        onGranularityChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+
+    await new Promise((resolve) => window.setTimeout(resolve, 40))
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // 激活后正常请求，且减少动画模式下所有图表关闭动画（animation: false, updateMode: 'none'）。
+    rerender(
+      <ModelDetailDialog
+        model="model-alpha"
+        granularity="day"
+        active={true}
+        onGranularityChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(await screen.findByLabelText('model-alpha tokens bar chart')).toBeVisible()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const barCall = chartMocks.barCalls.at(-1)!
+    const donutCall = chartMocks.doughnutCalls.at(-1)!
+    const lineCall = chartMocks.lineCalls.at(-1)!
+    expect(barCall.options.animation).toBe(false)
+    expect(barCall.updateMode).toBe('none')
+    expect(donutCall.options.animation).toBe(false)
+    expect(donutCall.updateMode).toBe('none')
+    expect(lineCall.options.animation).toBe(false)
+    expect(lineCall.updateMode).toBe('none')
+  })
+})

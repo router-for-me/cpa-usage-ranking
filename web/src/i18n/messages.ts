@@ -134,6 +134,52 @@ export const en = {
     savingsPeriodHitRate: 'Period cache hit rate',
     savingsCacheReadTokens: 'Cache read tokens',
     savingsPricedModels: (priced: number, total: number) => `${priced} / ${total} models priced`,
+    modelDialogCloseAria: 'Close model details',
+    modelDialogFirstSeen: (date: string) => `First seen ${date} UTC`,
+    modelDialogSubDay: 'Complete days · Last 30 days vs. prior 30 days',
+    modelDialogSubWeek: 'Complete days · Last 52 weeks',
+    modelDialogKpiSectionAria: 'Model period KPIs',
+    modelDialogKpiTokens: 'Period Tokens',
+    modelDialogKpiRequests: 'Requests',
+    modelDialogKpiSuccessRate: 'Success Rate',
+    modelDialogKpiTtft: 'Avg TTFT',
+    modelDialogKpiLatency: 'Avg Latency',
+    modelDialogKpiCost: 'Estimated Cost',
+    modelDialogTokensTitle: 'Token Trend',
+    modelDialogTokensSubDay: 'Daily tokens · Last 30 days + today',
+    modelDialogTokensSubWeek: 'Weekly tokens · Last 52 weeks + this week',
+    modelDialogTokensAria: (model: string) => `${model} tokens bar chart`,
+    modelDialogTokensSummary: (model: string, total: string, hasData: boolean) =>
+      hasData
+        ? `Token trend bar chart for ${model}. Complete-day total ${total}.`
+        : `Token trend bar chart for ${model} with no usage.`,
+    modelDialogLatencyTitle: 'TTFT & Latency',
+    modelDialogLatencySubDay: 'Daily averages · Last 30 days + today',
+    modelDialogLatencySubWeek: 'Weekly averages · Last 52 weeks + this week',
+    modelDialogLatencyAria: (model: string) => `${model} TTFT and latency line chart`,
+    modelDialogLatencyLegendAria: 'Latency series',
+    modelDialogLatencySummary: (model: string, ttft: string, latency: string, hasData: boolean) =>
+      hasData
+        ? `TTFT and latency line chart for ${model}. Period average TTFT ${ttft}; average latency ${latency}.`
+        : `TTFT and latency line chart for ${model} with no samples.`,
+    modelDialogSuccessTitle: 'Success Rate',
+    modelDialogSuccessSubDay: 'Daily success rate · Last 30 days + today',
+    modelDialogSuccessSubWeek: 'Weekly success rate · Last 52 weeks + this week',
+    modelDialogSuccessAria: (model: string) => `${model} success rate line chart`,
+    modelDialogSuccessSummary: (model: string, rate: string, hasData: boolean) =>
+      hasData
+        ? `Success rate line chart for ${model}. Period success rate ${rate}.`
+        : `Success rate line chart for ${model} with no requests.`,
+    modelDialogCompositionTitle: 'Token Composition',
+    modelDialogCompositionSub: 'Complete-day total breakdown',
+    modelDialogCompositionAria: (model: string) => `${model} token composition doughnut chart`,
+    modelDialogCompositionSummary: (model: string, total: string, topSegment: string | null) =>
+      topSegment
+        ? `Token composition doughnut chart for ${model}. Complete-day total ${total}; largest segment ${topSegment}.`
+        : `Token composition doughnut chart for ${model} with no usage.`,
+    modelDialogChartEmpty: 'No recorded samples in this window.',
+    modelDialogNotFoundTitle: 'Model not found',
+    modelDialogNotFoundDetail: (model: string) => `No Insights records exist for “${model}”.`,
   },
   boards: {
     usage: { label: 'Token Usage', metric: 'Tokens', unit: 'tokens' },
@@ -485,6 +531,52 @@ export const zh: Messages = {
     savingsPeriodHitRate: '本期缓存命中率',
     savingsCacheReadTokens: '缓存读 Tokens',
     savingsPricedModels: (priced, total) => `已计价 ${priced} / ${total} 个模型`,
+    modelDialogCloseAria: '关闭模型详情',
+    modelDialogFirstSeen: (date) => `首次出现 ${date} UTC`,
+    modelDialogSubDay: '完整日汇总 · 近 30 天对比前 30 天',
+    modelDialogSubWeek: '完整日汇总 · 近 52 周',
+    modelDialogKpiSectionAria: '模型本期核心指标',
+    modelDialogKpiTokens: '本期 Tokens',
+    modelDialogKpiRequests: '请求数',
+    modelDialogKpiSuccessRate: '成功率',
+    modelDialogKpiTtft: '平均 TTFT',
+    modelDialogKpiLatency: '平均延迟',
+    modelDialogKpiCost: '估算花费',
+    modelDialogTokensTitle: 'Tokens 趋势',
+    modelDialogTokensSubDay: '每天 Tokens · 近 30 天 + 今日',
+    modelDialogTokensSubWeek: '每周 Tokens · 近 52 周 + 本周',
+    modelDialogTokensAria: (model) => `${model} Tokens 柱状图`,
+    modelDialogTokensSummary: (model, total, hasData) =>
+      hasData
+        ? `${model} 的 Tokens 柱状图，本期完整日合计 ${total}。`
+        : `${model} 的 Tokens 柱状图，暂无用量记录。`,
+    modelDialogLatencyTitle: 'TTFT 与延迟',
+    modelDialogLatencySubDay: '每天均值 · 近 30 天 + 今日',
+    modelDialogLatencySubWeek: '每周均值 · 近 52 周 + 本周',
+    modelDialogLatencyAria: (model) => `${model} TTFT 与延迟折线图`,
+    modelDialogLatencyLegendAria: '延迟指标图例',
+    modelDialogLatencySummary: (model, ttft, latency, hasData) =>
+      hasData
+        ? `${model} 的 TTFT 与延迟折线图，本期平均 TTFT ${ttft}，平均延迟 ${latency}。`
+        : `${model} 的 TTFT 与延迟折线图，暂无样本。`,
+    modelDialogSuccessTitle: '成功率趋势',
+    modelDialogSuccessSubDay: '每天成功率 · 近 30 天 + 今日',
+    modelDialogSuccessSubWeek: '每周成功率 · 近 52 周 + 本周',
+    modelDialogSuccessAria: (model) => `${model} 成功率折线图`,
+    modelDialogSuccessSummary: (model, rate, hasData) =>
+      hasData
+        ? `${model} 的成功率折线图，本期成功率 ${rate}。`
+        : `${model} 的成功率折线图，暂无请求记录。`,
+    modelDialogCompositionTitle: 'Token 构成',
+    modelDialogCompositionSub: '本期完整日合计构成',
+    modelDialogCompositionAria: (model) => `${model} Token 构成环形图`,
+    modelDialogCompositionSummary: (model, total, topSegment) =>
+      topSegment
+        ? `${model} 的 Token 构成环形图，本期完整日合计 ${total}，最大分段为 ${topSegment}。`
+        : `${model} 的 Token 构成环形图，暂无用量记录。`,
+    modelDialogChartEmpty: '该时间范围内暂无记录。',
+    modelDialogNotFoundTitle: '未找到该模型',
+    modelDialogNotFoundDetail: (model) => `洞察数据中未找到模型“${model}”。`,
   },
   boards: {
     usage: { label: 'Token 用量', metric: 'Token 用量', unit: 'tokens' },

@@ -1,9 +1,10 @@
-import { formatCurrency, formatDuration, parseCurrencyCents } from '../formatMetrics'
+import { formatCount, formatCurrency, formatDuration, parseCurrencyCents } from '../formatMetrics'
 import type { Locale } from '../i18n'
 import type {
   ColumnarMetrics,
   InsightsRankBy,
   MetricsSummary,
+  ModelDetailResponse,
   ModelsResponse,
   OverviewResponse,
 } from './api'
@@ -1000,5 +1001,190 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     cacheReadTotalRaw,
     cacheHitRate,
     hasModels: true,
+  }
+}
+
+export function computeNumberDeltaPercent(
+  current: number | null,
+  previous: number | null,
+): number | null {
+  if (
+    current === null
+    || previous === null
+    || !Number.isFinite(current)
+    || !Number.isFinite(previous)
+    || previous <= 0
+  ) {
+    return null
+  }
+  return Math.round(((current - previous) / previous) * 1000) / 10
+}
+
+export interface ModelDetailKpiItem {
+  id: 'tokens' | 'requests' | 'successRate' | 'ttft' | 'latency' | 'cost'
+  formatted: string
+  exactRaw: string | null
+  exactKind?: 'count' | 'currency' | 'durationMs'
+  exactMs?: number | null
+  delta: number | null
+  deltaUnit: '%' | 'pp'
+  lowerIsBetter: boolean
+}
+
+export interface ModelDetailTokensSeries {
+  starts: string[]
+  partial: boolean[]
+  values: (number | null)[]
+  rawValues: (string | null)[]
+  hasAnyData: boolean
+}
+
+export interface ModelDetailLatencySeries {
+  starts: string[]
+  partial: boolean[]
+  ttftValues: (number | null)[]
+  latencyValues: (number | null)[]
+  hasAnyData: boolean
+}
+
+export interface ModelDetailSuccessRateSeries {
+  starts: string[]
+  partial: boolean[]
+  values: (number | null)[]
+  successRaw: (string | null)[]
+  requestRaw: (string | null)[]
+  hasAnyData: boolean
+}
+
+export interface ModelDetailDerived {
+  hasPrevious: boolean
+  kpis: ModelDetailKpiItem[]
+  tokensChart: ModelDetailTokensSeries
+  latencyChart: ModelDetailLatencySeries
+  successRateChart: ModelDetailSuccessRateSeries
+  compositionDonut: TokenCompositionDonutData
+}
+
+export function deriveModelDetailData(
+  detail: ModelDetailResponse | null,
+  segmentLabels: Record<TokenSegmentKey, string>,
+): ModelDetailDerived | null {
+  if (!detail) return null
+  const { current, previous, buckets, starts, partial } = detail
+  const hasPrevious = previous !== null
+
+  const curTokens = parseBigInt(current.total_tokens)
+  const prevTokens = previous ? parseBigInt(previous.total_tokens) : null
+  const curRequests = parseBigInt(current.request_count)
+  const prevRequests = previous ? parseBigInt(previous.request_count) : null
+  const curSuccessRate = computeSuccessRate(current.success_count, current.request_count)
+  const prevSuccessRate = previous
+    ? computeSuccessRate(previous.success_count, previous.request_count)
+    : null
+  const curTtft = computeAverageMs(current.ttft_sum_ms, current.ttft_samples)
+  const prevTtft = previous ? computeAverageMs(previous.ttft_sum_ms, previous.ttft_samples) : null
+  const curLatency = computeAverageMs(current.latency_sum_ms, current.latency_samples)
+  const prevLatency = previous
+    ? computeAverageMs(previous.latency_sum_ms, previous.latency_samples)
+    : null
+
+  const kpis: ModelDetailKpiItem[] = [
+    {
+      id: 'tokens',
+      formatted: formatCount(current.total_tokens),
+      exactRaw: current.total_tokens,
+      exactKind: 'count',
+      delta: hasPrevious ? computeBigIntDeltaPercent(curTokens, prevTokens) : null,
+      deltaUnit: '%',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'requests',
+      formatted: formatCount(current.request_count),
+      exactRaw: current.request_count,
+      exactKind: 'count',
+      delta: hasPrevious ? computeBigIntDeltaPercent(curRequests, prevRequests) : null,
+      deltaUnit: '%',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'successRate',
+      formatted: formatPercent(curSuccessRate, 2),
+      exactRaw: null,
+      delta: hasPrevious ? computePointsDelta(curSuccessRate, prevSuccessRate) : null,
+      deltaUnit: 'pp',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'ttft',
+      formatted: formatDurationMs(curTtft),
+      exactRaw: null,
+      exactKind: 'durationMs',
+      exactMs: curTtft,
+      delta: hasPrevious ? computeNumberDeltaPercent(curTtft, prevTtft) : null,
+      deltaUnit: '%',
+      lowerIsBetter: true,
+    },
+    {
+      id: 'latency',
+      formatted: formatDurationMs(curLatency),
+      exactRaw: null,
+      exactKind: 'durationMs',
+      exactMs: curLatency,
+      delta: hasPrevious ? computeNumberDeltaPercent(curLatency, prevLatency) : null,
+      deltaUnit: '%',
+      lowerIsBetter: true,
+    },
+    {
+      id: 'cost',
+      formatted: detail.cost !== null ? formatCurrency(detail.cost) : '—',
+      exactRaw: detail.cost,
+      exactKind: 'currency',
+      delta: null,
+      deltaUnit: '%',
+      lowerIsBetter: false,
+    },
+  ]
+
+  const tokenValues = buckets.total_tokens.map((val) => {
+    const parsed = parseDecimal(val)
+    return parsed !== null && parsed > 0 ? parsed : val === '0' ? 0 : null
+  })
+  const ttftValues = starts.map((_, idx) =>
+    computeAverageMs(buckets.ttft_sum_ms[idx], buckets.ttft_samples[idx]),
+  )
+  const latencyValues = starts.map((_, idx) =>
+    computeAverageMs(buckets.latency_sum_ms[idx], buckets.latency_samples[idx]),
+  )
+  const successValues = starts.map((_, idx) =>
+    computeSuccessRate(buckets.success_count[idx], buckets.request_count[idx]),
+  )
+
+  return {
+    hasPrevious,
+    kpis,
+    tokensChart: {
+      starts,
+      partial,
+      values: tokenValues,
+      rawValues: buckets.total_tokens,
+      hasAnyData: tokenValues.some((val) => val !== null && val > 0),
+    },
+    latencyChart: {
+      starts,
+      partial,
+      ttftValues,
+      latencyValues,
+      hasAnyData: ttftValues.some((val) => val !== null) || latencyValues.some((val) => val !== null),
+    },
+    successRateChart: {
+      starts,
+      partial,
+      values: successValues,
+      successRaw: buckets.success_count,
+      requestRaw: buckets.request_count,
+      hasAnyData: successValues.some((val) => val !== null),
+    },
+    compositionDonut: deriveTokenCompositionDonut(current, segmentLabels),
   }
 }

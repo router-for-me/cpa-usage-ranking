@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { ColumnarMetrics, MetricsSummary, ModelsResponse, OverviewResponse } from '../api'
+import type { ColumnarMetrics, MetricsSummary, ModelDetailResponse, ModelsResponse, OverviewResponse } from '../api'
 import {
   computeAverageMs,
   computeBigIntDeltaPercent,
   computeCacheHitRate,
   computeCostDeltaPercent,
+  computeNumberDeltaPercent,
   computePointsDelta,
   computeRatioPercent,
   computeSuccessRate,
   computeTokenBreakdown,
   deriveCacheSavingsSummary,
+  deriveModelDetailData,
   deriveOverviewKpis,
   derivePeriodShare,
   deriveRankingRows,
@@ -733,5 +735,98 @@ describe('insights derive calculations', () => {
 
     expect(formatSignedCurrency('-0.15')).toBe('-$0.15')
     expect(formatSignedCurrency('-0.001')).toBe('$0.00')
+  })
+
+  it('derives model detail KPIs with previous PoP deltas, bucketed charts, and 6-segment token donut', () => {
+    const labels = {
+      uncachedInput: 'Uncached Input',
+      cacheRead: 'Cache Read',
+      cacheWrite: 'Cache Write',
+      nonReasoningOutput: 'Non-reasoning Output',
+      reasoning: 'Reasoning',
+      other: 'Other',
+    }
+
+    expect(computeNumberDeltaPercent(180, 200)).toBe(-10)
+    expect(computeNumberDeltaPercent(250, 200)).toBe(25)
+    expect(computeNumberDeltaPercent(100, 0)).toBeNull()
+    expect(computeNumberDeltaPercent(null, 100)).toBeNull()
+
+    const detail: ModelDetailResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-11-30',
+      cost_basis: 'current_catalog',
+      model: 'model-alpha',
+      granularity: 'day',
+      starts: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+      partial: [false, false, false, true],
+      final: [true, true, false, false],
+      buckets: makeColumnar(4, {
+        total_tokens: [null, '4000', '6000', '1000'],
+        request_count: [null, '10', '10', '2'],
+        success_count: [null, '9', '10', '2'],
+        ttft_sum_ms: [null, '2000.000', '1600.000', '400.000'],
+        ttft_samples: [null, '10', '10', '2'],
+        latency_sum_ms: [null, '10000.000', '8000.000', '2000.000'],
+        latency_samples: [null, '10', '10', '2'],
+      }),
+      current: makeSummary({
+        total_tokens: '10000',
+        input_tokens: '6000',
+        output_tokens: '3500',
+        cache_read_tokens: '2500',
+        cache_write_tokens: '500',
+        reasoning_tokens: '1000',
+        request_count: '20',
+        success_count: '19',
+        ttft_sum_ms: '3600.000',
+        ttft_samples: '20',
+        latency_sum_ms: '18000.000',
+        latency_samples: '20',
+      }),
+      previous: makeSummary({
+        total_tokens: '5000',
+        request_count: '10',
+        success_count: '9',
+        ttft_sum_ms: '2000.000',
+        ttft_samples: '10',
+        latency_sum_ms: '12000.000',
+        latency_samples: '10',
+      }),
+      first_seen: '2026-11-30',
+      cost: '15.25',
+      cache_savings: '2.10',
+    }
+
+    const derived = deriveModelDetailData(detail, labels)!
+    expect(derived.hasPrevious).toBe(true)
+    const byId = new Map(derived.kpis.map((item) => [item.id, item]))
+    expect(byId.get('tokens')).toMatchObject({ formatted: '10.00 K', delta: 100, deltaUnit: '%' })
+    expect(byId.get('requests')).toMatchObject({ formatted: '20', delta: 100, deltaUnit: '%' })
+    expect(byId.get('successRate')).toMatchObject({ formatted: '95.00%', delta: 5, deltaUnit: 'pp' })
+    expect(byId.get('ttft')).toMatchObject({ formatted: '180 ms', delta: -10, deltaUnit: '%', lowerIsBetter: true })
+    expect(byId.get('latency')).toMatchObject({ formatted: '900 ms', delta: -25, deltaUnit: '%', lowerIsBetter: true })
+    expect(byId.get('cost')).toMatchObject({ formatted: '$15.25', delta: null })
+
+    expect(derived.tokensChart.values).toEqual([null, 4000, 6000, 1000])
+    expect(derived.latencyChart.ttftValues).toEqual([null, 200, 160, 200])
+    expect(derived.latencyChart.latencyValues).toEqual([null, 1000, 800, 1000])
+    expect(derived.successRateChart.values).toEqual([null, 90, 100, 100])
+
+    // 环形图口径与 ⑥ 完全一致（含推理不重复计入非推理输出，含 other=500）。
+    expect(derived.compositionDonut.slices.map((s) => [s.key, s.rawValue, s.sharePercent])).toEqual([
+      ['uncachedInput', '3000', 30],
+      ['cacheRead', '2500', 25],
+      ['cacheWrite', '500', 5],
+      ['nonReasoningOutput', '2500', 25],
+      ['reasoning', '1000', 10],
+      ['other', '500', 5],
+    ])
+
+    // previous 为 null 时（如 week 粒度），所有 KPI 不显示环比。
+    const weekDerived = deriveModelDetailData({ ...detail, granularity: 'week', previous: null }, labels)!
+    expect(weekDerived.hasPrevious).toBe(false)
+    expect(weekDerived.kpis.every((k) => k.delta === null)).toBe(true)
   })
 })

@@ -1082,9 +1082,242 @@
 /* Pending Query Transition Polish */
 .insights-main[data-switching="true"] .insights-charts-grid,
 .insights-main[data-switching="true"] .insights-ranking-card,
-.insights-main[data-switching="true"] .insights-composition-grid {
+.insights-main[data-switching="true"] .insights-composition-grid,
+.insights-model-dialog-scroll[data-switching="true"] {
   opacity: 0.82;
   transition: opacity 150ms ease 120ms;
+}
+
+/* Model Detail Native <dialog> (Reuses #37 zero-flicker open + dvh viewport cap) */
+/* 显式压过 app.css 中 .app-shell > *:not(...) 的 position: relative，保证原生 top-layer 弹窗始终相对视口固定居中。 */
+.insights-shell > dialog.insights-model-dialog,
+.insights-model-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(980px, calc(100% - 40px));
+  max-width: none;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+
+.insights-model-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .insights-model-dialog[open]::backdrop {
+    animation: backdrop-fade-in 180ms ease-out;
+  }
+}
+
+.insights-model-dialog-panel {
+  width: 100%;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  padding: 0;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-dialog);
+  display: flex;
+  flex-direction: column;
+}
+
+.insights-model-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+
+.insights-model-dialog-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.insights-model-dialog-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.insights-model-dialog-title {
+  font-size: clamp(18px, 1.8vw, 22px);
+  font-weight: 780;
+  letter-spacing: -0.45px;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.insights-model-dialog-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.insights-model-dialog-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.insights-dialog-granularity {
+  background: var(--surface-soft);
+}
+
+.insights-model-dialog-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.insights-dialog-inline-error {
+  border-radius: 14px;
+  border: 1px solid var(--danger-border);
+}
+
+.insights-dialog-state {
+  min-height: 220px;
+}
+
+.insights-dialog-placeholder {
+  min-height: 360px;
+}
+
+.insights-model-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.insights-model-kpi-card {
+  padding: 12px 14px;
+  border-radius: 15px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.insights-model-kpi-value {
+  font-size: clamp(18px, 1.5vw, 21px);
+  font-weight: 760;
+  letter-spacing: -0.45px;
+  line-height: 1.15;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.insights-model-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.insights-model-chart-card {
+  padding: 15px 16px 14px;
+  border-radius: 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.insights-model-chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.insights-model-chart-head h3 {
+  font-size: 14.5px;
+  font-weight: 720;
+  letter-spacing: -0.2px;
+  color: var(--ink);
+}
+
+.insights-partial-note--compact {
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.insights-detail-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.insights-chart-canvas--detail {
+  height: 210px;
+  min-height: 210px;
+}
+
+.insights-detail-legend {
+  padding-top: 8px;
+  gap: 6px 14px;
+}
+
+.insights-detail-donut-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.insights-detail-donut-layout .insights-donut-stage {
+  max-width: 196px;
+  height: 176px;
+}
+
+.insights-detail-donut-legend {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+.insights-detail-chart-empty {
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 /* Responsive Breakpoints */
@@ -1216,6 +1449,14 @@
   .insights-ranking-footer {
     padding: 12px 16px 14px;
   }
+
+  .insights-model-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .insights-model-charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 560px) {
@@ -1304,5 +1545,56 @@
 
   .insights-control-bar {
     width: 100%;
+  }
+
+  .insights-shell > dialog.insights-model-dialog,
+  .insights-model-dialog {
+    width: calc(100% - 20px);
+    max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
+    border-radius: 20px;
+  }
+
+  .insights-model-dialog-panel {
+    max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
+    border-radius: 20px;
+  }
+
+  .insights-model-dialog-header {
+    padding: 14px 16px 12px;
+    gap: 10px 12px;
+  }
+
+  .insights-model-dialog-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .insights-model-dialog-scroll {
+    padding: 14px 16px 18px;
+    gap: 12px;
+  }
+
+  .insights-model-kpi-grid {
+    gap: 8px;
+  }
+
+  .insights-model-kpi-card {
+    padding: 10px 11px;
+    border-radius: 13px;
+  }
+
+  .insights-model-chart-card {
+    padding: 12px 13px;
+  }
+
+  .insights-chart-canvas--detail {
+    height: 190px;
+    min-height: 190px;
+  }
+
+  .insights-detail-donut-legend {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

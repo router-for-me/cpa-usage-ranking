@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatLocalizedError, useI18n } from '../i18n'
 import {
+  InsightsNotFoundError,
+  fetchInsightsModelDetail,
   fetchInsightsModels,
   fetchInsightsOverview,
   type InsightsGranularity,
   type InsightsRankBy,
+  type ModelDetailResponse,
   type ModelsResponse,
   type OverviewResponse,
 } from './api'
 import {
   getCachedInsights,
   joinInFlightInsights,
+  modelDetailCacheKey,
   modelsCacheKey,
   overviewCacheKey,
 } from './cache'
@@ -164,4 +168,106 @@ export function useInsightsModels(
   }, [scope])
 
   return { data: result.data, loading, error, retry }
+}
+
+type ModelDetailResultState = {
+  key: string
+  modelKey: string | null
+  data: ModelDetailResponse | null
+  failed: boolean
+  notFound: boolean
+  error: unknown
+}
+
+function isSameModelDetailSnapshot(a: ModelDetailResponse | null, b: ModelDetailResponse): boolean {
+  return Boolean(
+    a
+    && a.generated_at === b.generated_at
+    && a.model === b.model
+    && a.granularity === b.granularity,
+  )
+}
+
+export function useInsightsModelDetail(
+  model: string | null,
+  granularity: InsightsGranularity,
+  enabled = true,
+) {
+  const { locale } = useI18n()
+  const normalizedModel = model ? model.toLowerCase() : null
+  const cacheKey = model ? modelDetailCacheKey(model, granularity) : ''
+  const scope = cacheKey
+  const [retryState, setRetryState] = useState<{ scope: string; count: number }>({ scope: '', count: 0 })
+  const attempt = retryState.scope === scope ? retryState.count : 0
+  const key = model ? `${scope}/${attempt}` : ''
+
+  const [result, setResult] = useState<ModelDetailResultState>(() => {
+    const cached = enabled && model ? getCachedInsights<ModelDetailResponse>(cacheKey) : null
+    return cached
+      ? { key, modelKey: normalizedModel, data: cached.data, failed: false, notFound: false, error: null }
+      : { key: '', modelKey: null, data: null, failed: false, notFound: false, error: null }
+  })
+
+  // 命中 60s 内存缓存时同步对齐，弹窗内切换粒度或在 60s 内再次打开同一模型零请求直出。
+  const canUseCache = Boolean(enabled && model && attempt === 0)
+  if (canUseCache && result.key !== key) {
+    const cached = getCachedInsights<ModelDetailResponse>(cacheKey)
+    if (cached) {
+      setResult({ key, modelKey: normalizedModel, data: cached.data, failed: false, notFound: false, error: null })
+    }
+  }
+
+  useEffect(() => {
+    if (!enabled || !model) return
+    const cached = canUseCache ? getCachedInsights<ModelDetailResponse>(cacheKey) : null
+    if (cached?.fresh) return
+
+    const controller = new AbortController()
+    let active = true
+    const inFlight = canUseCache ? joinInFlightInsights<ModelDetailResponse>(cacheKey, controller.signal) : null
+    const request = inFlight ?? fetchInsightsModelDetail(model, granularity, controller.signal)
+
+    request.then((data) => {
+      if (!active) return
+      setResult((prev) => (
+        prev.key === key && !prev.failed && !prev.notFound && isSameModelDetailSnapshot(prev.data, data)
+          ? prev
+          : { key, modelKey: normalizedModel, data, failed: false, notFound: false, error: null }
+      ))
+    }).catch((error: unknown) => {
+      if (!active) return
+      if (error instanceof InsightsNotFoundError) {
+        setResult({ key, modelKey: normalizedModel, data: null, failed: false, notFound: true, error })
+        return
+      }
+      if (cached) return
+      setResult((prev) => ({
+        key,
+        modelKey: normalizedModel,
+        // 同一模型切换粒度失败时保留原快照；切到不同模型时不串用旧模型数据。
+        data: prev.modelKey === normalizedModel ? prev.data : null,
+        failed: true,
+        notFound: false,
+        error,
+      }))
+    })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [cacheKey, canUseCache, enabled, granularity, key, model, normalizedModel])
+
+  const data = model && result.modelKey === normalizedModel ? result.data : null
+  const loading = Boolean(enabled && model && result.key !== key)
+  const notFound = Boolean(model && !loading && result.key === key && result.notFound)
+  const error = loading || !result.failed || result.key !== key
+    ? null
+    : formatLocalizedError(result.error, (m) => m.insightsErrors.generic, locale)
+  const retry = useCallback(() => {
+    if (!scope) return
+    setRetryState((prev) => (prev.scope === scope ? { scope, count: prev.count + 1 } : { scope, count: 1 }))
+  }, [scope])
+
+  return { data, loading, notFound, error, retry }
 }

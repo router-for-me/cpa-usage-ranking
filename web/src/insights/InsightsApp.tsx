@@ -11,6 +11,7 @@ import {
 } from './api'
 import type { ScaleMode, ValueMode } from './derive'
 import { KpiSection } from './sections/KpiSection'
+import { ModelDetailDialog } from './sections/ModelDetailDialog'
 import { ModelRankingSection } from './sections/ModelRankingSection'
 import { PeriodShareSection } from './sections/PeriodShareSection'
 import { TokenCompositionSection } from './sections/TokenCompositionSection'
@@ -42,6 +43,14 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
   })
   const [valueMode, setValueMode] = useState<ValueMode>('value')
   const [scaleMode, setScaleMode] = useState<ScaleMode>('linear')
+  const [selectedModel, setSelectedModel] = useState<string | null>(null)
+  const [prevActive, setPrevActive] = useState(active)
+  if (prevActive !== active) {
+    setPrevActive(active)
+    if (!active && selectedModel !== null) {
+      setSelectedModel(null)
+    }
+  }
 
   const overviewResult = useInsightsOverview(active)
   const modelsResult = useInsightsModels(
@@ -168,6 +177,23 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
     [selectQuery],
   )
 
+  const handleGranularityChange = useCallback(
+    (granularity: InsightsGranularity) => selectQuery({ granularity }),
+    [selectQuery],
+  )
+
+  const handleSelectModel = useCallback(
+    (model: string) => {
+      setSelectedModel(model)
+      onSelectModel?.(model)
+    },
+    [onSelectModel],
+  )
+
+  const handleCloseModelDialog = useCallback(() => {
+    setSelectedModel(null)
+  }, [])
+
   const latestGeneratedAt = modelsResult.data?.generated_at ?? overviewResult.data?.generated_at ?? null
   const updatedTime = latestGeneratedAt ? latestGeneratedAt.slice(0, 19).replace('T', ' ') : null
   const isSwitching = Boolean(
@@ -284,7 +310,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
           loading={modelsResult.loading}
           error={modelsResult.error}
           onRetry={modelsResult.retry}
-          onSelectModel={onSelectModel}
+          onSelectModel={handleSelectModel}
         />
 
         <TokenCompositionSection
@@ -295,6 +321,16 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
           onRetry={modelsResult.retry}
         />
       </main>
+
+      {active && selectedModel !== null && (
+        <ModelDetailDialog
+          model={selectedModel}
+          granularity={activeSelection.granularity}
+          active={active}
+          onGranularityChange={handleGranularityChange}
+          onClose={handleCloseModelDialog}
+        />
+      )}
 
       <SiteFooter />
     </div>

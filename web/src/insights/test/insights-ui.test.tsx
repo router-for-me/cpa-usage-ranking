@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '../../admin/SessionProvider'
 import { setLocale } from '../../i18n'
-import type { ColumnarMetrics, MetricsSummary, ModelsResponse, OverviewResponse } from '../api'
+import type { ColumnarMetrics, MetricsSummary, ModelDetailResponse, ModelsResponse, OverviewResponse } from '../api'
 import { clearInsightsCache, joinInFlightInsights, modelsCacheKey } from '../cache'
 
 const chartMocks = vi.hoisted(() => ({
@@ -297,6 +297,49 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       if (url.includes('/v1/insights/overview')) {
         return Promise.resolve(jsonResponse(makeOverviewFixture()))
       }
+      if (url.includes('/v1/insights/models/')) {
+        const detail: ModelDetailResponse = {
+          generated_at: '2026-12-02T12:30:00Z',
+          today: '2026-12-02',
+          data_since: '2026-11-30',
+          cost_basis: 'current_catalog',
+          model: 'model-alpha',
+          granularity: 'day',
+          starts: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+          partial: [false, false, false, true],
+          final: [true, true, false, false],
+          buckets: makeColumnar(4, {
+            total_tokens: [null, '240000', '360000', '60000'],
+            input_tokens: [null, '160000', '240000', '40000'],
+            output_tokens: [null, '80000', '120000', '20000'],
+            cache_read_tokens: [null, '80000', '120000', '10000'],
+            request_count: [null, '20', '30', '6'],
+            success_count: [null, '20', '29', '6'],
+            ttft_sum_ms: [null, '4000.000', '6000.000', '1200.000'],
+            ttft_samples: [null, '20', '29', '6'],
+            latency_sum_ms: [null, '20000.000', '30000.000', '6000.000'],
+            latency_samples: [null, '20', '29', '6'],
+            cost: [null, '24.00', '36.00', '6.00'],
+          }),
+          current: makeSummary({
+            total_tokens: '600000',
+            input_tokens: '400000',
+            output_tokens: '200000',
+            cache_read_tokens: '200000',
+            request_count: '50',
+            success_count: '49',
+            ttft_sum_ms: '10000.000',
+            ttft_samples: '50',
+            latency_sum_ms: '50000.000',
+            latency_samples: '50',
+          }),
+          previous: makeSummary({ total_tokens: '400000', request_count: '40' }),
+          first_seen: '2026-11-30',
+          cost: '60.00',
+          cache_savings: '1.50',
+        }
+        return Promise.resolve(jsonResponse(detail))
+      }
       if (url.includes('/v1/insights/models')) {
         const parsed = new URL(url, 'http://localhost')
         const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
@@ -441,9 +484,12 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(sortedDescRows[0]).toHaveTextContent('model-alpha')
     expect(ttftHeaderBtn.closest('th')).toHaveAttribute('aria-sort', 'descending')
 
-    // 预留的点击行入口。
+    // 点击排行表行按钮打开模型详情弹窗，并触发外部 onSelectModel 回调。
     await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-alpha details' }))
     expect(onSelectModel).toHaveBeenCalledWith('model-alpha')
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     // 公开范围：页面不出现任何人数或座位数据字段。
     expect(container.textContent).not.toMatch(/seat_count|user_count|seats|registered users/i)
