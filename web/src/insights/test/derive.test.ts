@@ -107,6 +107,9 @@ describe('insights derive calculations', () => {
     expect(formatSharePercent(0.05)).toBe('<0.1%')
     expect(formatSharePercent(0.099)).toBe('<0.1%')
     expect(formatSharePercent(0.1)).toBe('0.1%')
+    // 浮点相加得到的 0.0999999… 按 0.1% 显示（例如 0.01% + 0.09%）。
+    expect(formatSharePercent(0.01 + 0.09)).toBe('0.1%')
+    expect(0.01 + 0.09).toBeLessThan(0.1)
     expect(formatSharePercent(12.34)).toBe('12.3%')
     expect(formatSharePercent(100)).toBe('100.0%')
     expect(formatDelta(12.34, '%')).toBe('+12.3%')

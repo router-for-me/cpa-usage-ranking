@@ -183,9 +183,12 @@ export function formatPercent(value: number | null, decimals = 1): string {
   return `${value.toFixed(decimals)}%`
 }
 
+// 浮点相加可能得到 0.0999999…，留出极小容差，避免恰好 0.1% 被显示成「<0.1%」。
+const SHARE_PERCENT_EPSILON = 1e-9
+
 export function formatSharePercent(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—'
-  if (value > 0 && value < 0.1) return '<0.1%'
+  if (value > 0 && value < 0.1 - SHARE_PERCENT_EPSILON) return '<0.1%'
   return `${value.toFixed(1)}%`
 }
 
