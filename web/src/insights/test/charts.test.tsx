@@ -5,7 +5,7 @@ import { useEffect, type Ref } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
 import { computeLogAxisMin, computeTickStep, formatAxisNumber, formatBucketTitle } from '../charts/theme'
-import type { TopModelsChartData } from '../derive'
+import type { TokenCompositionData, TopModelsChartData } from '../derive'
 
 type MockChartInstance = {
   data: { datasets: unknown[] }
@@ -17,10 +17,24 @@ type MockChartInstance = {
 
 const captured = vi.hoisted(() => ({
   calls: [] as Array<{ options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
+  comboCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
   barChart: null as MockChartInstance | null,
 }))
 
 vi.mock('react-chartjs-2', () => ({
+  Chart: (props: {
+    data?: Record<string, unknown>
+    options?: Record<string, unknown>
+    updateMode?: unknown
+    'aria-label'?: string
+  }) => {
+    captured.comboCalls.push({
+      data: props.data ?? {},
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+    })
+    return <canvas data-testid="mock-combo" aria-label={props['aria-label']} />
+  },
   Bar: (props: {
     ref?: Ref<unknown>
     data?: { datasets?: unknown[] }
@@ -72,6 +86,7 @@ vi.mock('react-chartjs-2', () => ({
 
 import { InsightsBar } from '../charts/lifecycle'
 import { StackedBar } from '../charts/StackedBar'
+import { TokenCompositionChart } from '../charts/TokenCompositionChart'
 
 function createStubCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
@@ -133,6 +148,7 @@ function createStubCanvas(): HTMLCanvasElement {
 
 afterEach(() => {
   captured.calls.length = 0
+  captured.comboCalls.length = 0
   captured.barChart = null
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -927,5 +943,100 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(otherBtn).not.toHaveClass('is-hidden')
     expect(captured.barChart!.isDatasetVisible(0)).toBe(true)
     expect(captured.barChart!.isDatasetVisible(1)).toBe(true)
+  })
+
+  it('configures TokenCompositionChart with 100% left stacked bar, right-axis cache hit line, partial styling, and tooltip', () => {
+    const sampleData: TokenCompositionData = {
+      starts: ['2026-11-30', '2026-12-01', '2026-12-02'],
+      partial: [false, false, true],
+      segments: [
+        { key: 'uncachedInput', label: 'Uncached Input', color: '#3b82f6', values: [null, 30, 50], rawValues: [null, '300', '250'], hasPositive: true },
+        { key: 'cacheRead', label: 'Cache Read', color: '#06b6d4', values: [null, 20, 0], rawValues: [null, '200', '0'], hasPositive: true },
+        { key: 'cacheWrite', label: 'Cache Write', color: '#14b8a6', values: [null, 10, 0], rawValues: [null, '100', '0'], hasPositive: true },
+        { key: 'nonReasoningOutput', label: 'Non-reasoning Output', color: '#7c3aed', values: [null, 20, 50], rawValues: [null, '200', '250'], hasPositive: true },
+        { key: 'reasoning', label: 'Reasoning', color: '#f59e0b', values: [null, 10, 0], rawValues: [null, '100', '0'], hasPositive: true },
+        { key: 'other', label: 'Other', color: '#94a3b8', values: [null, 10, 0], rawValues: [null, '100', '0'], hasPositive: true },
+      ],
+      hasOtherSegment: true,
+      cacheHitRates: [null, 33.33, 0],
+      bucketTotalsRaw: [null, '1000', '500'],
+      hasAnyData: true,
+    }
+
+    render(
+      <TokenCompositionChart
+        chartData={sampleData}
+        granularity="day"
+        animationKey="composition:day:t1"
+        visualKey="en"
+        inProgressLabel="Today · In progress"
+        totalLabel="Total"
+        cacheHitLabel="Cache Hit Rate"
+        ariaLabel="Token composition chart"
+        legendAriaLabel="Token composition legend"
+      />,
+    )
+
+    const call = captured.comboCalls.at(-1)!
+    const datasets = call.data.datasets as Array<{
+      type: string
+      yAxisID: string
+      label: string
+      backgroundColor?: string[] | string
+      data: (number | null)[]
+    }>
+    expect(datasets).toHaveLength(7)
+    expect(datasets[0].type).toBe('line')
+    expect(datasets[0].yAxisID).toBe('y1')
+    expect(datasets[0].data).toEqual([null, 33.33, 0])
+
+    for (let i = 1; i < datasets.length; i++) {
+      expect(datasets[i].type).toBe('bar')
+      expect(datasets[i].yAxisID).toBe('y')
+      const bg = datasets[i].backgroundColor as string[]
+      // 最后一桶半透明（0.42），完整桶不透明（0.88）。
+      expect(bg[1]).toContain('0.88')
+      expect(bg[2]).toContain('0.42')
+    }
+
+    const scales = call.options.scales as {
+      y: { min: number; max: number; position: string; stacked: boolean }
+      y1: { min: number; max: number; position: string; stacked: boolean }
+    }
+    expect(scales.y).toMatchObject({ position: 'left', stacked: true, min: 0, max: 100 })
+    expect(scales.y1).toMatchObject({ position: 'right', stacked: false, min: 0, max: 100 })
+
+    const tooltip = (call.options.plugins as {
+      tooltip: {
+        filter: (item: TooltipItem<'bar' | 'line'>) => boolean
+        itemSort: (a: TooltipItem<'bar' | 'line'>, b: TooltipItem<'bar' | 'line'>) => number
+        callbacks: {
+          title: (items: TooltipItem<'bar' | 'line'>[]) => string
+          label: (item: TooltipItem<'bar' | 'line'>) => string
+          footer: (items: TooltipItem<'bar' | 'line'>[]) => string
+        }
+      }
+    }).tooltip
+
+    const hitLineZero = { dataIndex: 2, datasetIndex: 0, parsed: { y: 0 }, dataset: { label: 'Cache Hit Rate' } } as TooltipItem<'bar' | 'line'>
+    const barZero = { dataIndex: 2, datasetIndex: 2, parsed: { y: 0 }, dataset: { label: 'Cache Read' } } as TooltipItem<'bar' | 'line'>
+    const barPos = { dataIndex: 1, datasetIndex: 1, parsed: { y: 30 }, dataset: { label: 'Uncached Input' } } as TooltipItem<'bar' | 'line'>
+    const hitLinePos = { dataIndex: 1, datasetIndex: 0, parsed: { y: 33.33 }, dataset: { label: 'Cache Hit Rate' } } as TooltipItem<'bar' | 'line'>
+
+    // 命中率为 0% 时仍展示，0% 的堆叠分段过滤掉。
+    expect(tooltip.filter(hitLineZero)).toBe(true)
+    expect(tooltip.filter(barZero)).toBe(false)
+    // 命中率折线排在堆叠分段之后。
+    expect(tooltip.itemSort(hitLinePos, barPos)).toBeGreaterThan(0)
+    expect(tooltip.callbacks.title([hitLineZero])).toBe('2026-12-02 UTC · Today · In progress')
+    expect(tooltip.callbacks.label(hitLinePos)).toBe(' Cache Hit Rate: 33.3%')
+    expect(tooltip.callbacks.label(barPos)).toBe(' Uncached Input: 30.0% (300)')
+    expect(tooltip.callbacks.footer([barPos])).toBe('Total: 1.00 K')
+
+    // 图例列出所有可见分段 + 缓存命中率折线。
+    const legend = screen.getByRole('list', { name: 'Token composition legend' })
+    expect(within(legend).getByText('Uncached Input')).toBeVisible()
+    expect(within(legend).getByText('Other')).toBeVisible()
+    expect(within(legend).getByText('Cache Hit Rate')).toBeVisible()
   })
 })

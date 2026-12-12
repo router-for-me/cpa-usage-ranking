@@ -8,14 +8,19 @@ import {
   computePointsDelta,
   computeRatioPercent,
   computeSuccessRate,
+  computeTokenBreakdown,
+  deriveCacheSavingsSummary,
   deriveOverviewKpis,
   derivePeriodShare,
   deriveRankingRows,
+  deriveTokenComposition,
+  deriveTokenCompositionDonut,
   deriveTopModelsChartData,
   formatDelta,
   formatDurationMs,
   formatPercent,
   formatSharePercent,
+  formatSignedCurrency,
   sortRankingRows,
 } from '../derive'
 
@@ -475,5 +480,258 @@ describe('insights derive calculations', () => {
     expect(descOrder[0].model).toBe('model-giant')
     expect(descOrder[1].model).toBe('model-tail-12')
     expect(descOrder[descOrder.length - 1].model).toBe('model-tail-01')
+  })
+
+  it('computes 6-segment token composition with BigInt precision, no reasoning double-count, other segment, zero denominator and negative clamping', () => {
+    const labels = {
+      uncachedInput: 'Uncached Input',
+      cacheRead: 'Cache Read',
+      cacheWrite: 'Cache Write',
+      nonReasoningOutput: 'Non-reasoning Output',
+      reasoning: 'Reasoning',
+      other: 'Other',
+    }
+
+    // 正常 6 段：input=600(未缓存300 + 缓存读200 + 缓存写100), output=300(非推理200 + 推理100), total=1000 -> other=100。
+    const normal = computeTokenBreakdown({
+      total_tokens: '1000',
+      input_tokens: '600',
+      output_tokens: '300',
+      cache_read_tokens: '200',
+      cache_write_tokens: '100',
+      reasoning_tokens: '100',
+    })!
+    expect(normal.raw).toEqual({
+      uncachedInput: 300n,
+      cacheRead: 200n,
+      cacheWrite: 100n,
+      nonReasoningOutput: 200n,
+      reasoning: 100n,
+      other: 100n,
+    })
+    expect(normal.percents).toEqual({
+      uncachedInput: 30,
+      cacheRead: 20,
+      cacheWrite: 10,
+      nonReasoningOutput: 20,
+      reasoning: 10,
+      other: 10,
+    })
+    const pctSum = Object.values(normal.percents).reduce((a, b) => a + b, 0)
+    expect(pctSum).toBe(100)
+
+    // 分母为 0 或 null 返回 null。
+    expect(computeTokenBreakdown({
+      total_tokens: '0',
+      input_tokens: '0',
+      output_tokens: '0',
+      cache_read_tokens: '0',
+      cache_write_tokens: '0',
+      reasoning_tokens: '0',
+    })).toBeNull()
+    expect(computeTokenBreakdown({
+      total_tokens: null,
+      input_tokens: null,
+      output_tokens: null,
+      cache_read_tokens: null,
+      cache_write_tokens: null,
+      reasoning_tokens: null,
+    })).toBeNull()
+
+    // 接口异常负数差值按 0 处理，且堆叠百分比合计不超过 100%。
+    const anomalous = computeTokenBreakdown({
+      total_tokens: '100',
+      input_tokens: '80',
+      output_tokens: '40',
+      cache_read_tokens: '70',
+      cache_write_tokens: '30',
+      reasoning_tokens: '60',
+    })!
+    expect(anomalous.raw).toEqual({
+      uncachedInput: 0n,
+      cacheRead: 70n,
+      cacheWrite: 30n,
+      nonReasoningOutput: 0n,
+      reasoning: 60n,
+      other: 0n,
+    })
+    const anomalousSum = Object.values(anomalous.percents).reduce((a, b) => a + b, 0)
+    expect(anomalousSum).toBeLessThanOrEqual(100.01)
+    expect(anomalous.percents.cacheRead).toBe(43.75)
+    expect(anomalous.percents.cacheWrite).toBe(18.75)
+    expect(anomalous.percents.reasoning).toBe(37.5)
+
+    // 超出 2^53 的 BigInt 计数不丢精度。
+    const huge = computeTokenBreakdown({
+      total_tokens: '100000000000000000',
+      input_tokens: '60000000000000000',
+      output_tokens: '40000000000000000',
+      cache_read_tokens: '30000000000000000',
+      cache_write_tokens: '10000000000000000',
+      reasoning_tokens: '15000000000000000',
+    })!
+    expect(huge.raw.uncachedInput).toBe(20000000000000000n)
+    expect(huge.raw.nonReasoningOutput).toBe(25000000000000000n)
+    expect(huge.raw.other).toBe(0n)
+    expect(huge.percents).toEqual({
+      uncachedInput: 20,
+      cacheRead: 30,
+      cacheWrite: 10,
+      nonReasoningOutput: 25,
+      reasoning: 15,
+      other: 0,
+    })
+
+    // deriveTokenComposition：保留 data_since 之前的空白桶、0 分母留空、缓存命中率按 cache_read / input。
+    const models: ModelsResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-11-30',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+      partial: [false, false, false, true],
+      final: [true, true, false, false],
+      total: makeColumnar(4, {
+        total_tokens: [null, '0', '1000', '500'],
+        input_tokens: [null, '0', '600', '0'],
+        output_tokens: [null, '0', '300', '500'],
+        cache_read_tokens: [null, '0', '300', '0'],
+        cache_write_tokens: [null, '0', '60', '0'],
+        reasoning_tokens: [null, '0', '100', '250'],
+      }),
+      series: [],
+      other: null,
+      models: [],
+    }
+
+    const comp = deriveTokenComposition(models, labels)
+    expect(comp.hasAnyData).toBe(true)
+    expect(comp.hasOtherSegment).toBe(true)
+    // 桶 0（null）与桶 1（total=0）留空；桶 2 有 input=600 -> 命中率 50%；桶 3 input=0 -> 命中率 null。
+    expect(comp.cacheHitRates).toEqual([null, null, 50, null])
+    const segByKey = new Map(comp.segments.map((s) => [s.key, s]))
+    expect(segByKey.get('uncachedInput')!.values).toEqual([null, null, 24, 0])
+    expect(segByKey.get('cacheRead')!.values).toEqual([null, null, 30, 0])
+    expect(segByKey.get('cacheWrite')!.values).toEqual([null, null, 6, 0])
+    expect(segByKey.get('nonReasoningOutput')!.values).toEqual([null, null, 20, 50])
+    expect(segByKey.get('reasoning')!.values).toEqual([null, null, 10, 50])
+    expect(segByKey.get('other')!.values).toEqual([null, null, 10, 0])
+
+    // deriveTokenCompositionDonut 仅保留非零分段。
+    const donut = deriveTokenCompositionDonut(
+      makeSummary({
+        total_tokens: '1000',
+        input_tokens: '600',
+        output_tokens: '400',
+        cache_read_tokens: '250',
+        cache_write_tokens: '0',
+        reasoning_tokens: '100',
+      }),
+      labels,
+    )
+    expect(donut.hasAnyData).toBe(true)
+    expect(donut.totalRaw).toBe('1000')
+    expect(donut.slices.map((s) => [s.key, s.rawValue, s.sharePercent])).toEqual([
+      ['uncachedInput', '350', 35],
+      ['cacheRead', '250', 25],
+      ['nonReasoningOutput', '300', 30],
+      ['reasoning', '100', 10],
+    ])
+  })
+
+  it('aggregates cache savings without intermediate rounding, tracks missing cache pricing, and renders dash when none are priced', () => {
+    const baseModels: ModelsResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-11-30',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-12-01'],
+      partial: [false],
+      final: [false],
+      total: makeColumnar(1),
+      series: [],
+      other: null,
+      models: [
+        {
+          model: 'model-alpha',
+          current: makeSummary({ input_tokens: '1000', cache_read_tokens: '500' }),
+          previous: null,
+          first_seen: '2026-11-30',
+          cost: '10.00',
+          cache_savings: '0.004',
+        },
+        {
+          model: 'model-beta',
+          current: makeSummary({ input_tokens: '1000', cache_read_tokens: '250' }),
+          previous: null,
+          first_seen: '2026-11-30',
+          cost: '5.00',
+          cache_savings: '0.004',
+        },
+        {
+          model: 'model-gamma',
+          current: makeSummary({ input_tokens: '2000', cache_read_tokens: '250' }),
+          previous: null,
+          first_seen: '2026-11-30',
+          cost: '2.00',
+          cache_savings: '0.004',
+        },
+        {
+          model: 'model-delta',
+          current: makeSummary({ input_tokens: '1000', cache_read_tokens: '0' }),
+          previous: null,
+          first_seen: '2026-11-30',
+          cost: '1.00',
+          cache_savings: null,
+        },
+      ],
+    }
+
+    // 0.004 + 0.004 + 0.004 = 0.012 -> 未舍入累加后格式化为 $0.01（若先各自舍入则会误得 $0.00）。
+    const unrounded = deriveCacheSavingsSummary(baseModels)
+    expect(unrounded.hasModels).toBe(true)
+    expect(unrounded.totalRaw).toBe('0.012')
+    expect(unrounded.formatted).toBe('$0.01')
+    expect(unrounded.pricedCount).toBe(3)
+    expect(unrounded.missingCount).toBe(1)
+    expect(unrounded.cacheReadTotalRaw).toBe('1000')
+    expect(unrounded.cacheHitRate).toBe(20)
+
+    // 全部缺少缓存价格时显示「—」，同时保留缺价计数。
+    const allMissing = deriveCacheSavingsSummary({
+      ...baseModels,
+      models: baseModels.models.slice(0, 2).map((item) => ({ ...item, cache_savings: null })),
+    })
+    expect(allMissing.hasModels).toBe(true)
+    expect(allMissing.totalRaw).toBeNull()
+    expect(allMissing.formatted).toBe('—')
+    expect(allMissing.pricedCount).toBe(0)
+    expect(allMissing.missingCount).toBe(2)
+
+    // 空模型列表时显示「—」。
+    const empty = deriveCacheSavingsSummary({ ...baseModels, models: [] })
+    expect(empty.hasModels).toBe(false)
+    expect(empty.formatted).toBe('—')
+    expect(empty.missingCount).toBe(0)
+
+    // 大数 BigInt 与负值格式化验证。
+    const huge = deriveCacheSavingsSummary({
+      ...baseModels,
+      models: [
+        { ...baseModels.models[0], cache_savings: '999999999.99' },
+        { ...baseModels.models[1], cache_savings: '0.01' },
+      ],
+    })
+    expect(huge.totalRaw).toBe('1000000000.00')
+    expect(huge.formatted).toBe('$1.00 B')
+
+    expect(formatSignedCurrency('-0.15')).toBe('-$0.15')
+    expect(formatSignedCurrency('-0.001')).toBe('$0.00')
   })
 })

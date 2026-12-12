@@ -8,11 +8,20 @@ import { clearInsightsCache, joinInFlightInsights, modelsCacheKey } from '../cac
 
 const chartMocks = vi.hoisted(() => ({
   barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+  comboCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
   doughnutCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
   lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
 }))
 
 vi.mock('react-chartjs-2', () => ({
+  Chart: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.comboCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+    })
+    return <canvas data-testid="insights-combo-canvas" aria-label={props['aria-label']} />
+  },
   Bar: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
     chartMocks.barCalls.push({
       data: props.data,
@@ -132,6 +141,11 @@ function makeModelsFixture(
     final: finalFlags,
     total: makeColumnar(len, {
       total_tokens: isWeek ? [null, '600000', '100000'] : [null, '400000', '600000', '100000'],
+      input_tokens: isWeek ? [null, '420000', '70000'] : [null, '280000', '420000', '70000'],
+      output_tokens: isWeek ? [null, '180000', '30000'] : [null, '120000', '180000', '30000'],
+      cache_read_tokens: isWeek ? [null, '168000', '21000'] : [null, '112000', '168000', '21000'],
+      cache_write_tokens: isWeek ? [null, '42000', '7000'] : [null, '28000', '42000', '7000'],
+      reasoning_tokens: isWeek ? [null, '60000', '10000'] : [null, '40000', '60000', '10000'],
       request_count: isWeek ? [null, '60', '10'] : [null, '40', '60', '10'],
       cost: isWeek ? [null, '60.00', '10.00'] : [null, '40.00', '60.00', '10.00'],
     }),
@@ -263,6 +277,7 @@ function renderInsights(props: { active?: boolean; onSelectModel?: (model: strin
 
 afterEach(() => {
   chartMocks.barCalls.length = 0
+  chartMocks.comboCalls.length = 0
   chartMocks.doughnutCalls.length = 0
   chartMocks.lineCalls.length = 0
   clearInsightsCache()
@@ -365,11 +380,23 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(successRateCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 100.00%')
     expect(screen.getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
 
-    // ② Top Models：半透明「今天进行中」说明与堆叠柱渲染。
-    // 不再显示「半透明柱」说明小标签与面板副标题。
-    expect(screen.queryByText(/Translucent bar/)).not.toBeInTheDocument()
-    expect(document.querySelector('.insights-panel-sub')).toBeNull()
+    // ② Top Models 不再显示「半透明柱」说明小标签与面板副标题。
+    const topModelsCard = screen.getByRole('heading', { name: 'Top Models' }).closest('.insights-top-models-card') as HTMLElement
+    expect(within(topModelsCard).queryByText(/Translucent bar/)).not.toBeInTheDocument()
+    expect(topModelsCard.querySelector('.insights-panel-sub')).toBeNull()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
+
+    // ⑥ Token 构成 + 缓存节省卡（1 个模型有缓存价 $1.50，2 个缺价模型）。
+    const compositionSection = screen.getByRole('heading', { name: 'Token Composition' }).closest('.insights-composition-grid') as HTMLElement
+    expect(within(compositionSection).getByText('Translucent bar: today (in progress)')).toBeVisible()
+    expect(within(compositionSection).getByTestId('insights-combo-canvas')).toBeVisible()
+    expect(within(compositionSection).getByText('$1.50')).toBeVisible()
+    expect(within(compositionSection).getByText('Excludes 2 models missing cache pricing')).toBeVisible()
+    expect(
+      within(compositionSection).getByText(
+        '100% stacked token composition chart with cache hit rate overlay. Complete-day cache hit rate 35.3%; estimated cache savings $1.50.',
+      ),
+    ).toBeInTheDocument()
 
     // ④ 本期份额：中心显示完整日总量（1.00 M，不含今日的 100 K）。
     const shareCard = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card') as HTMLElement
@@ -689,6 +716,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(zhSuccessCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：100.00%')
     expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Token 构成' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '缓存节省' })).toBeVisible()
+    expect(screen.getByText('不含 2 个缺少缓存价格的模型')).toBeVisible()
 
     const allButton = screen.getByRole('button', { name: '全部' })
     fireEvent.pointerEnter(allButton)
@@ -1153,5 +1183,26 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(labelCb({ dataIndex: 0 })).toContain('(99.9%)')
     expect(labelCb({ dataIndex: 1 })).toContain('(<0.1%)')
     expect(labelCb({ dataIndex: 2 })).toContain('(<0.1%)')
+  })
+
+  it('shows dash on Cache Savings card when all models lack cache pricing and preserves missing-price count', async () => {
+    const fixture = makeModelsFixture('day', 'tokens')
+    fixture.models = fixture.models.map((item) => ({ ...item, cache_savings: null }))
+
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(fixture))
+    }))
+
+    renderInsights()
+    const savingsCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
+    expect(await within(savingsCard).findByText('Excludes 3 models missing cache pricing')).toBeVisible()
+    expect(within(savingsCard).getByText('—')).toBeVisible()
   })
 })

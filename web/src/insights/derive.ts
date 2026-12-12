@@ -1,12 +1,19 @@
-import { formatDuration, parseCurrencyCents } from '../formatMetrics'
+import { formatCurrency, formatDuration, parseCurrencyCents } from '../formatMetrics'
 import type { Locale } from '../i18n'
 import type {
   ColumnarMetrics,
   InsightsRankBy,
+  MetricsSummary,
   ModelsResponse,
   OverviewResponse,
 } from './api'
-import { OTHER_MODEL_COLOR, buildModelColorMap } from './palette'
+import {
+  OTHER_MODEL_COLOR,
+  TOKEN_SEGMENT_COLORS,
+  TOKEN_SEGMENT_ORDER,
+  buildModelColorMap,
+  type TokenSegmentKey,
+} from './palette'
 import { classifyModelVendor, formatVendorLabel, type VendorMeta } from './vendors'
 
 export type ValueMode = 'value' | 'percent'
@@ -677,4 +684,321 @@ export function sortRankingRows(
     return a.model.localeCompare(b.model, undefined, { sensitivity: 'base' })
   })
   return copy
+}
+
+export interface TokenCountsInput {
+  total_tokens: string | null | undefined
+  input_tokens: string | null | undefined
+  output_tokens: string | null | undefined
+  cache_read_tokens: string | null | undefined
+  cache_write_tokens: string | null | undefined
+  reasoning_tokens: string | null | undefined
+}
+
+export interface TokenBreakdown {
+  total: bigint
+  raw: Record<TokenSegmentKey, bigint>
+  percents: Record<TokenSegmentKey, number>
+}
+
+export interface TokenCompositionSegment {
+  key: TokenSegmentKey
+  label: string
+  color: string
+  values: (number | null)[]
+  rawValues: (string | null)[]
+  hasPositive: boolean
+}
+
+export interface TokenCompositionData {
+  starts: string[]
+  partial: boolean[]
+  segments: TokenCompositionSegment[]
+  hasOtherSegment: boolean
+  cacheHitRates: (number | null)[]
+  bucketTotalsRaw: (string | null)[]
+  hasAnyData: boolean
+}
+
+export interface TokenCompositionDonutData {
+  totalRaw: string | null
+  slices: ShareSlice[]
+  hasAnyData: boolean
+}
+
+export interface CacheSavingsSummary {
+  /** 未舍入累加后的精确十进制美元字符串；全部缺价或无模型时为 null。 */
+  totalRaw: string | null
+  /** 按花费格式舍入并格式化后的展示文本；全部算不了时为 '—'。 */
+  formatted: string
+  pricedCount: number
+  missingCount: number
+  cacheReadTotalRaw: string | null
+  cacheHitRate: number | null
+  hasModels: boolean
+}
+
+function clampNonNegativeBigInt(value: bigint): bigint {
+  return value > 0n ? value : 0n
+}
+
+// ⑥ 堆叠柱与模型详情环形图共用的 6 段 Token 构成 BigInt 计算：
+// output_tokens 已包含推理量，因此非推理输出 = output - reasoning；
+// 负数差值（接口数据异常时）按 0 处理，分母默认为 total_tokens。
+export function computeTokenBreakdown(counts: TokenCountsInput | null | undefined): TokenBreakdown | null {
+  if (!counts) return null
+  const total = parseBigInt(counts.total_tokens)
+  if (total === null || total <= 0n) return null
+
+  const input = parseBigInt(counts.input_tokens) ?? 0n
+  const output = parseBigInt(counts.output_tokens) ?? 0n
+  const cacheRead = parseBigInt(counts.cache_read_tokens) ?? 0n
+  const cacheWrite = parseBigInt(counts.cache_write_tokens) ?? 0n
+  const reasoning = parseBigInt(counts.reasoning_tokens) ?? 0n
+
+  const raw: Record<TokenSegmentKey, bigint> = {
+    uncachedInput: clampNonNegativeBigInt(input - cacheRead - cacheWrite),
+    cacheRead: clampNonNegativeBigInt(cacheRead),
+    cacheWrite: clampNonNegativeBigInt(cacheWrite),
+    nonReasoningOutput: clampNonNegativeBigInt(output - reasoning),
+    reasoning: clampNonNegativeBigInt(reasoning),
+    other: clampNonNegativeBigInt(total - input - output),
+  }
+
+  // 正常数据满足 partsSum === total；异常负差值被截断为 0 导致分项之和大于 total 时，以 partsSum 归一化避免 100% 堆叠柱溢出。
+  let partsSum = 0n
+  for (const key of TOKEN_SEGMENT_ORDER) {
+    partsSum += raw[key]
+  }
+  const denom = partsSum > total ? partsSum : total
+
+  const percents = {} as Record<TokenSegmentKey, number>
+  for (const key of TOKEN_SEGMENT_ORDER) {
+    percents[key] = computeRatioPercent(raw[key], denom) ?? 0
+  }
+
+  return { total, raw, percents }
+}
+
+export function deriveTokenComposition(
+  models: ModelsResponse | null,
+  segmentLabels: Record<TokenSegmentKey, string>,
+): TokenCompositionData {
+  if (!models || models.starts.length === 0) {
+    return {
+      starts: [],
+      partial: [],
+      segments: [],
+      hasOtherSegment: false,
+      cacheHitRates: [],
+      bucketTotalsRaw: [],
+      hasAnyData: false,
+    }
+  }
+
+  const len = models.starts.length
+  const { total } = models
+  const valuesByKey = {} as Record<TokenSegmentKey, (number | null)[]>
+  const rawByKey = {} as Record<TokenSegmentKey, (string | null)[]>
+  const positiveByKey = {} as Record<TokenSegmentKey, boolean>
+
+  for (const key of TOKEN_SEGMENT_ORDER) {
+    valuesByKey[key] = new Array<number | null>(len).fill(null)
+    rawByKey[key] = new Array<string | null>(len).fill(null)
+    positiveByKey[key] = false
+  }
+
+  const cacheHitRates = new Array<number | null>(len).fill(null)
+  const bucketTotalsRaw = new Array<string | null>(len).fill(null)
+  let hasAnyData = false
+
+  for (let i = 0; i < len; i++) {
+    const totalStr = total.total_tokens[i]
+    bucketTotalsRaw[i] = totalStr
+    cacheHitRates[i] = computeCacheHitRate(total.cache_read_tokens[i], total.input_tokens[i])
+
+    const breakdown = computeTokenBreakdown({
+      total_tokens: totalStr,
+      input_tokens: total.input_tokens[i],
+      output_tokens: total.output_tokens[i],
+      cache_read_tokens: total.cache_read_tokens[i],
+      cache_write_tokens: total.cache_write_tokens[i],
+      reasoning_tokens: total.reasoning_tokens[i],
+    })
+    if (!breakdown) continue
+
+    hasAnyData = true
+    for (const key of TOKEN_SEGMENT_ORDER) {
+      valuesByKey[key][i] = breakdown.percents[key]
+      rawByKey[key][i] = breakdown.raw[key].toString()
+      if (breakdown.raw[key] > 0n) {
+        positiveByKey[key] = true
+      }
+    }
+  }
+
+  const segments: TokenCompositionSegment[] = TOKEN_SEGMENT_ORDER.map((key) => ({
+    key,
+    label: segmentLabels[key],
+    color: TOKEN_SEGMENT_COLORS[key],
+    values: valuesByKey[key],
+    rawValues: rawByKey[key],
+    hasPositive: positiveByKey[key],
+  }))
+
+  return {
+    starts: models.starts,
+    partial: models.partial,
+    segments,
+    hasOtherSegment: positiveByKey.other,
+    cacheHitRates,
+    bucketTotalsRaw,
+    hasAnyData,
+  }
+}
+
+export function deriveTokenCompositionDonut(
+  summary: MetricsSummary | null | undefined,
+  segmentLabels: Record<TokenSegmentKey, string>,
+): TokenCompositionDonutData {
+  const breakdown = computeTokenBreakdown(summary)
+  if (!breakdown) {
+    return { totalRaw: null, slices: [], hasAnyData: false }
+  }
+
+  const slices: ShareSlice[] = []
+  for (const key of TOKEN_SEGMENT_ORDER) {
+    const count = breakdown.raw[key]
+    if (count <= 0n) continue
+    slices.push({
+      key,
+      label: segmentLabels[key],
+      color: TOKEN_SEGMENT_COLORS[key],
+      isOther: key === 'other',
+      rawValue: count.toString(),
+      numericValue: breakdown.percents[key],
+      sharePercent: breakdown.percents[key],
+    })
+  }
+
+  return {
+    totalRaw: breakdown.total.toString(),
+    slices,
+    hasAnyData: slices.length > 0,
+  }
+}
+
+interface ExactDecimal {
+  value: bigint
+  scale: number
+}
+
+function parseSignedDecimal(raw: string | null | undefined): ExactDecimal | null {
+  if (!raw) return null
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(raw.trim())
+  if (!match) return null
+  const negative = match[1] === '-'
+  const whole = match[2]
+  const frac = match[3] ?? ''
+  const digits = BigInt(whole + frac)
+  return {
+    value: negative ? -digits : digits,
+    scale: frac.length,
+  }
+}
+
+export function formatSignedCurrency(raw: string): string {
+  const parsed = parseSignedDecimal(raw)
+  if (!parsed) return raw
+  const negative = parsed.value < 0n
+  const abs = negative ? -parsed.value : parsed.value
+  let absCents: bigint
+  if (parsed.scale === 2) {
+    absCents = abs
+  } else if (parsed.scale < 2) {
+    absCents = abs * (10n ** BigInt(2 - parsed.scale))
+  } else {
+    const divisor = 10n ** BigInt(parsed.scale - 2)
+    absCents = (abs + divisor / 2n) / divisor
+  }
+  if (absCents === 0n) return formatCurrency('0.00')
+  const formatted = formatCurrency(formatCentsToDecimal(absCents))
+  return negative ? `-${formatted}` : formatted
+}
+
+// 未舍入累加各模型的 cache_savings（按最高小数位对齐后用 BigInt 求和），最后统一按花费口径格式化。
+export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheSavingsSummary {
+  if (!models || models.models.length === 0) {
+    return {
+      totalRaw: null,
+      formatted: '—',
+      pricedCount: 0,
+      missingCount: 0,
+      cacheReadTotalRaw: null,
+      cacheHitRate: null,
+      hasModels: false,
+    }
+  }
+
+  const parsedSavings: ExactDecimal[] = []
+  let missingCount = 0
+  let totalCacheRead = 0n
+  let totalInput = 0n
+
+  for (const item of models.models) {
+    totalCacheRead += parseBigInt(item.current.cache_read_tokens) ?? 0n
+    totalInput += parseBigInt(item.current.input_tokens) ?? 0n
+    const parsed = parseSignedDecimal(item.cache_savings)
+    if (parsed === null) {
+      missingCount += 1
+    } else {
+      parsedSavings.push(parsed)
+    }
+  }
+
+  const cacheReadTotalRaw = totalCacheRead.toString()
+  const cacheHitRate = computeRatioPercent(totalCacheRead, totalInput)
+
+  if (parsedSavings.length === 0) {
+    return {
+      totalRaw: null,
+      formatted: '—',
+      pricedCount: 0,
+      missingCount,
+      cacheReadTotalRaw,
+      cacheHitRate,
+      hasModels: true,
+    }
+  }
+
+  let maxScale = 2
+  for (const dec of parsedSavings) {
+    if (dec.scale > maxScale) maxScale = dec.scale
+  }
+
+  let sum = 0n
+  for (const dec of parsedSavings) {
+    const shift = maxScale - dec.scale
+    sum += shift === 0 ? dec.value : dec.value * (10n ** BigInt(shift))
+  }
+
+  const negative = sum < 0n
+  const abs = negative ? -sum : sum
+  const factor = 10n ** BigInt(maxScale)
+  const whole = abs / factor
+  let frac = (abs % factor).toString().padStart(maxScale, '0')
+  while (frac.length > 2 && frac.endsWith('0')) {
+    frac = frac.slice(0, -1)
+  }
+  const totalRaw = `${negative && abs > 0n ? '-' : ''}${whole.toString()}.${frac}`
+
+  return {
+    totalRaw,
+    formatted: formatSignedCurrency(totalRaw),
+    pricedCount: parsedSavings.length,
+    missingCount,
+    cacheReadTotalRaw,
+    cacheHitRate,
+    hasModels: true,
+  }
 }

@@ -13,6 +13,7 @@ import type { ScaleMode, ValueMode } from './derive'
 import { KpiSection } from './sections/KpiSection'
 import { ModelRankingSection } from './sections/ModelRankingSection'
 import { PeriodShareSection } from './sections/PeriodShareSection'
+import { TokenCompositionSection } from './sections/TokenCompositionSection'
 import { TopModelsSection } from './sections/TopModelsSection'
 import { useInsightsModels, useInsightsOverview } from './useInsightsData'
 import '../styles/app.css'
@@ -284,6 +285,14 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
           error={modelsResult.error}
           onRetry={modelsResult.retry}
           onSelectModel={onSelectModel}
+        />
+
+        <TokenCompositionSection
+          models={modelsResult.data}
+          granularity={activeSelection.granularity}
+          loading={modelsResult.loading}
+          error={modelsResult.error}
+          onRetry={modelsResult.retry}
         />
       </main>
 

@@ -104,6 +104,36 @@ export const en = {
     rankingShowLess: 'Show top 10',
     costBasisNote: 'Costs estimated from current catalog',
     inspectModelAria: (model: string) => `Inspect ${model} details`,
+    compositionTitle: 'Token Composition',
+    compositionSubDay: 'Daily 100% token breakdown & cache hit rate · Last 30 days + today',
+    compositionSubWeek: 'Weekly 100% token breakdown & cache hit rate · Last 52 weeks + this week',
+    compositionAria: 'Token composition stacked bar and cache hit rate chart',
+    compositionLegendAria: 'Token composition segments',
+    compositionEmptyTitle: 'No token composition data yet',
+    compositionEmptyDetail: 'Token breakdown and cache hit rate will appear once usage is recorded in this window.',
+    compositionSummary: (hasData: boolean, hitRateText: string | null, savingsText: string) => {
+      if (!hasData) return '100% stacked token composition chart with no recorded usage.'
+      if (hitRateText) {
+        return `100% stacked token composition chart with cache hit rate overlay. Complete-day cache hit rate ${hitRateText}; estimated cache savings ${savingsText}.`
+      }
+      return `100% stacked token composition chart with cache hit rate overlay. Estimated cache savings ${savingsText}.`
+    },
+    segUncachedInput: 'Uncached Input',
+    segCacheRead: 'Cache Read',
+    segCacheWrite: 'Cache Write',
+    segNonReasoningOutput: 'Non-reasoning Output',
+    segReasoning: 'Reasoning',
+    segOther: 'Other',
+    cacheHitRateLabel: 'Cache Hit Rate',
+    savingsTitle: 'Cache Savings',
+    savingsSubDay: 'Complete days · Last 30 days',
+    savingsSubWeek: 'Complete days · Last 52 weeks',
+    savingsMissingNote: (count: number) =>
+      `Excludes ${count} ${count === 1 ? 'model' : 'models'} missing cache pricing`,
+    savingsEmptyDetail: 'Complete-day cache savings will appear once usage accumulates.',
+    savingsPeriodHitRate: 'Period cache hit rate',
+    savingsCacheReadTokens: 'Cache read tokens',
+    savingsPricedModels: (priced: number, total: number) => `${priced} / ${total} models priced`,
   },
   boards: {
     usage: { label: 'Token Usage', metric: 'Tokens', unit: 'tokens' },
@@ -426,6 +456,35 @@ export const zh: Messages = {
     rankingShowLess: '收起',
     costBasisNote: '花费按当前模型目录估算',
     inspectModelAria: (model) => `查看 ${model} 详情`,
+    compositionTitle: 'Token 构成',
+    compositionSubDay: '每天 100% Token 构成与缓存命中率 · 近 30 天 + 今日',
+    compositionSubWeek: '每周 100% Token 构成与缓存命中率 · 近 52 周 + 本周',
+    compositionAria: 'Token 构成堆叠柱与缓存命中率折线图',
+    compositionLegendAria: 'Token 构成图例',
+    compositionEmptyTitle: '暂无 Token 构成数据',
+    compositionEmptyDetail: '该时间范围内记录到用量后，将在此展示 Token 构成与缓存命中率。',
+    compositionSummary: (hasData, hitRateText, savingsText) => {
+      if (!hasData) return '100% Token 构成堆叠柱状图，暂无用量记录。'
+      if (hitRateText) {
+        return `100% Token 构成堆叠柱状图与缓存命中率折线。完整日缓存命中率 ${hitRateText}，估算缓存节省 ${savingsText}。`
+      }
+      return `100% Token 构成堆叠柱状图与缓存命中率折线。估算缓存节省 ${savingsText}。`
+    },
+    segUncachedInput: '未缓存输入',
+    segCacheRead: '缓存读',
+    segCacheWrite: '缓存写',
+    segNonReasoningOutput: '非推理输出',
+    segReasoning: '推理',
+    segOther: '其他',
+    cacheHitRateLabel: '缓存命中率',
+    savingsTitle: '缓存节省',
+    savingsSubDay: '完整日汇总 · 近 30 天',
+    savingsSubWeek: '完整日汇总 · 近 52 周',
+    savingsMissingNote: (count) => `不含 ${count} 个缺少缓存价格的模型`,
+    savingsEmptyDetail: '积累完整日用量后，将在此展示缓存节省金额。',
+    savingsPeriodHitRate: '本期缓存命中率',
+    savingsCacheReadTokens: '缓存读 Tokens',
+    savingsPricedModels: (priced, total) => `已计价 ${priced} / ${total} 个模型`,
   },
   boards: {
     usage: { label: 'Token 用量', metric: 'Token 用量', unit: 'tokens' },
