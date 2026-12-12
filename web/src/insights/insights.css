@@ -1,0 +1,1169 @@
+/* ==========================================================================
+   Insights Page — Lazy-Loaded Dashboard Styles (Scoped to Insights Chunk)
+   ========================================================================== */
+
+/* Insights 页面（含详情弹窗）的图表与表格卡片不显示鼠标光斑高亮，避免遮挡图表、表格和数字；
+   顶部 KPI 卡保留光斑并在悬停时轻微上浮。 */
+.insights-shell .spotlight-card:not(.insights-kpi-card)::after {
+  content: none;
+}
+
+.insights-main {
+  padding-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Masthead: Eyebrow + Title on left, Granularity Toggle + UTC Updated on right */
+.insights-masthead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  padding: 4px 2px 2px;
+}
+
+.insights-masthead-lead {
+  min-width: 0;
+}
+
+.insights-masthead h1 {
+  margin-top: 9px;
+  font-size: clamp(25px, 2.2vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.95px;
+  line-height: 1.18;
+  color: var(--ink);
+}
+
+.insights-masthead-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.insights-updated-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Sliding Segmented Controls (Reuses useSlidingIndicator + .sliding-thumb) */
+.insights-segmented {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.insights-granularity-control {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow-sm);
+}
+
+.insights-seg-thumb {
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.insights-granularity-control .insights-seg-thumb {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 2px 8px rgba(67, 56, 202, 0.12);
+}
+
+.insights-segmented button {
+  position: relative;
+  z-index: 1;
+  min-width: 34px;
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.1;
+  white-space: nowrap;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.insights-granularity-control button {
+  min-height: 32px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+}
+
+.insights-segmented button:focus-visible {
+  outline-offset: -2px;
+}
+
+.insights-segmented button:not([aria-pressed="true"]):hover {
+  color: var(--ink);
+}
+
+.insights-segmented button[aria-pressed="true"] {
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.insights-granularity-control button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.insights-segmented[data-glider-ready="true"] button[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Shared Panel Card */
+.insights-panel {
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.insights-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.insights-panel-head--compact {
+  padding-bottom: 14px;
+}
+
+.insights-panel-copy {
+  min-width: 0;
+}
+
+.insights-panel-copy h2 {
+  font-size: 16.5px;
+  font-weight: 740;
+  letter-spacing: -0.3px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.insights-panel-sub {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.insights-panel-body {
+  padding: 14px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.insights-control-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ① KPI Strip */
+.insights-kpi-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.insights-kpi-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 2px;
+}
+
+.insights-kpi-basis {
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.insights-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.insights-kpi-card {
+  padding: 15px 16px 14px;
+  border-radius: 18px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* KPI 卡内容放在光斑层之上，光斑只作为背景，不冲淡数字。 */
+.insights-kpi-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* KPI 卡悬停上浮，与首页卡片的悬停反馈一致；减少动画时不位移。 */
+@media (hover: hover) {
+  .insights-kpi-card:hover {
+    border-color: var(--line-strong);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 18px 32px -16px rgba(15, 23, 42, 0.16);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .insights-kpi-card {
+    transition: transform 200ms var(--ease-snappy), border-color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .insights-kpi-card:hover {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.insights-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.insights-kpi-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.insights-delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.insights-delta--up {
+  color: var(--success);
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+}
+
+.insights-delta--down {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.insights-delta--flat {
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+
+.insights-kpi-value-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+}
+
+.insights-kpi-value {
+  font-size: clamp(20px, 1.7vw, 24px);
+  font-weight: 780;
+  letter-spacing: -0.6px;
+  line-height: 1.12;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.insights-sparkline-wrap {
+  width: clamp(82px, 34%, 192px);
+  height: 34px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.insights-kpi-today {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 11.5px;
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.insights-kpi-today-prefix,
+.insights-kpi-today-value {
+  white-space: nowrap;
+}
+
+.insights-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--prism-emerald-dot);
+  flex-shrink: 0;
+}
+
+/* ② + ④ Two-Column Chart Grid (collapses to single column below 960px) */
+.insights-charts-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+
+.insights-partial-note {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 560;
+}
+
+.insights-partial-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: rgba(124, 58, 237, 0.42);
+  border: 1.25px solid rgba(124, 58, 237, 0.92);
+  flex-shrink: 0;
+}
+
+.insights-chart-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.insights-chart-canvas {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.insights-chart-canvas--bar {
+  flex: 1 1 340px;
+  min-height: 340px;
+}
+
+/* 柱状图 canvas 脱离常规流，随拉伸后的卡片高度双向自适应且不锁死收缩尺寸。 */
+.insights-chart-canvas--bar > canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.insights-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.insights-bar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-subtle);
+  min-width: 0;
+}
+
+.insights-bar-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 560;
+  line-height: 1.3;
+  text-align: left;
+  transition: opacity 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.insights-bar-legend-btn:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+}
+
+.insights-bar-legend-btn.is-hidden {
+  opacity: 0.5;
+  background: transparent;
+  border-style: dashed;
+  color: var(--subtle);
+}
+
+.insights-bar-legend-btn.is-hidden .insights-bar-legend-label {
+  text-decoration: line-through;
+}
+
+.insights-bar-legend-btn.is-hidden .insights-color-dot {
+  opacity: 0.55;
+}
+
+.insights-bar-legend-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insights-share-body {
+  justify-content: space-between;
+}
+
+.insights-donut-stage {
+  position: relative;
+  width: 100%;
+  max-width: 236px;
+  height: 214px;
+  margin-inline: auto;
+}
+
+.insights-chart-canvas--donut {
+  height: 100%;
+}
+
+.insights-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  padding: 24px;
+}
+
+.insights-donut-center-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.insights-donut-center-value {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 780;
+  letter-spacing: -0.4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.insights-share-legend {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line-subtle);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.insights-share-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.insights-color-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.insights-share-legend-name {
+  color: var(--ink);
+  font-weight: 560;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.insights-share-legend-pct {
+  color: var(--muted);
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* ⑤ Model Rankings Table (#37 Architecture: single tbody + CSS Grid rows + content-visibility) */
+.insights-ranking-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.insights-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.insights-cost-note {
+  font-size: 11.5px;
+  color: var(--subtle);
+}
+
+.insights-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.insights-ranking-table {
+  display: block;
+  width: 100%;
+  min-width: 1100px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.insights-ranking-table thead,
+.insights-ranking-body {
+  display: block;
+  width: 100%;
+}
+
+.insights-ranking-head-row,
+.insights-ranking-row {
+  display: grid;
+  /* 模型、厂商收窄；花费列加宽以完整显示金额（如 $5,265,432.10）。 */
+  grid-template-columns:
+    minmax(170px, 1.5fr)
+    minmax(104px, 0.7fr)
+    minmax(88px, 0.85fr)
+    minmax(124px, 1fr)
+    minmax(72px, 0.7fr)
+    minmax(80px, 0.75fr)
+    minmax(88px, 0.8fr)
+    minmax(70px, 0.7fr)
+    minmax(74px, 0.72fr)
+    minmax(92px, 0.85fr)
+    minmax(136px, 1.25fr);
+  align-items: center;
+  width: 100%;
+}
+
+.insights-ranking-head-row {
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--line);
+}
+
+.insights-ranking-row {
+  border-bottom: 1px solid var(--line-subtle);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+  contain: layout style paint;
+}
+
+.insights-ranking-row:last-child {
+  border-bottom: 0;
+}
+
+.insights-ranking-row--interactive {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .insights-ranking-row:hover {
+    background: var(--surface-subtle);
+  }
+}
+
+.insights-ranking-table th,
+.insights-ranking-table td {
+  display: block;
+  padding: 11px 8px;
+  min-width: 0;
+  text-align: left;
+}
+
+.insights-ranking-table th {
+  padding-block: 6px;
+}
+
+.insights-ranking-table th:first-child,
+.insights-ranking-table td:first-child {
+  padding-left: 20px;
+}
+
+.insights-ranking-table th:last-child,
+.insights-ranking-table td:last-child {
+  padding-right: 20px;
+}
+
+.insights-ranking-table .insights-col-num,
+.insights-ranking-table .insights-col-share {
+  text-align: right;
+}
+
+/* 三组分隔：用量（Tokens–请求数）| 质量（成功率–延迟）| 成本（缓存命中–花费）。 */
+.insights-ranking-table .insights-col-group-start {
+  border-left: 1px solid var(--line-subtle);
+  padding-left: 16px;
+}
+
+/* 次要数字列用浅色常规字重，主数字（Tokens、花费）保持深色加粗。 */
+.insights-ranking-table .insights-col-secondary {
+  color: var(--subtle);
+}
+
+.insights-unit {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: var(--subtle);
+  opacity: 0.8;
+}
+
+.insights-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 660;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.insights-sort-btn--num {
+  justify-content: flex-end;
+}
+
+.insights-sort-btn:hover,
+.insights-sort-btn.is-sorted {
+  color: var(--ink);
+}
+
+.insights-sort-indicator {
+  font-size: 10px;
+  color: var(--subtle);
+}
+
+.insights-sort-btn.is-sorted .insights-sort-indicator {
+  color: var(--accent);
+}
+
+.insights-model-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.insights-model-name,
+.insights-model-btn {
+  color: var(--ink);
+  font-weight: 640;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.insights-model-btn {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.insights-model-btn:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.insights-vendor-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 640;
+  color: var(--vendor-color);
+  background: var(--vendor-soft);
+  border: 1px solid var(--vendor-border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.insights-num-strong {
+  font-weight: 660;
+  color: var(--ink);
+}
+
+.insights-share-cell {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.insights-share-pct {
+  min-width: 40px;
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--ink);
+  text-align: right;
+}
+
+.insights-share-track {
+  flex: none;
+  width: 56px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.insights-share-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  transform: scaleX(var(--share-ratio, 0));
+}
+
+.insights-table-delta {
+  font-weight: 640;
+  font-size: 12.5px;
+}
+
+.insights-table-delta.insights-delta--up {
+  color: var(--success);
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.insights-table-delta.insights-delta--down {
+  color: var(--danger);
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.insights-table-delta.insights-delta--flat {
+  color: var(--subtle);
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.insights-ranking-footer {
+  display: flex;
+  justify-content: center;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.insights-ranking-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 620;
+  line-height: 1.2;
+}
+
+.insights-ranking-toggle:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.insights-ranking-toggle-icon {
+  flex-shrink: 0;
+}
+
+/* Card-Level Empty & Error States (No whole-page loading placeholders) */
+.insights-card-state,
+.insights-card-empty {
+  padding: 28px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex: 1 1 auto;
+}
+
+.insights-kpi-empty {
+  padding: 20px;
+}
+
+.insights-card-empty h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.insights-card-empty p,
+.insights-empty-detail {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  max-width: 440px;
+}
+
+.insights-inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 20px;
+  background: var(--danger-soft);
+  border-bottom: 1px solid var(--danger-border);
+  color: var(--danger);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.insights-state-error {
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 580;
+}
+
+.insights-retry-btn {
+  margin-bottom: 0;
+  min-height: 32px;
+  padding: 5px 13px;
+  font-size: 12px;
+}
+
+.insights-chart-placeholder {
+  min-height: 340px;
+}
+
+.insights-chart-placeholder--donut {
+  min-height: 260px;
+}
+
+.insights-chart-placeholder--table {
+  min-height: 180px;
+}
+
+/* Pending Query Transition Polish */
+.insights-main[data-switching="true"] .insights-charts-grid,
+.insights-main[data-switching="true"] .insights-ranking-card {
+  opacity: 0.82;
+  transition: opacity 150ms ease 120ms;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1240px) {
+  /* 5 张 KPI 卡按 2+3 排满（6 列网格：前 2 张跨 3 列、后 3 张跨 2 列）；增减卡片时需同步调整跨列规则。 */
+  .insights-kpi-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .insights-kpi-card:nth-child(-n + 2) {
+    grid-column: span 3;
+  }
+
+  .insights-kpi-card:nth-child(n + 3) {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 960px) {
+  .insights-charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .insights-share-legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+  }
+}
+
+@media (max-width: 780px) {
+  /* 窄屏 3 列网格（1+1+3）：大卡片（--large：Tokens、估算花费）跨满整行，小卡片（--compact）各占 1 列。 */
+  .insights-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .insights-kpi-card.insights-kpi-card--large {
+    grid-column: 1 / -1;
+  }
+
+  .insights-kpi-card.insights-kpi-card--compact {
+    grid-column: span 1;
+  }
+
+  .insights-kpi-card--large .insights-kpi-label,
+  .insights-kpi-card--large .insights-kpi-today {
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .insights-kpi-card--compact {
+    padding: 12px 12px 11px;
+    gap: 7px;
+  }
+
+  /* 小卡片按「指标名 → 数值 → 涨跌 → 小折线 → 底部今日」纵向堆叠。 */
+  .insights-kpi-card--compact .insights-kpi-head,
+  .insights-kpi-card--compact .insights-kpi-value-row {
+    display: contents;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-label {
+    order: 1;
+    line-height: 1.25;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-value {
+    order: 2;
+    font-size: clamp(17px, 2.8vw, 20px);
+    letter-spacing: -0.45px;
+    white-space: nowrap;
+  }
+
+  .insights-kpi-card--compact .insights-delta {
+    order: 3;
+    align-self: flex-start;
+  }
+
+  .insights-kpi-card--compact .insights-sparkline-wrap {
+    order: 4;
+    width: 100%;
+    height: 24px;
+    min-width: 0;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today {
+    order: 5;
+    align-items: flex-start;
+    gap: 5px;
+    padding-top: 7px;
+    line-height: 1.3;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today-text {
+    min-width: 0;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today .insights-live-dot {
+    margin-top: 4.5px;
+  }
+
+  .insights-panel-head {
+    padding: 15px 16px 12px;
+  }
+
+  .insights-panel-body {
+    padding: 12px 16px 16px;
+  }
+
+  .insights-ranking-table th:first-child,
+  .insights-ranking-table td:first-child {
+    padding-left: 16px;
+  }
+
+  .insights-ranking-table th:last-child,
+  .insights-ranking-table td:last-child {
+    padding-right: 16px;
+  }
+
+  .insights-ranking-footer {
+    padding: 12px 16px 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .insights-kpi-grid {
+    gap: clamp(6px, 2vw, 8px);
+  }
+
+  .insights-kpi-card {
+    border-radius: 15px;
+  }
+
+  .insights-kpi-card--large {
+    padding: 12px 13px 11px;
+    gap: 8px;
+  }
+
+  .insights-kpi-card--large .insights-kpi-value-row {
+    min-height: 34px;
+  }
+
+  .insights-kpi-card--large .insights-kpi-value {
+    font-size: clamp(20px, 5.6vw, 23px);
+    letter-spacing: -0.5px;
+  }
+
+  .insights-kpi-card--large .insights-sparkline-wrap {
+    width: clamp(92px, 34%, 148px);
+    height: 32px;
+  }
+
+  .insights-kpi-card--large .insights-kpi-today {
+    padding-top: 7px;
+    font-size: 11px;
+  }
+
+  .insights-kpi-card--compact {
+    padding: 10px clamp(7px, 2.4vw, 11px) 9px;
+    gap: 6px;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-label {
+    font-size: clamp(10.5px, 3vw, 11.5px);
+    line-height: 1.22;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-value {
+    font-size: clamp(14.5px, 4.3vw, 18px);
+    letter-spacing: -0.45px;
+  }
+
+  .insights-kpi-card--compact .insights-delta {
+    padding: 1px 5px;
+    font-size: clamp(9.5px, 2.7vw, 10.5px);
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today {
+    gap: 4px;
+    padding-top: 6px;
+    font-size: clamp(10px, 2.8vw, 11px);
+    line-height: 1.3;
+  }
+
+  .insights-kpi-card--compact .insights-kpi-today .insights-live-dot {
+    width: 5px;
+    height: 5px;
+    margin-top: 4px;
+  }
+
+  .insights-chart-canvas--bar {
+    flex-basis: 300px;
+    min-height: 300px;
+  }
+
+  .insights-share-legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .insights-control-bar {
+    width: 100%;
+  }
+}

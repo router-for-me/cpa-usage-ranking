@@ -48,6 +48,7 @@ func TestFrontendServing(t *testing.T) {
 	for _, tc := range []struct{ path, contains, cache string }{
 		{"/", "ranking shell", "no-cache"},
 		{"/index.html", "ranking shell", "no-cache"},
+		{"/insights", "ranking shell", "no-cache"},
 		{"/favicon.svg", "<svg", "no-cache"},
 		{"/assets/index-Abcd1234.js", "real asset", "public, max-age=31536000, immutable"},
 		{"/assets/plain.css", "color: white", "no-cache"},
@@ -71,7 +72,7 @@ func TestFrontendServing(t *testing.T) {
 
 func TestFrontendMissingAndUnsafePathsDoNotBecomeHTML(t *testing.T) {
 	_, router := frontendFixture(t)
-	for _, path := range []string{"/api", "/api/missing", "/missing-page", "/missing.js", "/assets/missing.js", "/assets/", "/assets/.secret", "/assets/../index.html", "/assets/%2e%2e/index.html", "/assets/a%5cb", "/assets//plain.css"} {
+	for _, path := range []string{"/api", "/api/missing", "/missing-page", "/insights/unknown", "/missing.js", "/assets/missing.js", "/assets/", "/assets/.secret", "/assets/../index.html", "/assets/%2e%2e/index.html", "/assets/a%5cb", "/assets//plain.css"} {
 		t.Run(path, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, path, nil)
 			request.Header.Set("Accept", "text/html")
@@ -106,8 +107,9 @@ func TestFrontendMethodsAndBackendRoutes(t *testing.T) {
 		method, path string
 		status       int
 	}{
-		{http.MethodHead, "/", 200}, {http.MethodHead, "/assets/plain.css", 200},
-		{http.MethodPost, "/", 405}, {http.MethodGet, "/healthz", 200}, {http.MethodGet, "/readyz", 503},
+		{http.MethodHead, "/", 200}, {http.MethodHead, "/insights", 200}, {http.MethodHead, "/assets/plain.css", 200},
+		{http.MethodPost, "/", 405}, {http.MethodPost, "/insights", 405}, {http.MethodPost, "/insights/", 405},
+		{http.MethodGet, "/healthz", 200}, {http.MethodGet, "/readyz", 503},
 	} {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(tc.method, tc.path, nil))
@@ -117,6 +119,25 @@ func TestFrontendMethodsAndBackendRoutes(t *testing.T) {
 		if tc.method == http.MethodHead && response.Body.Len() != 0 {
 			t.Fatal("HEAD included a body")
 		}
+	}
+}
+
+func TestFrontendInsightsTrailingSlashRedirects(t *testing.T) {
+	_, router := frontendFixture(t)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		t.Run(method, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(method, "/insights/", nil))
+			if response.Code != http.StatusFound {
+				t.Fatalf("status: got %d, want %d", response.Code, http.StatusFound)
+			}
+			if got := response.Header().Get("Location"); got != "/insights" {
+				t.Fatalf("location: got %q, want %q", got, "/insights")
+			}
+			if response.Body.Len() != 0 {
+				t.Fatalf("redirect body should be empty, got %q", response.Body.String())
+			}
+		})
 	}
 }
 

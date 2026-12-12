@@ -1,0 +1,931 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Chart as ChartJS, type BarElement, type ChartOptions, type Plugin, type TooltipItem } from 'chart.js'
+import { useEffect, type Ref } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ensureInsightsChartsRegistered } from '../charts/registry'
+import { computeLogAxisMin, computeTickStep, formatAxisNumber, formatBucketTitle } from '../charts/theme'
+import type { TopModelsChartData } from '../derive'
+
+type MockChartInstance = {
+  data: { datasets: unknown[] }
+  hiddenFlags: boolean[]
+  setDatasetVisibility: ReturnType<typeof vi.fn<(index: number, visible: boolean) => void>>
+  isDatasetVisible: ReturnType<typeof vi.fn<(index: number) => boolean>>
+  update: ReturnType<typeof vi.fn>
+}
+
+const captured = vi.hoisted(() => ({
+  calls: [] as Array<{ options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
+  barChart: null as MockChartInstance | null,
+}))
+
+vi.mock('react-chartjs-2', () => ({
+  Bar: (props: {
+    ref?: Ref<unknown>
+    data?: { datasets?: unknown[] }
+    options?: Record<string, unknown>
+    updateMode?: unknown
+    plugins?: unknown[]
+  }) => {
+    const datasets = props.data?.datasets ?? []
+    captured.calls.push({
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      plugins: props.plugins ?? [],
+    })
+    useEffect(() => {
+      const hiddenFlags: boolean[] = []
+      const instance: MockChartInstance = {
+        data: { datasets },
+        hiddenFlags,
+        setDatasetVisibility: vi.fn((index: number, visible: boolean) => {
+          hiddenFlags[index] = !visible
+        }),
+        isDatasetVisible: vi.fn((index: number) => !hiddenFlags[index]),
+        update: vi.fn(),
+      }
+      captured.barChart = instance
+      if (typeof props.ref === 'function') {
+        props.ref(instance)
+      } else if (props.ref && 'current' in props.ref) {
+        ;(props.ref as { current: unknown }).current = instance
+      }
+      return () => {
+        if (typeof props.ref === 'function') {
+          props.ref(null)
+        } else if (props.ref && 'current' in props.ref) {
+          ;(props.ref as { current: unknown }).current = null
+        }
+        captured.barChart = null
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+    if (captured.barChart) {
+      captured.barChart.data.datasets = datasets
+    }
+    return <canvas data-testid="mock-bar" />
+  },
+  Line: () => <canvas data-testid="mock-line" />,
+  Doughnut: () => <canvas data-testid="mock-doughnut" />,
+}))
+
+import { InsightsBar } from '../charts/lifecycle'
+import { StackedBar } from '../charts/StackedBar'
+
+function createStubCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = 400
+  canvas.height = 240
+  Object.defineProperty(canvas, 'clientWidth', { value: 400, configurable: true })
+  Object.defineProperty(canvas, 'clientHeight', { value: 240, configurable: true })
+  canvas.getBoundingClientRect = () => ({
+    width: 400,
+    height: 240,
+    top: 0,
+    left: 0,
+    right: 400,
+    bottom: 240,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  })
+  const noop = () => {}
+  const ctx = {
+    canvas,
+    save: noop,
+    restore: noop,
+    scale: noop,
+    clearRect: noop,
+    fillRect: noop,
+    strokeRect: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    rect: noop,
+    arc: noop,
+    quadraticCurveTo: noop,
+    bezierCurveTo: noop,
+    fill: noop,
+    stroke: noop,
+    clip: noop,
+    translate: noop,
+    rotate: noop,
+    setTransform: noop,
+    resetTransform: noop,
+    setLineDash: noop,
+    getLineDash: () => [],
+    measureText: (text: string) => ({ width: text.length * 7 }),
+    fillText: noop,
+    strokeText: noop,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    font: '11px sans-serif',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    globalAlpha: 1,
+  }
+  vi.spyOn(canvas, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+  return canvas
+}
+
+afterEach(() => {
+  captured.calls.length = 0
+  captured.barChart = null
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('insights chart registry, theme and lifecycle', () => {
+  it('registers required controllers, elements, scales including logarithmic, and plugins', () => {
+    ensureInsightsChartsRegistered()
+    expect(ChartJS.registry.getController('bar')).toBeDefined()
+    expect(ChartJS.registry.getController('line')).toBeDefined()
+    expect(ChartJS.registry.getController('doughnut')).toBeDefined()
+    expect(ChartJS.registry.getElement('bar')).toBeDefined()
+    expect(ChartJS.registry.getElement('line')).toBeDefined()
+    expect(ChartJS.registry.getElement('point')).toBeDefined()
+    expect(ChartJS.registry.getElement('arc')).toBeDefined()
+    expect(ChartJS.registry.getScale('category')).toBeDefined()
+    expect(ChartJS.registry.getScale('linear')).toBeDefined()
+    expect(ChartJS.registry.getScale('logarithmic')).toBeDefined()
+    expect(ChartJS.registry.getPlugin('filler')).toBeDefined()
+    expect(ChartJS.registry.getPlugin('tooltip')).toBeDefined()
+    expect(ChartJS.registry.getPlugin('legend')).toBeDefined()
+  })
+
+  it('formats axis labels, UTC week ranges, and strictly lower log bounds', () => {
+    expect(formatAxisNumber(1_500_000, 'tokens', false)).toBe('1.5M')
+    expect(formatAxisNumber(999_999_999_999, 'tokens', false)).toBe('1000B')
+    expect(formatAxisNumber(1_000_000_000_000, 'tokens', false)).toBe('1T')
+    expect(formatAxisNumber(1_250_000_000_000, 'tokens', false, 250_000_000_000)).toBe('1.25T')
+    expect(formatAxisNumber(2_400_000_000_000, 'requests', false)).toBe('2.4T')
+    expect(formatAxisNumber(0.1, 'tokens', false)).toBe('0.1')
+    expect(formatAxisNumber(250, 'cost', false)).toBe('$250')
+    expect(formatAxisNumber(0.25, 'cost', false)).toBe('$0.25')
+    // 金额坐标轴保持 K/M，不启用 T。
+    expect(formatAxisNumber(1_000_000_000_000, 'cost', false)).toBe('$1000000M')
+    expect(formatAxisNumber(0, 'tokens', true)).toBe('0%')
+    expect(formatAxisNumber(100, 'tokens', true)).toBe('100%')
+    expect(formatAxisNumber(50, 'tokens', true)).toBe('50%')
+    expect(formatAxisNumber(10, 'tokens', true)).toBe('10%')
+    expect(formatAxisNumber(2.5, 'tokens', true)).toBe('2.5%')
+    expect(formatAxisNumber(1, 'tokens', true)).toBe('1%')
+    expect(formatAxisNumber(0.5, 'tokens', true)).toBe('0.5%')
+    expect(formatAxisNumber(0.05, 'tokens', true)).toBe('0.05%')
+    expect(formatAxisNumber(0.01, 'tokens', true)).toBe('0.01%')
+    expect(formatAxisNumber(0.001, 'tokens', true)).toBe('0.001%')
+    expect(formatAxisNumber(0.0005, 'tokens', true)).toBe('0.0005%')
+    expect(formatAxisNumber(0.0025, 'tokens', true)).toBe('0.0025%')
+    expect(formatAxisNumber(0.00001, 'tokens', true)).toBe('0.00001%')
+    expect(formatAxisNumber(1e-7, 'tokens', true)).toBe('0.0000001%')
+    expect(formatBucketTitle('2026-12-01', 'day')).toBe('2026-12-01 UTC')
+    expect(formatBucketTitle('2026-11-30', 'week')).toBe('2026-11-30 – 2026-12-06 UTC')
+    expect(computeLogAxisMin([null, 100, 500])).toBe(10)
+    expect(computeLogAxisMin([null, 250, 500])).toBe(100)
+    expect(computeLogAxisMin([null, 0])).toBeUndefined()
+  })
+
+  it('animates only on animationKey change, skips animation on visualKey/resize, and disables animation under reduced motion', () => {
+    let reduced = false
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches: reduced,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
+
+    const data = { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [100] }] }
+    const { rerender } = render(
+      <InsightsBar data={data} animationKey="day:tokens:t1" visualKey="value:linear:en" />,
+    )
+    const first = captured.calls.at(-1)!
+    expect(first.updateMode).toBeUndefined()
+    expect(first.options.animation).toMatchObject({ duration: 420 })
+    expect((first.options.transitions as { resize: { animation: { duration: number } } }).resize.animation.duration).toBe(0)
+
+    // 纯画法切换（数值 -> 百分比）不播放入场动画。
+    rerender(<InsightsBar data={data} animationKey="day:tokens:t1" visualKey="percent:linear:en" />)
+    expect(captured.calls.at(-1)!.updateMode).toBe('none')
+
+    // 查询/数据切换时恢复入场动画，并通过生命周期插件在切换时重置动画一次。
+    rerender(<InsightsBar data={data} animationKey="week:tokens:t2" visualKey="percent:linear:en" />)
+    const switched = captured.calls.at(-1)!
+    expect(switched.updateMode).toBeUndefined()
+    const plugin = switched.plugins[0] as { beforeDatasetsUpdate: (chart: unknown, args: { mode?: string }) => void }
+    const fakeChart = { stop: vi.fn(), reset: vi.fn() }
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'default' })
+    expect(fakeChart.reset).not.toHaveBeenCalled()
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'none' })
+    expect(fakeChart.stop).toHaveBeenCalledTimes(1)
+    expect(fakeChart.reset).not.toHaveBeenCalled()
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'resize' })
+    expect(fakeChart.stop).toHaveBeenCalledTimes(2)
+    expect(fakeChart.reset).not.toHaveBeenCalled()
+
+    rerender(<InsightsBar data={data} animationKey="week:requests:t3" visualKey="percent:linear:en" />)
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'default' })
+    expect(fakeChart.stop).toHaveBeenCalledTimes(3)
+    expect(fakeChart.reset).toHaveBeenCalledTimes(1)
+
+    // 同一 animationKey 再次更新不会重复重置。
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'default' })
+    expect(fakeChart.reset).toHaveBeenCalledTimes(1)
+
+    // 减少动画模式下完全关闭动画。
+    reduced = true
+    rerender(<InsightsBar data={data} animationKey="week:cost:t4" visualKey="value:log:en" />)
+    const reducedCall = captured.calls.at(-1)!
+    expect(reducedCall.options.animation).toBe(false)
+    expect(reducedCall.updateMode).toBe('none')
+  })
+
+  it('stops an active entrance animation before writing none-mode coordinates so final bar height matches new mode', () => {
+    ensureInsightsChartsRegistered()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-02T00:00:00.000Z'))
+
+    let rafSeq = 0
+    const rafQueue = new Map<number, FrameRequestCallback>()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = ++rafSeq
+      rafQueue.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      rafQueue.delete(id)
+    })
+
+    const flushFrame = (advanceMs: number) => {
+      vi.advanceTimersByTime(advanceMs)
+      const pending = Array.from(rafQueue.entries())
+      rafQueue.clear()
+      for (const [, cb] of pending) {
+        cb(Date.now())
+      }
+    }
+
+    const baseData = { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [20] }] }
+    render(<InsightsBar data={baseData} animationKey="day:tokens:t1" visualKey="value:linear:en" />)
+    const lifecycleCall = captured.calls.at(-1)!
+    const lifecyclePlugin = lifecycleCall.plugins[0] as Plugin<'bar'>
+
+    const canvas = createStubCanvas()
+    const chart = new ChartJS(canvas, {
+      type: 'bar',
+      data: {
+        labels: ['12-01'],
+        datasets: [{ label: 'model-alpha', data: [20] }],
+      },
+      options: {
+        ...(lifecycleCall.options as ChartOptions<'bar'>),
+        responsive: false,
+        maintainAspectRatio: false,
+        scales: {
+          y: { type: 'linear', min: 0, max: 100 },
+        },
+      },
+      plugins: [lifecyclePlugin],
+    })
+
+    try {
+      // 入场动画运行到一半（约 150ms），此时柱高正从 0 向上插值到 20。
+      flushFrame(150)
+      const barBeforeSwitch = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      const expectedOldY = chart.scales.y.getPixelForValue(20)
+      const expectedNewY = chart.scales.y.getPixelForValue(100)
+      expect(barBeforeSwitch.y).toBeGreaterThan(expectedOldY)
+
+      // 入场动画未结束时切到百分比模式（新值为 100），以 'none' 模式立即更新。
+      chart.data.datasets[0].data = [100]
+      chart.update('none')
+
+      // 继续推进超过 420ms，确认旧入场动画已被彻底终止、不会把柱高写回旧值 20。
+      for (let i = 0; i < 6; i++) {
+        flushFrame(100)
+      }
+      const barAfterAnimation = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      expect(barAfterAnimation.y).toBeCloseTo(expectedNewY, 1)
+      expect(Math.abs(barAfterAnimation.y - expectedOldY)).toBeGreaterThan(20)
+    } finally {
+      chart.destroy()
+    }
+  })
+
+  it('computes tooltip footer totals from visible datasets in both percent and value modes', async () => {
+    const user = userEvent.setup()
+    const sampleData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [60],
+          rawValues: ['60'],
+        },
+        {
+          key: 'model-beta',
+          label: 'model-beta',
+          color: '#06b6d4',
+          isOther: false,
+          values: [40],
+          rawValues: ['40'],
+        },
+      ],
+      bucketTotalsRaw: ['100'],
+      bucketTotalsNumeric: [100],
+      hasAnyData: true,
+    }
+
+    const { rerender } = render(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const pctCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const itemAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 60 } } as TooltipItem<'bar'>
+    const itemBeta = { dataIndex: 0, datasetIndex: 1, parsed: { y: 40 } } as TooltipItem<'bar'>
+
+    expect(pctCallbacks.footer([itemAlpha, itemBeta])).toBe('Total: 100.0% (100)')
+    // 隐藏 model-alpha 后，百分比与括号内原值均只统计可见项 model-beta。
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
+    expect(pctCallbacks.footer([itemBeta])).toBe('Total: 40.0% (40)')
+
+    // 数值模式同样只合计可见项（先恢复 model-alpha 再隐藏验证两次状态）。
+    rerender(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    const valCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    expect(valCallbacks.footer([itemBeta])).toBe('Total: 40')
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
+    expect(valCallbacks.footer([itemAlpha, itemBeta])).toBe('Total: 100')
+
+    // 花费模式：全可见时保留接口整桶原值（$0.01），隐藏模型后仅按可见分项求和。
+    const costData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [50],
+          rawValues: ['0.01'],
+        },
+        {
+          key: 'model-beta',
+          label: 'model-beta',
+          color: '#06b6d4',
+          isOther: false,
+          values: [50],
+          rawValues: ['0.01'],
+        },
+      ],
+      bucketTotalsRaw: ['0.01'],
+      bucketTotalsNumeric: [0.01],
+      hasAnyData: true,
+    }
+    rerender(
+      <StackedBar
+        chartData={costData}
+        granularity="day"
+        rankBy="cost"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:cost:t1"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    const costCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const costAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 50 } } as TooltipItem<'bar'>
+    const costBeta = { dataIndex: 0, datasetIndex: 1, parsed: { y: 50 } } as TooltipItem<'bar'>
+    expect(costCallbacks.footer([costAlpha, costBeta])).toBe('Total: 100.0% ($0.01)')
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
+    expect(costCallbacks.footer([costBeta])).toBe('Total: 50.0% ($0.01)')
+  })
+
+  it('labels tiny positive percent-mode segments as <0.1% in the tooltip', async () => {
+    const user = userEvent.setup()
+    const sampleData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [99.9999],
+          rawValues: ['999999'],
+        },
+        {
+          key: 'model-beta',
+          label: 'model-beta',
+          color: '#06b6d4',
+          isOther: false,
+          values: [0.0001],
+          rawValues: ['1'],
+        },
+      ],
+      bucketTotalsRaw: ['1000000'],
+      bucketTotalsNumeric: [1000000],
+      hasAnyData: true,
+    }
+
+    render(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:tokens:tiny"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    const callbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: {
+        callbacks: {
+          label: (item: TooltipItem<'bar'>) => string
+          footer: (items: TooltipItem<'bar'>[]) => string
+        }
+      }
+    }).tooltip.callbacks
+    const tinyItem = {
+      dataIndex: 0,
+      datasetIndex: 1,
+      parsed: { y: 0.0001 },
+      dataset: { label: 'model-beta' },
+    } as unknown as TooltipItem<'bar'>
+    const bigItem = {
+      dataIndex: 0,
+      datasetIndex: 0,
+      parsed: { y: 99.9999 },
+      dataset: { label: 'model-alpha' },
+    } as unknown as TooltipItem<'bar'>
+
+    expect(callbacks.label(tinyItem)).toBe(' model-beta: <0.1% (1)')
+    expect(callbacks.label(bigItem)).toBe(' model-alpha: 100.0% (1.00 M)')
+
+    // 隐藏大模型后只剩极小的可见项时，合计也显示 <0.1%，与各行一致。
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
+    expect(callbacks.footer([tinyItem])).toBe('Total: <0.1% (1)')
+  })
+
+  it('excludes hidden tiny models whose rounded percent height is 0 from tooltip totals', async () => {
+    const user = userEvent.setup()
+    const tinyCostData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [100],
+          rawValues: ['201.00'],
+        },
+        {
+          key: 'model-tiny',
+          label: 'model-tiny',
+          color: '#06b6d4',
+          isOther: false,
+          // 百分比模式下 $0.01 / $201.01 舍入后柱高为 0，不会被 tooltip.filter 纳入 items。
+          values: [0],
+          rawValues: ['0.01'],
+        },
+      ],
+      bucketTotalsRaw: ['201.01'],
+      bucketTotalsNumeric: [201.01],
+      hasAnyData: true,
+    }
+
+    render(
+      <StackedBar
+        chartData={tinyCostData}
+        granularity="day"
+        rankBy="cost"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:cost:tiny"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const callbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const itemAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 100 } } as TooltipItem<'bar'>
+
+    // 全部可见时即使 tooltip items 因舍入为 0 不包含 model-tiny，仍沿用接口整桶原值 $201.01。
+    expect(callbacks.footer([itemAlpha])).toBe('Total: 100.0% ($201.01)')
+
+    // 隐藏 model-tiny 后，合计不再包含被隐藏的 $0.01。
+    const tinyBtn = within(legendGroup).getByRole('button', { name: 'model-tiny' })
+    await user.click(tinyBtn)
+    expect(tinyBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(callbacks.footer([itemAlpha])).toBe('Total: 100.0% ($201.00)')
+
+    // 恢复 model-tiny 可见后，整桶原值恢复为 $201.01。
+    await user.click(tinyBtn)
+    expect(tinyBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(callbacks.footer([itemAlpha])).toBe('Total: 100.0% ($201.01)')
+  })
+
+  it('keeps visible tiny models in the raw sum when another model is hidden across cost and count metrics', async () => {
+    const user = userEvent.setup()
+    const threeSeriesCost: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [95.3],
+          rawValues: ['201.00'],
+        },
+        {
+          key: 'model-tiny',
+          label: 'model-tiny',
+          color: '#06b6d4',
+          isOther: false,
+          values: [0],
+          rawValues: ['0.01'],
+        },
+        {
+          key: 'model-gamma',
+          label: 'model-gamma',
+          color: '#10b981',
+          isOther: false,
+          values: [4.7],
+          rawValues: ['10.00'],
+        },
+      ],
+      bucketTotalsRaw: ['211.01'],
+      bucketTotalsNumeric: [211.01],
+      hasAnyData: true,
+    }
+
+    const { rerender } = render(
+      <StackedBar
+        chartData={threeSeriesCost}
+        granularity="day"
+        rankBy="cost"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:cost:tiny-3"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const costCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const itemAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 95.3 } } as TooltipItem<'bar'>
+
+    // 隐藏 model-gamma 后，仍可见的 model-alpha ($201.00) 与 model-tiny ($0.01) 保持精确求和 $201.01。
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-gamma' }))
+    expect(costCallbacks.footer([itemAlpha])).toBe('Total: 95.3% ($201.01)')
+
+    // 再隐藏 model-tiny 后，仅统计 model-alpha ($201.00)。
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-tiny' }))
+    expect(costCallbacks.footer([itemAlpha])).toBe('Total: 95.3% ($201.00)')
+
+    // 计数类指标同样按显隐状态用 BigInt 合计可见项。
+    const reqData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [100],
+          rawValues: ['900'],
+        },
+        {
+          key: 'model-tiny',
+          label: 'model-tiny',
+          color: '#06b6d4',
+          isOther: false,
+          values: [0],
+          rawValues: ['1'],
+        },
+      ],
+      bucketTotalsRaw: ['901'],
+      bucketTotalsNumeric: [901],
+      hasAnyData: true,
+    }
+    rerender(
+      <StackedBar
+        chartData={reqData}
+        granularity="day"
+        rankBy="requests"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:requests:tiny-2"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    const reqCallbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { footer: (items: TooltipItem<'bar'>[]) => string } }
+    }).tooltip.callbacks
+    const reqAlpha = { dataIndex: 0, datasetIndex: 0, parsed: { y: 100 } } as TooltipItem<'bar'>
+    expect(reqCallbacks.footer([reqAlpha])).toBe('Total: 100.0% (901)')
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-tiny' }))
+    expect(reqCallbacks.footer([reqAlpha])).toBe('Total: 100.0% (900)')
+  })
+
+  it('avoids duplicate y-axis labels for small cost ranges and enforces integer ticks for count metrics', () => {
+    ensureInsightsChartsRegistered()
+    // 花费最大 $2 时相邻刻度 0 / 0.5 / 1 / 1.5 / 2 必须全部可区分。
+    const costTicks = [0, 0.5, 1, 1.5, 2].map((value) => ({ value }))
+    const costStep = computeTickStep(costTicks)
+    expect(costStep).toBe(0.5)
+    const costLabels = costTicks.map((t) => formatAxisNumber(t.value, 'cost', false, costStep))
+    expect(costLabels).toEqual(['$0', '$0.50', '$1.00', '$1.50', '$2.00'])
+    expect(new Set(costLabels).size).toBe(costLabels.length)
+
+    const tinyCostTicks = [0, 0.005, 0.01].map((value) => ({ value }))
+    const tinyStep = computeTickStep(tinyCostTicks)
+    expect(tinyCostTicks.map((t) => formatAxisNumber(t.value, 'cost', false, tinyStep))).toEqual([
+      '$0',
+      '$0.005',
+      '$0.010',
+    ])
+
+    // 整数花费步长保持简洁（$0, $1, $2）。
+    const wholeCostTicks = [0, 1, 2].map((value) => ({ value }))
+    expect(wholeCostTicks.map((t) => formatAxisNumber(t.value, 'cost', false, computeTickStep(wholeCostTicks)))).toEqual([
+      '$0',
+      '$1',
+      '$2',
+    ])
+
+    // 真实 Chart.js 实例验证：次数最大 2 只生成整数刻度，花费最大 $2 无重复标签。
+    const smallChartData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [2],
+          rawValues: ['2'],
+        },
+      ],
+      bucketTotalsRaw: ['2'],
+      bucketTotalsNumeric: [2],
+      hasAnyData: true,
+    }
+    const { rerender } = render(
+      <StackedBar
+        chartData={smallChartData}
+        granularity="day"
+        rankBy="requests"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:requests:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    const reqOptions = captured.calls.at(-1)!.options as ChartOptions<'bar'>
+    const reqY = (reqOptions.scales as { y: { ticks: { precision?: number; callback: (v: number, i: number, ticks: { value: number }[]) => string | null } } }).y
+    expect(reqY.ticks.precision).toBe(0)
+    expect(reqY.ticks.callback(1.5, 1, [{ value: 0 }, { value: 1.5 }, { value: 2 }])).toBeNull()
+
+    const reqCanvas = createStubCanvas()
+    const reqChart = new ChartJS(reqCanvas, {
+      type: 'bar',
+      data: { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [2], stack: 'models' }] },
+      options: { ...reqOptions, responsive: false, maintainAspectRatio: false, animation: false },
+    })
+    try {
+      const generatedReqLabels = reqChart.scales.y.ticks.map((t) => t.label).filter(Boolean)
+      expect(generatedReqLabels).toEqual(['0', '1', '2'])
+      expect(new Set(generatedReqLabels).size).toBe(generatedReqLabels.length)
+    } finally {
+      reqChart.destroy()
+    }
+
+    rerender(
+      <StackedBar
+        chartData={{
+          ...smallChartData,
+          series: [{ ...smallChartData.series[0], rawValues: ['2.00'] }],
+          bucketTotalsRaw: ['2.00'],
+        }}
+        granularity="day"
+        rankBy="cost"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:cost:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    const costOptions = captured.calls.at(-1)!.options as ChartOptions<'bar'>
+    const costCanvas = createStubCanvas()
+    const costChart = new ChartJS(costCanvas, {
+      type: 'bar',
+      data: { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [2], stack: 'models' }] },
+      options: { ...costOptions, responsive: false, maintainAspectRatio: false, animation: false },
+    })
+    try {
+      const generatedCostLabels = costChart.scales.y.ticks.map((t) => t.label).filter(Boolean)
+      expect(generatedCostLabels.length).toBeGreaterThanOrEqual(3)
+      expect(new Set(generatedCostLabels).size).toBe(generatedCostLabels.length)
+    } finally {
+      costChart.destroy()
+    }
+  })
+
+  it('renders an HTML button legend with keyboard toggle, aria-pressed state, and Chart.js visibility updates', async () => {
+    const user = userEvent.setup()
+    const sampleData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha-long-name-2026-preview',
+          label: 'model-alpha-long-name-2026-preview',
+          color: '#7c3aed',
+          isOther: false,
+          values: [600],
+          rawValues: ['600'],
+        },
+        {
+          key: '__other__',
+          label: 'Other',
+          color: '#94a3b8',
+          isOther: true,
+          values: [400],
+          rawValues: ['400'],
+        },
+      ],
+      bucketTotalsRaw: ['1000'],
+      bucketTotalsNumeric: [1000],
+      hasAnyData: true,
+    }
+
+    const { rerender } = render(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    // 关闭 Chart.js 内置 Canvas 图例。
+    expect((captured.calls.at(-1)!.options.plugins as { legend: { display: boolean } }).legend.display).toBe(false)
+
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    const alphaBtn = within(legendGroup).getByRole('button', { name: 'model-alpha-long-name-2026-preview' })
+    const otherBtn = within(legendGroup).getByRole('button', { name: 'Other' })
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(alphaBtn.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#7c3aed' })
+    expect(otherBtn.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#94a3b8' })
+
+    // 键盘聚焦后按 Enter 隐藏，按 Space 恢复；均走 setDatasetVisibility + update('none')。
+    alphaBtn.focus()
+    expect(alphaBtn).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(alphaBtn).toHaveClass('is-hidden')
+    expect(captured.barChart!.setDatasetVisibility).toHaveBeenCalledWith(0, false)
+    expect(captured.barChart!.update).toHaveBeenCalledWith('none')
+
+    await user.keyboard(' ')
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(alphaBtn).not.toHaveClass('is-hidden')
+    expect(captured.barChart!.setDatasetVisibility).toHaveBeenLastCalledWith(0, true)
+    expect(captured.barChart!.update).toHaveBeenLastCalledWith('none')
+
+    // 点击隐藏后切换查询（animationKey 变化），自动恢复可见。
+    await user.click(otherBtn)
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'false')
+    rerender(
+      <StackedBar
+        chartData={sampleData}
+        granularity="week"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="week:tokens:t2"
+        visualKey="value:linear:en"
+        inProgressLabel="This week"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(captured.barChart!.setDatasetVisibility).toHaveBeenCalledWith(1, true)
+    expect(captured.barChart!.isDatasetVisible(1)).toBe(true)
+
+    // 切回之前缓存的同一快照（animationKey 回到 day:tokens:t1）后，仍全部保持可见。
+    rerender(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="day:tokens:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    expect(alphaBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(alphaBtn).not.toHaveClass('is-hidden')
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(otherBtn).not.toHaveClass('is-hidden')
+    expect(captured.barChart!.isDatasetVisible(0)).toBe(true)
+    expect(captured.barChart!.isDatasetVisible(1)).toBe(true)
+  })
+})
