@@ -503,8 +503,30 @@
       }
     },
     {
+      "model_name": "doubao-seed-code",
+      "alias": [
+        "seed-code"
+      ],
+      "prices": {
+        "default": {
+          "input": "0.1798",
+          "output": "1.1988",
+          "cache_read": "0.036",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "doubao-seed-code-ultrafast",
+      "alias": [
+        "seed-code-ultrafast"
+      ]
+    },
+    {
       "model_name": "doubao-seed-evolving",
-      "alias": [],
+      "alias": [
+        "seed-evolving"
+      ],
       "prices": {
         "default": {
           "input": "0.8906",

@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-11",
+  "as_of": "2026-12-12",
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
@@ -24,20 +24,21 @@
     "2026-12-04: add MiniMax-M4 (released 2026-12-03) at the first-party MiniMax standard USD rate of $0.80 input / $3.10 output / $0.05 prompt-caching read per 1M tokens with a 1M context window. OpenRouter ($0.80/$3.10/$0.05), pi.dev/models ($0.80/$3.10/$0.05) and models.dev minimax provider agree with the vendor page; LiteLLM has no MiniMax-M4 record yet. CN-region and reseller rates (e.g. models.dev minimax-cn $0.7491/$2.9963) stay excluded. No other shipped model was re-priced in this change.",
     "2026-12-08: price GLM-5.4 after Z.ai opened its pay-as-you-go Model API on 2026-12-02. The official Z.ai pricing page lists $1.40 input / $0.26 cached input / $4.40 output per 1M tokens, the same as GLM-5.3; the limited-time free cached-input storage is promotional and stays excluded, so cache_write remains unknown as for the other GLM models. No other shipped model was re-priced in this change.",
     "2026-12-09: add StepFun Step 5 at the official international rate of $1.00 input / $0.10 cached input / $2.70 output per 1M tokens. The uncached input rate includes cache writes, matching the published Step 5 and Step 5 Preview pricing table.",
-    "2026-12-11: add muse-ember-1.1 (Meta Muse Ember 1.1, released 2026-12-08) at the first-party Meta Model API Standard mode list rate of $0.07 input / $0.35 output / $0.002 cached input per 1M tokens at any context length (no long-context premium, no cache_write rate). The launch promotional $0 rate through 2026-12-15 PT (reflected in LiteLLM's temporary 0 rate and OpenRouter's :free listing) is excluded per the catalog price policy; models.dev meta provider and LiteLLM scheduled_pricing agree with the vendor page. No other shipped model was re-priced in this change."
+    "2026-12-11: add muse-ember-1.1 (Meta Muse Ember 1.1, released 2026-12-08) at the first-party Meta Model API Standard mode list rate of $0.07 input / $0.35 output / $0.002 cached input per 1M tokens at any context length (no long-context premium, no cache_write rate). The launch promotional $0 rate through 2026-12-15 PT (reflected in LiteLLM's temporary 0 rate and OpenRouter's :free listing) is excluded per the catalog price policy; models.dev meta provider and LiteLLM scheduled_pricing agree with the vendor page. No other shipped model was re-priced in this change.",
+    "2026-12-12: add ByteDance Doubao-Seed-Code and Doubao-Seed-Code-UltraFast, served through Trae, and a seed-evolving alias on the existing Doubao Seed Evolving entry. UltraFast ships without prices because no official or reference rate was located."
   ],
   "counts": {
-    "models": 143,
-    "aliases": 415,
-    "models_with_official_prices": 139,
+    "models": 145,
+    "aliases": 418,
+    "models_with_official_prices": 140,
     "models_with_reference_fallback_prices": 4,
-    "models_with_all_prices_unknown": 0,
-    "non_null_price_fields": 693,
+    "models_with_all_prices_unknown": 1,
+    "non_null_price_fields": 696,
     "groups": {
       "anthropic": 15,
       "cohere": 1,
       "deepseek": 3,
-      "doubao": 8,
+      "doubao": 10,
       "glm": 11,
       "google": 16,
       "hunyuan": 2,
@@ -1060,6 +1061,52 @@
           "cache_write": null
         }
       }
+    },
+    "doubao-seed-code": {
+      "price_source_key": "official:https://www.volcengine.com/docs/82379/1544106",
+      "source_keys": [
+        "doubao-seed-code",
+        "seed-code"
+      ],
+      "official_url": "https://www.volcengine.com/docs/82379/1544106",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://www.volcengine.com/docs/82379/1544106"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.1798",
+          "output": "1.1988",
+          "cache_read": "0.036",
+          "cache_write": null
+        }
+      },
+      "detail": "Volcengine Ark official CNY list price for Doubao-Seed-Code, lowest input band (<=32K): input CNY 1.20, cache hit CNY 0.24, output CNY 8.00 per 1M tokens. Converted at 6.6733 CNY/USD (frankfurter.dev reference rate, 2026-12-11). Volcengine bills cache storage per token-hour rather than a per-token cache write rate, so cache_write stays null.",
+      "source_group": "doubao",
+      "accepted_prices": {
+        "default": {
+          "input": "0.1798",
+          "output": "1.1988",
+          "cache_read": "0.036",
+          "cache_write": null
+        }
+      }
+    },
+    "doubao-seed-code-ultrafast": {
+      "price_source_key": null,
+      "source_keys": [
+        "doubao-seed-code-ultrafast",
+        "seed-code-ultrafast"
+      ],
+      "official_url": null,
+      "reference_url": null,
+      "official_id_urls": [
+        "https://www.volcengine.com/docs/82379/1544106"
+      ],
+      "source_prices": null,
+      "detail": "ByteDance Doubao-Seed-Code-UltraFast. No official or reference pay-as-you-go rate located in Volcengine's published price table or in models.dev / litellm, so prices are omitted rather than inferred from the base Doubao-Seed-Code rate.",
+      "source_group": "doubao",
+      "accepted_prices": null
     },
     "doubao-seed-evolving": {
       "price_source_key": "models.dev:https://models.dev/api.json",
