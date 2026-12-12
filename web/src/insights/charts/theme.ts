@@ -147,6 +147,13 @@ export function formatAxisNumber(
   if (percentMode) {
     if (value >= 10 || value === 0) return `${Math.round(value)}%`
     if (value >= 1) return `${Number(value.toFixed(1))}%`
+    if (value >= 0.01) return `${Number(value.toFixed(2))}%`
+    if (value > 0) {
+      // 百分比对数轴可能生成 < 0.01% 的正刻度，保留至多 2 位有效数字且避免显示为 0%。
+      const decimals = Math.min(20, Math.floor(-Math.log10(value)) + 2)
+      const text = value.toFixed(decimals).replace(/\.?0+$/, '')
+      return `${text === '0' ? value.toPrecision(1) : text}%`
+    }
     return `${Number(value.toFixed(2))}%`
   }
   if (rankBy === 'cost') {
