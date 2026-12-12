@@ -305,20 +305,20 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
           />
         </div>
 
-        <ModelRankingSection
-          models={modelsResult.data}
-          loading={modelsResult.loading}
-          error={modelsResult.error}
-          onRetry={modelsResult.retry}
-          onSelectModel={handleSelectModel}
-        />
-
         <TokenProfileSection
           models={modelsResult.data}
           granularity={activeSelection.granularity}
           loading={modelsResult.loading}
           error={modelsResult.error}
           onRetry={modelsResult.retry}
+        />
+
+        <ModelRankingSection
+          models={modelsResult.data}
+          loading={modelsResult.loading}
+          error={modelsResult.error}
+          onRetry={modelsResult.retry}
+          onSelectModel={handleSelectModel}
         />
       </main>
 

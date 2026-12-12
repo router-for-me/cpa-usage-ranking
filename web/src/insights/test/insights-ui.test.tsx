@@ -1383,4 +1383,50 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(within(pricedCard).queryByText('model-s6')).not.toBeInTheDocument()
     expect(within(pricedCard).queryByText('model-zero')).not.toBeInTheDocument()
   })
+
+  it('renders sections in KPI -> charts -> token profile -> model rankings order', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        return Promise.resolve(jsonResponse(makeModelsFixture('day', 'tokens')))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const { container } = renderInsights()
+    const rankingTable = await screen.findByRole('table')
+
+    const main = container.querySelector('#insights-main') as HTMLElement
+    const masthead = main.querySelector('.insights-masthead') as HTMLElement
+    const kpiSection = screen.getByRole('region', { name: 'Daily overview KPIs' })
+    const chartsGrid = screen.getByRole('heading', { name: 'Top Models' }).closest('.insights-charts-grid') as HTMLElement
+    const profileSection = screen.getByRole('heading', { name: 'Token Profile' }).closest('.insights-composition-grid') as HTMLElement
+    const rankingSection = screen.getByRole('heading', { name: 'Model Rankings' }).closest('.insights-ranking-card') as HTMLElement
+
+    expect(within(chartsGrid).getByRole('heading', { name: 'Period Share' })).toBeVisible()
+    expect(within(profileSection).getByRole('heading', { name: 'Cache Savings' })).toBeVisible()
+    expect(Array.from(main.children)).toEqual([
+      masthead,
+      kpiSection,
+      chartsGrid,
+      profileSection,
+      rankingSection,
+    ])
+    expect(
+      profileSection.compareDocumentPosition(rankingSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    const hintBtn = within(profileSection).getByRole('button', {
+      name: 'Excludes 2 models missing cache pricing',
+    })
+    expect(
+      hintBtn.compareDocumentPosition(rankingTable) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
 })
