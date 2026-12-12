@@ -444,6 +444,80 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(costCallbacks.footer([costBeta])).toBe('Total: 50.0% ($0.01)')
   })
 
+  it('labels tiny positive percent-mode segments as <0.1% in the tooltip', async () => {
+    const user = userEvent.setup()
+    const sampleData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        {
+          key: 'model-alpha',
+          label: 'model-alpha',
+          color: '#7c3aed',
+          isOther: false,
+          values: [99.9999],
+          rawValues: ['999999'],
+        },
+        {
+          key: 'model-beta',
+          label: 'model-beta',
+          color: '#06b6d4',
+          isOther: false,
+          values: [0.0001],
+          rawValues: ['1'],
+        },
+      ],
+      bucketTotalsRaw: ['1000000'],
+      bucketTotalsNumeric: [1000000],
+      hasAnyData: true,
+    }
+
+    render(
+      <StackedBar
+        chartData={sampleData}
+        granularity="day"
+        rankBy="tokens"
+        valueMode="percent"
+        scaleMode="linear"
+        animationKey="day:tokens:tiny"
+        visualKey="percent:linear:en"
+        inProgressLabel="Today"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+
+    const callbacks = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: {
+        callbacks: {
+          label: (item: TooltipItem<'bar'>) => string
+          footer: (items: TooltipItem<'bar'>[]) => string
+        }
+      }
+    }).tooltip.callbacks
+    const tinyItem = {
+      dataIndex: 0,
+      datasetIndex: 1,
+      parsed: { y: 0.0001 },
+      dataset: { label: 'model-beta' },
+    } as unknown as TooltipItem<'bar'>
+    const bigItem = {
+      dataIndex: 0,
+      datasetIndex: 0,
+      parsed: { y: 99.9999 },
+      dataset: { label: 'model-alpha' },
+    } as unknown as TooltipItem<'bar'>
+
+    expect(callbacks.label(tinyItem)).toBe(' model-beta: <0.1% (1)')
+    expect(callbacks.label(bigItem)).toBe(' model-alpha: 100.0% (1.00 M)')
+
+    // 隐藏大模型后只剩极小的可见项时，合计也显示 <0.1%，与各行一致。
+    const legendGroup = screen.getByRole('group', { name: 'Toggle model series' })
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
+    expect(callbacks.footer([tinyItem])).toBe('Total: <0.1% (1)')
+  })
+
   it('excludes hidden tiny models whose rounded percent height is 0 from tooltip totals', async () => {
     const user = userEvent.setup()
     const tinyCostData: TopModelsChartData = {

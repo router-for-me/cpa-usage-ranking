@@ -8,6 +8,7 @@ import {
   formatDelta,
   formatDurationMs,
   formatPercent,
+  formatSharePercent,
   sortRankingRows,
   type ModelRankingRow,
   type RankingSortKey,
@@ -117,7 +118,7 @@ const RankingTableRow = memo(function RankingTableRow({
       </td>
       <td role="cell" className="insights-col-share">
         <div className="insights-share-cell">
-          <span className="insights-share-pct">{formatPercent(row.sharePercent, 1)}</span>
+          <span className="insights-share-pct">{formatSharePercent(row.sharePercent)}</span>
           <span className="insights-share-track" aria-hidden="true">
             <span
               className="insights-share-fill"

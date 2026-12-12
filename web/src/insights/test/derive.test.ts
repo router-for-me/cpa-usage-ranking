@@ -251,7 +251,7 @@ describe('insights derive calculations', () => {
     }
 
     const pct = deriveTopModelsChartData(models, 'percent', 'linear', 'Other')
-    expect(pct.series.map((s) => s.values)).toEqual([
+    expect(pct.series.map((s) => s.values.map((v) => (v === null ? null : Number(v.toFixed(2)))))).toEqual([
       [50, 33.33],
       [50, 33.33],
       [0, 33.33],
@@ -378,6 +378,37 @@ describe('insights derive calculations', () => {
     ])
   })
 
+  it('keeps tiny positive percent-mode segments above zero in linear and log scales', () => {
+    const models: ModelsResponse = {
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-12-01',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-12-01'],
+      partial: [false],
+      final: [true],
+      total: makeColumnar(1, { total_tokens: ['1000000'] }),
+      series: [
+        { model: 'model-alpha', ...makeColumnar(1, { total_tokens: ['999999'] }) },
+        { model: 'model-beta', ...makeColumnar(1, { total_tokens: ['1'] }) },
+      ],
+      other: null,
+      models: [],
+    }
+
+    const linear = deriveTopModelsChartData(models, 'percent', 'linear', 'Other')
+    const tinyLinear = linear.series.find((s) => s.key === 'model-beta')!.values[0]
+    expect(tinyLinear).not.toBeNull()
+    expect(tinyLinear!).toBeGreaterThan(0)
+    expect(formatSharePercent(tinyLinear)).toBe('<0.1%')
+
+    const log = deriveTopModelsChartData(models, 'percent', 'log', 'Other')
+    expect(log.series.find((s) => s.key === 'model-beta')!.values[0]).toBeCloseTo(0.0001, 10)
+  })
+
   it('sorts share column by exact tokens even when long-tail shares round to 0.0%', () => {
     const models: ModelsResponse = {
       generated_at: '2026-12-02T00:00:00Z',
@@ -402,7 +433,7 @@ describe('insights derive calculations', () => {
           cost: null,
           cache_savings: null,
         },
-        // 故意倒序插入 12 个长尾模型（1,000–12,000），它们的 sharePercent 均四舍五入为 0.0%。
+        // 故意倒序插入 12 个长尾模型（1,000–12,000），它们的份额都小于 0.1%，一位小数时都会显示为 0.0%。
         ...Array.from({ length: 12 }, (_, idx) => {
           const rank = 12 - idx
           return {
@@ -420,7 +451,8 @@ describe('insights derive calculations', () => {
     const rows = deriveRankingRows(models, 'en')
     const tailRows = rows.filter((r) => r.model !== 'model-giant')
     expect(tailRows).toHaveLength(12)
-    expect(tailRows.every((r) => r.sharePercent === 0)).toBe(true)
+    expect(tailRows.every((r) => r.sharePercent !== null && r.sharePercent > 0 && r.sharePercent < 0.1)).toBe(true)
+    expect(tailRows.every((r) => formatSharePercent(r.sharePercent) === '<0.1%')).toBe(true)
 
     const ascTop10 = sortRankingRows(rows, 'share', 'asc').slice(0, 10)
     expect(ascTop10.map((r) => r.model)).toEqual([

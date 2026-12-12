@@ -432,7 +432,8 @@ export function deriveTopModelsChartData(
       if (valueMode === 'percent') {
         const numExact = toExactIntegerUnit(raw, rankBy)
         const denExact = percentDenExactArr[i]
-        const pct = computeRatioPercent(numExact, denExact)
+        // 用未舍入的比例，避免极小非零分项先被舍入为 0（提示框显示 <0.1%，对数坐标也不丢段）。
+        const pct = numExact === null || denExact <= 0n ? null : computeExactRatioPercent(numExact, denExact)
         if (pct === null) {
           out[i] = null
         } else if (scaleMode === 'log' && pct <= 0) {
@@ -590,7 +591,7 @@ export function deriveRankingRows(
       rankColor: colorMap.get(item.model) ?? null,
       tokensRaw: item.current.total_tokens,
       tokensBigInt,
-      sharePercent: computeRatioPercent(tokensBigInt, totalTokens),
+      sharePercent: totalTokens > 0n ? computeExactRatioPercent(tokensBigInt, totalTokens) : null,
       deltaPercent: item.previous ? computeBigIntDeltaPercent(tokensBigInt, prevTokens) : null,
       requestsRaw: item.current.request_count,
       requestsBigInt,

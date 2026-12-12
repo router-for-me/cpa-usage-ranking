@@ -4,6 +4,7 @@ import { parseCurrencyCents } from '../../formatMetrics'
 import type { InsightsGranularity, InsightsRankBy } from '../api'
 import {
   formatCentsToDecimal,
+  formatSharePercent,
   parseBigInt,
   type ScaleMode,
   type TopModelsChartData,
@@ -336,7 +337,7 @@ export function StackedBar({
             const raw = ds?.rawValues[item.dataIndex] ?? null
             const yVal = item.parsed.y
             if (isPercent) {
-              const pctText = yVal !== null ? `${yVal.toFixed(1)}%` : '—'
+              const pctText = formatSharePercent(yVal)
               return raw !== null
                 ? ` ${item.dataset.label}: ${pctText} (${formatMetricValue(raw, rankBy)})`
                 : ` ${item.dataset.label}: ${pctText}`
@@ -357,7 +358,7 @@ export function StackedBar({
             if (isPercent) {
               const visiblePct = items.reduce((acc, item) => acc + (item.parsed.y ?? 0), 0)
               const formattedTotal = formatMetricValue(rawTotal, rankBy)
-              return `${totalLabel}: ${visiblePct.toFixed(1)}% (${formattedTotal})`
+              return `${totalLabel}: ${formatSharePercent(visiblePct)} (${formattedTotal})`
             }
             return `${totalLabel}: ${formatMetricValue(rawTotal, rankBy)}`
           },
