@@ -2,8 +2,9 @@
    Insights Page — Lazy-Loaded Dashboard Styles (Scoped to Insights Chunk)
    ========================================================================== */
 
-/* Insights 页面（含详情弹窗）的卡片不显示鼠标光斑高亮，避免遮挡图表、表格和数字。 */
-.insights-shell .spotlight-card::after {
+/* Insights 页面（含详情弹窗）的图表与表格卡片不显示鼠标光斑高亮，避免遮挡图表、表格和数字；
+   顶部 KPI 卡保留光斑并在悬停时轻微上浮。 */
+.insights-shell .spotlight-card:not(.insights-kpi-card)::after {
   content: none;
 }
 
@@ -235,6 +236,30 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+}
+
+/* KPI 卡内容放在光斑层之上，光斑只作为背景，不冲淡数字。 */
+.insights-kpi-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* KPI 卡悬停上浮，与首页卡片的悬停反馈一致；减少动画时不位移。 */
+@media (hover: hover) {
+  .insights-kpi-card:hover {
+    border-color: var(--line-strong);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 18px 32px -16px rgba(15, 23, 42, 0.16);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .insights-kpi-card {
+    transition: transform 200ms var(--ease-snappy), border-color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .insights-kpi-card:hover {
+    transform: translate3d(0, -3px, 0);
+  }
 }
 
 .insights-kpi-head {
