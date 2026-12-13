@@ -38,13 +38,22 @@ func OpenFrontend(directory string) (*Frontend, error) {
 
 func (f *Frontend) Close() error { return f.root.Close() }
 
-// Mount intentionally has no arbitrary SPA fallback. Explicit admin paths are
-// mounted only when configured; unknown resources retain JSON 404/405 responses.
+// Mount intentionally has no arbitrary SPA fallback. Explicit page paths are
+// mounted to serve index.html; unknown resources retain JSON 404/405 responses.
 func (f *Frontend) Mount(router *gin.Engine) {
 	for _, route := range []string{"/", "/index.html", "/favicon.svg", "/assets/*path"} {
 		router.GET(route, f.serve)
 		router.HEAD(route, f.serve)
 	}
+	// /insights 为客户端页面路由，显式返回 index.html 而非按路径查静态文件。
+	router.GET("/insights", f.serveIndex)
+	router.HEAD("/insights", f.serveIndex)
+	redirectInsights := func(c *gin.Context) {
+		c.Header("Location", "/insights")
+		c.Status(http.StatusFound)
+	}
+	router.GET("/insights/", redirectInsights)
+	router.HEAD("/insights/", redirectInsights)
 }
 
 func (f *Frontend) serve(c *gin.Context) {

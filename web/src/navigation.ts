@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-const routes = new Set(['/', '/admin/login', '/admin/leaderboards', '/admin/users', '/admin/accounts'])
+const routes = new Set(['/', '/insights', '/admin/login', '/admin/leaderboards', '/admin/users', '/admin/accounts'])
 const changed = 'ranking:navigation'
 const subscribe = (listener: () => void) => {
   window.addEventListener('popstate', listener)

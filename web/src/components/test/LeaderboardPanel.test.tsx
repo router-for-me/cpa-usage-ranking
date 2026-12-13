@@ -17,8 +17,9 @@ describe('live leaderboard', () => {
   it('renders compact values without duplicate details, text names and avatar fallback', async () => {
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : data))))
     const { container } = render(<LeaderboardPanel board="usage" period="today" />)
-    expect(await screen.findByText('9007199.25')).toBeVisible()
-    expect(container.querySelector('.metric-number')).toHaveTextContent('9007199.25 B')
+    expect(await screen.findByText('9007.20')).toBeVisible()
+    expect(container.querySelector('.metric-number')).toHaveTextContent('9007.20 T')
+    expect(container.querySelector('.metric-unit')).toHaveTextContent('T')
     expect(screen.queryByRole('button', { name: /Full Value|完整数值/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: /Details|详情/ })).not.toBeInTheDocument()
     expect(screen.queryByText('K 千 · M 百万 · B 十亿')).not.toBeInTheDocument()
@@ -76,7 +77,7 @@ describe('live leaderboard', () => {
     }
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : spoofed))))
     const { container } = render(<LeaderboardPanel board="usage" period="today" />)
-    await screen.findByText('9007199.25')
+    await screen.findByText('9007.20')
     await waitFor(() => expect(container.querySelector('.avatar img')?.getAttribute('src')).toBe('/avatars/images/002.webp'))
   })
 
@@ -84,7 +85,7 @@ describe('live leaderboard', () => {
     const unknown = { ...data, entries: [{ ...data.entries[0], avatar_id: '3' }] }
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : unknown))))
     const { container } = render(<LeaderboardPanel board="usage" period="today" />)
-    await screen.findByText('9007199.25')
+    await screen.findByText('9007.20')
     await waitFor(() => expect(container.querySelector('.avatar img')?.getAttribute('src')).toBe('/avatars/images/001.webp'))
   })
 

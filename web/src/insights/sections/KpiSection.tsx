@@ -1,0 +1,144 @@
+import { memo, useMemo } from 'react'
+import { SpotlightCard } from '../../components/KineticPrimitives'
+import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
+import { useI18n } from '../../i18n'
+import type { OverviewResponse } from '../api'
+import { Sparkline } from '../charts/LineChart'
+import { deriveOverviewKpis, formatDelta, type KpiMetric } from '../derive'
+
+export interface KpiSectionProps {
+  overview: OverviewResponse | null
+  loading: boolean
+  error: string | null
+  onRetry: () => void
+}
+
+interface KpiCardSpec {
+  id: string
+  label: string
+  metric: KpiMetric
+  kind: 'count' | 'currency' | 'percent'
+  color: string
+  size: 'large' | 'compact'
+}
+
+function formatKpiValue(raw: string | null, kind: KpiCardSpec['kind']): string {
+  if (raw === null) return '—'
+  if (kind === 'currency') return formatCurrency(raw)
+  if (kind === 'percent') return `${raw}%`
+  return formatCount(raw)
+}
+
+function deltaTone(delta: number | null): 'up' | 'down' | 'flat' {
+  if (delta === null || delta === 0) return 'flat'
+  return delta > 0 ? 'up' : 'down'
+}
+
+export const KpiSection = memo(function KpiSection({
+  overview,
+  loading,
+  error,
+  onRetry,
+}: KpiSectionProps) {
+  const { locale, m } = useI18n()
+  const kpis = useMemo(() => deriveOverviewKpis(overview), [overview])
+
+  const cards = useMemo<KpiCardSpec[]>(() => [
+    { id: 'tokens', label: m.insights.kpiTokens, metric: kpis.tokens, kind: 'count', color: '#7c3aed', size: 'large' },
+    { id: 'cost', label: m.insights.kpiCost, metric: kpis.cost, kind: 'currency', color: '#f05228', size: 'large' },
+    { id: 'models', label: m.insights.kpiModels, metric: kpis.models, kind: 'count', color: '#3b82f6', size: 'compact' },
+    { id: 'requests', label: m.insights.kpiRequests, metric: kpis.requests, kind: 'count', color: '#06b6d4', size: 'compact' },
+    { id: 'successRate', label: m.insights.kpiSuccessRate, metric: kpis.successRate, kind: 'percent', color: '#10b981', size: 'compact' },
+  ], [kpis, m.insights])
+
+  const animationKey = overview ? `overview:${overview.generated_at}` : 'overview:empty'
+  const basisLabel = kpis.yesterdayDate
+    ? m.insights.kpiBasisYesterday(kpis.yesterdayDate)
+    : m.insights.kpiBasisEmpty
+
+  return (
+    <section className="insights-kpi-section" aria-label={m.insights.kpiSectionAria}>
+      <div className="insights-kpi-meta">
+        <span className="insights-kpi-basis">{basisLabel}</span>
+      </div>
+
+      {error && !overview ? (
+        <SpotlightCard className="insights-panel insights-card-state" role="alert">
+          <p className="insights-state-error">{error}</p>
+          <button type="button" className="retry-button insights-retry-btn" onClick={onRetry}>
+            {m.insights.retryButton}
+          </button>
+        </SpotlightCard>
+      ) : !loading && !error && overview && !kpis.hasAnyData ? (
+        <SpotlightCard className="insights-panel insights-card-state insights-kpi-empty">
+          <p className="insights-empty-detail">{m.insights.kpiEmpty}</p>
+        </SpotlightCard>
+      ) : (
+        <div className="insights-kpi-grid">
+          {cards.map((card) => {
+            const valueText = formatKpiValue(card.metric.yesterdayRaw, card.kind)
+            const exactTitle = card.metric.yesterdayRaw !== null
+              ? exactMetric(card.metric.yesterdayRaw, card.kind, locale)
+              : undefined
+            const deltaText = formatDelta(card.metric.delta, card.metric.deltaUnit)
+            const tone = deltaTone(card.metric.delta)
+            const hasSparkPoints = card.metric.sparkline.some((v) => v !== null)
+            const todayText = card.metric.todayRaw !== null
+              ? formatKpiValue(card.metric.todayRaw, card.kind)
+              : null
+
+            return (
+              <SpotlightCard
+                key={card.id}
+                className={`insights-kpi-card insights-kpi-card--${card.size}`}
+                data-kpi={card.id}
+              >
+                <div className="insights-kpi-head">
+                  <span className="insights-kpi-label">{card.label}</span>
+                  <span className={`insights-delta insights-delta--${tone}`}>
+                    {tone === 'up' && <span aria-hidden="true">▲ </span>}
+                    {tone === 'down' && <span aria-hidden="true">▼ </span>}
+                    {deltaText}
+                  </span>
+                </div>
+
+                <div className="insights-kpi-value-row">
+                  <strong className="insights-kpi-value" title={exactTitle}>
+                    {valueText}
+                  </strong>
+                  {hasSparkPoints && (
+                    <Sparkline
+                      labels={kpis.sparklineDates}
+                      values={card.metric.sparkline}
+                      color={card.color}
+                      animationKey={animationKey}
+                      ariaLabel={m.insights.kpiSparklineAria(card.label)}
+                    />
+                  )}
+                </div>
+
+                {todayText !== null && (
+                  <p className="insights-kpi-today">
+                    <span className="insights-live-dot" aria-hidden="true" />
+                    {card.size === 'compact' ? (
+                      <>
+                        <span className="insights-kpi-today-text" aria-hidden="true">
+                          <span className="insights-kpi-today-prefix">{m.insights.kpiTodayShort}</span>
+                          {' '}
+                          <span className="insights-kpi-today-value">{todayText}</span>
+                        </span>
+                        <span className="sr-only">{m.insights.kpiTodayInProgress(todayText)}</span>
+                      </>
+                    ) : (
+                      <span className="insights-kpi-today-text">{m.insights.kpiTodayInProgress(todayText)}</span>
+                    )}
+                  </p>
+                )}
+              </SpotlightCard>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+})

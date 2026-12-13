@@ -1,4 +1,4 @@
-// Compact K/M/B and adaptive duration presentation for decimal-string
+// Compact K/M/B/T and adaptive duration presentation for decimal-string
 // counters. Never pass an int64 counter through Number before scaling it.
 import { getLocale, getMessages, type Locale } from './i18n'
 
@@ -8,8 +8,13 @@ export function formatCount(value: string): string {
   if (!/^\d+$/.test(value)) return value
   const count = BigInt(value)
   if (count < 1000n) return count.toString()
-  const units = [{ base: 1000n, suffix: 'K' }, { base: 1000000n, suffix: 'M' }, { base: 1000000000n, suffix: 'B' }]
-  let index = count >= units[2].base ? 2 : count >= units[1].base ? 1 : 0
+  const units = [
+    { base: 1000n, suffix: 'K' },
+    { base: 1000000n, suffix: 'M' },
+    { base: 1000000000n, suffix: 'B' },
+    { base: 1000000000000n, suffix: 'T' },
+  ]
+  let index = count >= units[3].base ? 3 : count >= units[2].base ? 2 : count >= units[1].base ? 1 : 0
   let scaled = (count * 100n + units[index].base / 2n) / units[index].base
   if (scaled >= 100000n && index < units.length - 1) {
     index++

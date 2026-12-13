@@ -5,8 +5,8 @@ import { exactMetric, formatMetric, parseCurrencyCents, type MetricKind } from '
 import { useI18n, type Locale } from '../i18n'
 import { BOARD_METRIC_KINDS } from '../leaderboardLabels'
 
-const unitSplitPattern = /(pts|ms|[$KMB%分dhms])/
-const unitTokenPattern = /^(pts|ms|[$KMB%分dhms])$/
+const unitSplitPattern = /(pts|ms|[$KMBT%分dhms])/
+const unitTokenPattern = /^(pts|ms|[$KMBT%分dhms])$/
 const BENTO_RING_CIRCUMFERENCE = 2 * Math.PI * 13
 
 // 计算当前全量榜单条目主指标的归一化比例映射 client_id -> ratio 字符串：
