@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '../../admin/SessionProvider'
@@ -365,7 +365,7 @@ describe('Insights ModelDetailDialog', () => {
     expect(betaBtn).toHaveFocus()
   })
 
-  it('refetches on granularity switch while open, reuses memory cache within 60s, and stops fetching after close', async () => {
+  it('refetches only the detail on dialog granularity switch, keeps the page view, reuses memory cache within 60s, and stops fetching after close', async () => {
     const detailRequests: string[] = []
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
@@ -403,7 +403,7 @@ describe('Insights ModelDetailDialog', () => {
     expect(await within(dialog).findByText('+50.0%')).toBeVisible()
     expect(detailRequests).toEqual(['/v1/insights/models/model-alpha?granularity=day'])
 
-    // 弹窗打开期间切换粒度（day -> week）重新取数，且 week 不显示 previous 环比。
+    // 弹窗打开期间切换粒度（day -> week）只重新请求单模型详情，week 不显示 previous 环比。
     await user.click(within(dialog).getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(detailRequests).toEqual([
@@ -414,6 +414,10 @@ describe('Insights ModelDetailDialog', () => {
     await waitFor(() => {
       expect(within(dialog).queryByText('+50.0%')).not.toBeInTheDocument()
     })
+    // 弹窗粒度独立于页面：页面仍停留在「30 Days」。
+    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
+    expect(within(pageGranularityGroup).getByRole('button', { name: '30 Days' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(pageGranularityGroup).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false')
 
     // 60s 内切回 30 Days 命中内存缓存，零新增请求。
     await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
@@ -440,8 +444,7 @@ describe('Insights ModelDetailDialog', () => {
     render(
       <ModelDetailDialog
         model="model-missing"
-        granularity="day"
-        onGranularityChange={vi.fn()}
+        initialGranularity="day"
         onClose={onClose}
       />,
     )
@@ -471,9 +474,8 @@ describe('Insights ModelDetailDialog', () => {
     const { rerender } = render(
       <ModelDetailDialog
         model="model-alpha"
-        granularity="day"
+        initialGranularity="day"
         active={false}
-        onGranularityChange={vi.fn()}
         onClose={vi.fn()}
       />,
     )
@@ -485,9 +487,8 @@ describe('Insights ModelDetailDialog', () => {
     rerender(
       <ModelDetailDialog
         model="model-alpha"
-        granularity="day"
+        initialGranularity="day"
         active={true}
-        onGranularityChange={vi.fn()}
         onClose={vi.fn()}
       />,
     )
@@ -505,7 +506,7 @@ describe('Insights ModelDetailDialog', () => {
     expect(lineCall.updateMode).toBe('none')
   })
 
-  it('moves focus to the active page granularity button when closing after the opened row disappears', async () => {
+  it('keeps the page view when switching granularity inside the dialog and returns focus to the opened row', async () => {
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/v1/admin/session')) {
@@ -546,22 +547,19 @@ describe('Insights ModelDetailDialog', () => {
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByRole('region', { name: 'Model period KPIs' })).toBeVisible()
 
-    // 在弹窗内切到「30 Days」，排行表更新后 model-legacy 行消失。
+    // 在弹窗内切到「30 Days」：页面仍是「All」，model-legacy 行仍在排行表中。
     await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Inspect model-legacy details' })).not.toBeInTheDocument()
-    })
+    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
+    expect(within(pageGranularityGroup).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Inspect model-legacy details' })).toBe(legacyBtn)
 
-    // 按 Esc 关闭弹窗，焦点应落到页面上当前选中的粒度按钮（30 Days），而非 body。
+    // 按 Esc 关闭弹窗，焦点回到 model-legacy 行。
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
-    const page30dBtn = within(pageGranularityGroup).getByRole('button', { name: '30 Days' })
-    expect(page30dBtn).toHaveAttribute('aria-pressed', 'true')
-    expect(page30dBtn).toHaveFocus()
+    expect(legacyBtn).toHaveFocus()
   })
 
-  it('keeps dialog granularity highlight synced with page on detail 503 and retries when clicking the failed granularity', async () => {
+  it('keeps the dialog highlight on a failed detail switch without touching the page and retries on the same button', async () => {
     let weekDetailAttempts = 0
     let weekModelsCalls = 0
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
@@ -605,7 +603,7 @@ describe('Insights ModelDetailDialog', () => {
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('+50.0%')).toBeVisible()
 
-    // 在弹窗内从 30 Days 切到 All：列表接口 200 成功，但详情接口首次返回 503。
+    // 在弹窗内从 30 Days 切到 All：详情接口首次返回 503。
     const dialogAllBtn = within(dialog).getByRole('button', { name: 'All' })
     const dialog30dBtn = within(dialog).getByRole('button', { name: '30 Days' })
     await user.click(dialogAllBtn)
@@ -613,10 +611,9 @@ describe('Insights ModelDetailDialog', () => {
     expect(await within(dialog).findByRole('alert')).toBeVisible()
     expect(weekDetailAttempts).toBe(1)
 
-    // 页面与弹窗均保持高亮「All」，不再出现页面 All、弹窗 30 Days 的错位。
+    // 弹窗保持高亮「All」；页面不受弹窗切换影响，仍停留在「30 Days」。
     const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
-    const pageAllBtn = within(pageGranularityGroup).getByRole('button', { name: 'All' })
-    expect(pageAllBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(within(pageGranularityGroup).getByRole('button', { name: '30 Days' })).toHaveAttribute('aria-pressed', 'true')
     expect(dialogAllBtn).toHaveAttribute('aria-pressed', 'true')
     expect(dialog30dBtn).toHaveAttribute('aria-pressed', 'false')
 
@@ -631,7 +628,7 @@ describe('Insights ModelDetailDialog', () => {
     expect(weekModelsCalls).toBe(modelsCallsBeforeRetry)
   })
 
-  it('moves focus to the active granularity button when the opened row folds below top 10, and restores focus to expanded rows beyond top 10', async () => {
+  it('restores focus to expanded rows beyond top 10 and falls back to the page granularity button when the row folds away', async () => {
     const names = Array.from({ length: 15 }, (_, idx) => `model-${String(idx + 1).padStart(2, '0')}`)
 
     const makeRankedList = (granularity: 'day' | 'week'): ModelsResponse => {
@@ -685,35 +682,31 @@ describe('Insights ModelDetailDialog', () => {
 
     const rankingTable = await screen.findByRole('table')
     const rankingCard = rankingTable.closest('.insights-ranking-card') as HTMLElement
-
-    // 默认收起态点击前 10 中的 model-01 打开详情弹窗。
-    await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-01 details' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByRole('region', { name: 'Model period KPIs' })).toBeVisible()
-
-    // 在弹窗内切换到 All（week），model-01 仍在 15 个模型中但掉出前 10 被折叠。
-    await user.click(within(dialog).getByRole('button', { name: 'All' }))
-    await waitFor(() => {
-      expect(within(rankingTable).queryByRole('button', { name: 'Inspect model-01 details' })).not.toBeInTheDocument()
-    })
     expect(within(rankingCard).getByText('15 models')).toBeVisible()
 
-    // 关闭弹窗后，焦点应回到页面当前选中的粒度按钮（All）。
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
-    const pageAllBtn = within(pageGranularityGroup).getByRole('button', { name: 'All' })
-    expect(pageAllBtn).toHaveAttribute('aria-pressed', 'true')
-    expect(pageAllBtn).toHaveFocus()
-
-    // 展开排行表后点击第 15 行的 model-01，关闭弹窗后焦点回到该行按钮。
+    // 展开排行表后点击第 15 行的 model-15，关闭弹窗后焦点回到该行按钮。
     await user.click(within(rankingCard).getByRole('button', { name: 'Show all 15 models' }))
-    const expandedRowBtn = within(rankingTable).getByRole('button', { name: 'Inspect model-01 details' })
+    const expandedRowBtn = within(rankingTable).getByRole('button', { name: 'Inspect model-15 details' })
     await user.click(expandedRowBtn)
     expect(await screen.findByRole('dialog')).toBeVisible()
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(expandedRowBtn).toHaveFocus()
+
+    // 再次打开 model-15，弹窗打开期间排行表被收起（模拟列表刷新使原行不在可见范围），
+    // 关闭弹窗后焦点回退到页面当前选中的粒度按钮（30 Days），而不是落到 body。
+    await user.click(expandedRowBtn)
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    fireEvent.click(within(rankingCard).getByRole('button', { name: 'Show top 10' }))
+    await waitFor(() => {
+      expect(within(rankingTable).queryByRole('button', { name: 'Inspect model-15 details' })).not.toBeInTheDocument()
+    })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
+    const page30dBtn = within(pageGranularityGroup).getByRole('button', { name: '30 Days' })
+    expect(page30dBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(page30dBtn).toHaveFocus()
   })
 
   it('displays <0.1% in both legend and tooltip when a composition segment is below 0.1%', async () => {
@@ -737,8 +730,7 @@ describe('Insights ModelDetailDialog', () => {
     render(
       <ModelDetailDialog
         model="model-alpha"
-        granularity="day"
-        onGranularityChange={() => {}}
+        initialGranularity="day"
         onClose={() => {}}
       />,
     )

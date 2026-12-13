@@ -177,11 +177,6 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
     [selectQuery],
   )
 
-  const handleGranularityChange = useCallback(
-    (granularity: InsightsGranularity) => selectQuery({ granularity }),
-    [selectQuery],
-  )
-
   const handleSelectModel = useCallback(
     (model: string) => {
       setSelectedModel(model)
@@ -325,9 +320,8 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
       {active && selectedModel !== null && (
         <ModelDetailDialog
           model={selectedModel}
-          granularity={activeSelection.granularity}
+          initialGranularity={activeSelection.granularity}
           active={active}
-          onGranularityChange={handleGranularityChange}
           onClose={handleCloseModelDialog}
         />
       )}

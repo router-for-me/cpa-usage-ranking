@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { CloseIcon } from '../../components/BoardIcons'
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount } from '../../formatMetrics'
@@ -25,9 +25,9 @@ const GRANULARITY_ORDER: readonly InsightsGranularity[] = ['day', 'week']
 
 export interface ModelDetailDialogProps {
   model: string
-  granularity: InsightsGranularity
+  /** 打开时的初始粒度（取页面当前选择）；之后在弹窗内切换只影响弹窗本身，不改动页面。 */
+  initialGranularity: InsightsGranularity
   active?: boolean
-  onGranularityChange: (granularity: InsightsGranularity) => void
   onClose: () => void
 }
 
@@ -57,9 +57,8 @@ function findActiveGranularityButton(): HTMLButtonElement | null {
 
 export function ModelDetailDialog({
   model,
-  granularity,
+  initialGranularity,
   active = true,
-  onGranularityChange,
   onClose,
 }: ModelDetailDialogProps) {
   const { locale, m } = useI18n()
@@ -68,18 +67,19 @@ export function ModelDetailDialog({
   const granularityRef = useRef<HTMLFieldSetElement | null>(null)
   const granularityThumbRef = useRef<HTMLSpanElement | null>(null)
   const openedModelRef = useRef(model)
+  // 弹窗粒度独立于页面：只决定单模型详情请求，切换时不改动页面的「30 天 / 全部」与列表数据。
+  const [granularity, setGranularity] = useState<InsightsGranularity>(initialGranularity)
 
   const detailResult = useInsightsModelDetail(model, granularity, active)
   const detail = detailResult.data
 
-  // 弹窗粒度高亮与页面当前选中粒度保持一致，避免列表成功但详情失败时两者错位。
   const dataGranularity: InsightsGranularity = detail?.granularity ?? granularity
   const isSwitching = Boolean(detailResult.loading && detail && detail.granularity !== granularity)
 
   useSlidingIndicator(granularityRef, granularityThumbRef, granularity, locale)
 
   // 沿用 #37 弹窗做法：在绘制前同步 showModal() 消除打开闪烁；关闭时优先将焦点还回排行表对应行，
-  // 若切换粒度后原行已消失，则落到页面当前选中的粒度按钮，避免焦点丢失到 body。
+  // 原行不在当前可见范围时（例如列表数据已刷新），落到页面当前选中的粒度按钮，避免焦点丢失到 body。
   useLayoutEffect(() => {
     const element = dialogRef.current
     if (!element) return
@@ -213,7 +213,7 @@ export function ModelDetailDialog({
                       }
                       return
                     }
-                    onGranularityChange(item)
+                    setGranularity(item)
                   }}
                 >
                   {granularityLabels[item]}
