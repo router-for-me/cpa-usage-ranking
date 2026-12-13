@@ -308,8 +308,11 @@ describe('Insights ModelDetailDialog', () => {
     expect(closeBtn).toHaveFocus()
 
     // 6 张 KPI 卡（含 previous 环比）。
-    expect(await within(dialog).findByText('First seen 2026-11-30 UTC')).toBeVisible()
-    const kpiRegion = within(dialog).getByRole('region', { name: 'Model period KPIs' })
+    const kpiRegion = await within(dialog).findByRole('region', { name: 'Model period KPIs' })
+    expect(await within(kpiRegion).findByText('600.00 K')).toBeVisible()
+    // 弹窗不再显示副标题与「首次出现」标签。
+    expect(within(dialog).queryByText(/First seen/)).not.toBeInTheDocument()
+    expect(dialog.querySelector('.insights-panel-sub')).toBeNull()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="tokens"]') as HTMLElement).getByText('600.00 K')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="tokens"]') as HTMLElement).getByText('+50.0%')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="requests"]') as HTMLElement).getByText('50')).toBeVisible()
@@ -408,8 +411,9 @@ describe('Insights ModelDetailDialog', () => {
         '/v1/insights/models/model-alpha?granularity=week',
       ])
     })
-    expect(await within(dialog).findByText('Complete days · Last 52 weeks')).toBeVisible()
-    expect(within(dialog).queryByText('+50.0%')).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(dialog).queryByText('+50.0%')).not.toBeInTheDocument()
+    })
 
     // 60s 内切回 30 Days 命中内存缓存，零新增请求。
     await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
@@ -422,7 +426,7 @@ describe('Insights ModelDetailDialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
-      expect(screen.getByText('Weekly top 10 + other · Last 52 weeks + this week')).toBeVisible()
+      expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
     })
     expect(detailRequests).toHaveLength(2)
   })
@@ -540,7 +544,7 @@ describe('Insights ModelDetailDialog', () => {
     await user.click(legacyBtn)
 
     const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByText('Complete days · Last 52 weeks')).toBeVisible()
+    expect(await within(dialog).findByRole('region', { name: 'Model period KPIs' })).toBeVisible()
 
     // 在弹窗内切到「30 Days」，排行表更新后 model-legacy 行消失。
     await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
@@ -622,7 +626,7 @@ describe('Insights ModelDetailDialog', () => {
     await waitFor(() => {
       expect(weekDetailAttempts).toBe(2)
     })
-    expect(await within(dialog).findByText('Complete days · Last 52 weeks')).toBeVisible()
+    expect(await within(dialog).findByRole('region', { name: 'Model period KPIs' })).toBeVisible()
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
     expect(weekModelsCalls).toBe(modelsCallsBeforeRetry)
   })
@@ -685,14 +689,14 @@ describe('Insights ModelDetailDialog', () => {
     // 默认收起态点击前 10 中的 model-01 打开详情弹窗。
     await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-01 details' }))
     const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByText('Complete days · Last 30 days vs. prior 30 days')).toBeVisible()
+    expect(await within(dialog).findByRole('region', { name: 'Model period KPIs' })).toBeVisible()
 
     // 在弹窗内切换到 All（week），model-01 仍在 15 个模型中但掉出前 10 被折叠。
     await user.click(within(dialog).getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(within(rankingTable).queryByRole('button', { name: 'Inspect model-01 details' })).not.toBeInTheDocument()
     })
-    expect(within(rankingCard).getByText('15 models · Complete days')).toBeVisible()
+    expect(within(rankingCard).getByText('15 models')).toBeVisible()
 
     // 关闭弹窗后，焦点应回到页面当前选中的粒度按钮（All）。
     await user.keyboard('{Escape}')

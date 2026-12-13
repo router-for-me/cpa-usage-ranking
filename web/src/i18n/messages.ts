@@ -63,8 +63,6 @@ export const en = {
     otherLabel: 'Other',
     todayInProgress: 'Today · In progress',
     weekInProgress: 'This week · In progress',
-    partialBadgeDay: 'Translucent bar: today (in progress)',
-    partialBadgeWeek: 'Translucent bar: this week (in progress)',
     tooltipTotal: 'Total',
     topModelsEmptyTitle: 'No model usage data yet',
     topModelsEmptyDetail: 'Model usage series will appear once reports are recorded in this window.',
@@ -105,8 +103,6 @@ export const en = {
     costBasisNote: 'Costs estimated from current catalog',
     inspectModelAria: (model: string) => `Inspect ${model} details`,
     tokenProfileTitle: 'Token Profile',
-    tokenProfileSubDay: 'Daily trends · Last 30 days + today',
-    tokenProfileSubWeek: 'Weekly trends · Last 52 weeks + this week',
     tokenProfileEmptyTitle: 'No token profile data yet',
     tokenProfileEmptyDetail: 'Token ratios and per-request averages will appear once usage is recorded in this window.',
     tokenProfileCacheHit: 'Cache Hit Rate',
@@ -122,16 +118,11 @@ export const en = {
     segReasoning: 'Reasoning',
     segOther: 'Other',
     savingsTitle: 'Cache Savings',
-    savingsSubDay: 'Complete days · Last 30 days',
-    savingsSubWeek: 'Complete days · Last 52 weeks',
     savingsMissingNote: (count: number) =>
       `Excludes ${count} ${count === 1 ? 'model' : 'models'} missing cache pricing`,
     savingsTopSaversTitle: 'Top savers',
     savingsEmptyDetail: 'No cache savings recorded in this window.',
     modelDialogCloseAria: 'Close model details',
-    modelDialogFirstSeen: (date: string) => `First seen ${date} UTC`,
-    modelDialogSubDay: 'Complete days · Last 30 days vs. prior 30 days',
-    modelDialogSubWeek: 'Complete days · Last 52 weeks',
     modelDialogKpiSectionAria: 'Model period KPIs',
     modelDialogKpiTokens: 'Period Tokens',
     modelDialogKpiRequests: 'Requests',
@@ -140,16 +131,12 @@ export const en = {
     modelDialogKpiLatency: 'Avg Latency',
     modelDialogKpiCost: 'Estimated Cost',
     modelDialogTokensTitle: 'Token Trend',
-    modelDialogTokensSubDay: 'Daily tokens · Last 30 days + today',
-    modelDialogTokensSubWeek: 'Weekly tokens · Last 52 weeks + this week',
     modelDialogTokensAria: (model: string) => `${model} tokens bar chart`,
     modelDialogTokensSummary: (model: string, total: string, hasData: boolean) =>
       hasData
         ? `Token trend bar chart for ${model}. Complete-day total ${total}.`
         : `Token trend bar chart for ${model} with no usage.`,
     modelDialogLatencyTitle: 'TTFT & Latency',
-    modelDialogLatencySubDay: 'Daily averages · Last 30 days + today',
-    modelDialogLatencySubWeek: 'Weekly averages · Last 52 weeks + this week',
     modelDialogLatencyAria: (model: string) => `${model} TTFT and latency line chart`,
     modelDialogLatencyLegendAria: 'Latency series',
     modelDialogLatencySummary: (model: string, ttft: string, latency: string, hasData: boolean) =>
@@ -157,15 +144,12 @@ export const en = {
         ? `TTFT and latency line chart for ${model}. Period average TTFT ${ttft}; average latency ${latency}.`
         : `TTFT and latency line chart for ${model} with no samples.`,
     modelDialogSuccessTitle: 'Success Rate',
-    modelDialogSuccessSubDay: 'Daily success rate · Last 30 days + today',
-    modelDialogSuccessSubWeek: 'Weekly success rate · Last 52 weeks + this week',
     modelDialogSuccessAria: (model: string) => `${model} success rate line chart`,
     modelDialogSuccessSummary: (model: string, rate: string, hasData: boolean) =>
       hasData
         ? `Success rate line chart for ${model}. Period success rate ${rate}.`
         : `Success rate line chart for ${model} with no requests.`,
     modelDialogCompositionTitle: 'Token Composition',
-    modelDialogCompositionSub: 'Complete-day total breakdown',
     modelDialogCompositionAria: (model: string) => `${model} token composition doughnut chart`,
     modelDialogCompositionSummary: (model: string, total: string, topSegment: string | null) =>
       topSegment
@@ -455,8 +439,6 @@ export const zh: Messages = {
     otherLabel: '其他',
     todayInProgress: '今天 · 进行中',
     weekInProgress: '本周进行中',
-    partialBadgeDay: '半透明柱：今天（进行中）',
-    partialBadgeWeek: '半透明柱：本周进行中',
     tooltipTotal: '合计',
     topModelsEmptyTitle: '暂无模型用量数据',
     topModelsEmptyDetail: '该时间范围内记录到模型上报后，将在此展示趋势图。',
@@ -497,8 +479,6 @@ export const zh: Messages = {
     costBasisNote: '花费按当前模型目录估算',
     inspectModelAria: (model) => `查看 ${model} 详情`,
     tokenProfileTitle: 'Token 结构',
-    tokenProfileSubDay: '每天趋势 · 近 30 天 + 今天',
-    tokenProfileSubWeek: '每周趋势 · 近 52 周 + 本周',
     tokenProfileEmptyTitle: '暂无 Token 结构数据',
     tokenProfileEmptyDetail: '该时间范围内记录到用量后，将在此展示 Token 结构趋势。',
     tokenProfileCacheHit: '缓存命中率',
@@ -514,15 +494,10 @@ export const zh: Messages = {
     segReasoning: '推理',
     segOther: '其他',
     savingsTitle: '缓存节省',
-    savingsSubDay: '完整日汇总 · 近 30 天',
-    savingsSubWeek: '完整日汇总 · 近 52 周',
     savingsMissingNote: (count) => `不含 ${count} 个缺少缓存价格的模型`,
     savingsTopSaversTitle: '省得最多的模型',
     savingsEmptyDetail: '该时间范围内暂无缓存节省数据。',
     modelDialogCloseAria: '关闭模型详情',
-    modelDialogFirstSeen: (date) => `首次出现 ${date} UTC`,
-    modelDialogSubDay: '完整日汇总 · 近 30 天对比前 30 天',
-    modelDialogSubWeek: '完整日汇总 · 近 52 周',
     modelDialogKpiSectionAria: '模型本期核心指标',
     modelDialogKpiTokens: '本期 Tokens',
     modelDialogKpiRequests: '请求数',
@@ -531,16 +506,12 @@ export const zh: Messages = {
     modelDialogKpiLatency: '平均延迟',
     modelDialogKpiCost: '估算花费',
     modelDialogTokensTitle: 'Tokens 趋势',
-    modelDialogTokensSubDay: '每天 Tokens · 近 30 天 + 今日',
-    modelDialogTokensSubWeek: '每周 Tokens · 近 52 周 + 本周',
     modelDialogTokensAria: (model) => `${model} Tokens 柱状图`,
     modelDialogTokensSummary: (model, total, hasData) =>
       hasData
         ? `${model} 的 Tokens 柱状图，本期完整日合计 ${total}。`
         : `${model} 的 Tokens 柱状图，暂无用量记录。`,
     modelDialogLatencyTitle: 'TTFT 与延迟',
-    modelDialogLatencySubDay: '每天均值 · 近 30 天 + 今日',
-    modelDialogLatencySubWeek: '每周均值 · 近 52 周 + 本周',
     modelDialogLatencyAria: (model) => `${model} TTFT 与延迟折线图`,
     modelDialogLatencyLegendAria: '延迟指标图例',
     modelDialogLatencySummary: (model, ttft, latency, hasData) =>
@@ -548,15 +519,12 @@ export const zh: Messages = {
         ? `${model} 的 TTFT 与延迟折线图，本期平均 TTFT ${ttft}，平均延迟 ${latency}。`
         : `${model} 的 TTFT 与延迟折线图，暂无样本。`,
     modelDialogSuccessTitle: '成功率趋势',
-    modelDialogSuccessSubDay: '每天成功率 · 近 30 天 + 今日',
-    modelDialogSuccessSubWeek: '每周成功率 · 近 52 周 + 本周',
     modelDialogSuccessAria: (model) => `${model} 成功率折线图`,
     modelDialogSuccessSummary: (model, rate, hasData) =>
       hasData
         ? `${model} 的成功率折线图，本期成功率 ${rate}。`
         : `${model} 的成功率折线图，暂无请求记录。`,
     modelDialogCompositionTitle: 'Token 构成',
-    modelDialogCompositionSub: '本期完整日合计构成',
     modelDialogCompositionAria: (model) => `${model} Token 构成环形图`,
     modelDialogCompositionSummary: (model, total, topSegment) =>
       topSegment

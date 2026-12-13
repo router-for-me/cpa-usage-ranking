@@ -155,15 +155,9 @@ export function ModelDetailDialog({
     cost: m.insights.modelDialogKpiCost,
   }
 
-  const periodSub = dataGranularity === 'week'
-    ? m.insights.modelDialogSubWeek
-    : m.insights.modelDialogSubDay
   const inProgressLabel = dataGranularity === 'week'
     ? m.insights.weekInProgress
     : m.insights.todayInProgress
-  const partialNote = dataGranularity === 'week'
-    ? m.insights.partialBadgeWeek
-    : m.insights.partialBadgeDay
   const animationKey = detail
     ? `detail:${detail.model}:${detail.granularity}:${detail.generated_at}`
     : `detail:${model}:empty`
@@ -200,14 +194,6 @@ export function ModelDetailDialog({
               <h2 id="insights-model-dialog-title" className="insights-model-dialog-title" title={displayModel}>
                 {displayModel}
               </h2>
-            </div>
-            <div className="insights-model-dialog-meta">
-              <span>{periodSub}</span>
-              {detail?.first_seen && (
-                <span className="insights-meta-chip">
-                  {m.insights.modelDialogFirstSeen(detail.first_seen)}
-                </span>
-              )}
             </div>
           </div>
 
@@ -322,18 +308,7 @@ export function ModelDetailDialog({
                   <div className="insights-model-chart-head">
                     <div>
                       <h3 id="model-detail-tokens-title">{m.insights.modelDialogTokensTitle}</h3>
-                      <p className="insights-panel-sub">
-                        {dataGranularity === 'week'
-                          ? m.insights.modelDialogTokensSubWeek
-                          : m.insights.modelDialogTokensSubDay}
-                      </p>
                     </div>
-                    {derived.tokensChart.hasAnyData && derived.tokensChart.partial.some(Boolean) && (
-                      <span className="insights-partial-note insights-partial-note--compact">
-                        <span className="insights-partial-swatch" aria-hidden="true" />
-                        <span>{partialNote}</span>
-                      </span>
-                    )}
                   </div>
                   <p className="sr-only">
                     {m.insights.modelDialogTokensSummary(
@@ -362,7 +337,6 @@ export function ModelDetailDialog({
                   <div className="insights-model-chart-head">
                     <div>
                       <h3 id="model-detail-comp-title">{m.insights.modelDialogCompositionTitle}</h3>
-                      <p className="insights-panel-sub">{m.insights.modelDialogCompositionSub}</p>
                     </div>
                   </div>
                   <p className="sr-only">
@@ -415,11 +389,6 @@ export function ModelDetailDialog({
                   <div className="insights-model-chart-head">
                     <div>
                       <h3 id="model-detail-latency-title">{m.insights.modelDialogLatencyTitle}</h3>
-                      <p className="insights-panel-sub">
-                        {dataGranularity === 'week'
-                          ? m.insights.modelDialogLatencySubWeek
-                          : m.insights.modelDialogLatencySubDay}
-                      </p>
                     </div>
                   </div>
                   <p className="sr-only">
@@ -452,11 +421,6 @@ export function ModelDetailDialog({
                   <div className="insights-model-chart-head">
                     <div>
                       <h3 id="model-detail-success-title">{m.insights.modelDialogSuccessTitle}</h3>
-                      <p className="insights-panel-sub">
-                        {dataGranularity === 'week'
-                          ? m.insights.modelDialogSuccessSubWeek
-                          : m.insights.modelDialogSuccessSubDay}
-                      </p>
                     </div>
                   </div>
                   <p className="sr-only">

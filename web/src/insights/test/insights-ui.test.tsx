@@ -432,7 +432,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     // ⑥ Token 结构：4 张比例趋势小折线图与本期完整日数值、读屏摘要，旧 100% 堆叠图已移除。
     const profileSection = screen.getByRole('heading', { name: 'Token Profile' }).closest('.insights-composition-grid') as HTMLElement
-    expect(within(profileSection).getByText('Daily trends · Last 30 days + today')).toBeVisible()
+    expect(profileSection.querySelector('.insights-panel-sub')).toBeNull()
     expect(within(profileSection).queryByTestId('insights-combo-canvas')).not.toBeInTheDocument()
     expect(within(profileSection).queryByRole('heading', { name: 'Token Composition' })).not.toBeInTheDocument()
 
@@ -461,7 +461,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     const savingsCard = profileSection.querySelector('.insights-savings-card') as HTMLElement
     expect(within(savingsCard).getByText('Top savers')).toBeVisible()
-    expect(within(savingsCard).getByText('Costs estimated from current catalog')).toBeVisible()
+    // 「花费按当前目录估算」只在排行表右上角保留一处。
+    expect(within(savingsCard).queryByText('Costs estimated from current catalog')).not.toBeInTheDocument()
     // 底部三行已删除。
     expect(within(savingsCard).queryByText('Period cache hit rate')).not.toBeInTheDocument()
     expect(within(savingsCard).queryByText('Cache read tokens')).not.toBeInTheDocument()
@@ -813,7 +814,6 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Token 结构' })).toBeVisible()
-    expect(screen.getByText('每天趋势 · 近 30 天 + 今天')).toBeVisible()
     expect(screen.getByText('缓存命中率：40.0%')).toBeInTheDocument()
     expect(screen.getByText('平均每次请求 Tokens：10.00 K')).toBeInTheDocument()
     expect(screen.getByText('输出 / 输入：42.9%')).toBeInTheDocument()
@@ -1313,7 +1313,6 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(within(savingsCard).getByText('No cache savings recorded in this window.')).toBeVisible()
     expect(within(savingsCard).queryByRole('heading', { name: 'Top savers' })).not.toBeInTheDocument()
     expect(within(savingsCard).queryByRole('listitem')).not.toBeInTheDocument()
-    expect(within(savingsCard).getByText('Costs estimated from current catalog')).toBeVisible()
     const hintBtn = within(savingsCard).getByRole('button', {
       name: 'Excludes 3 models missing cache pricing',
     })

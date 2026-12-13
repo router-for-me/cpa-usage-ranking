@@ -133,12 +133,6 @@ export const TokenProfileSection = memo(function TokenProfileSection({
   const savings = useMemo(() => deriveCacheSavingsSummary(models), [models])
 
   const dataGranularity = models?.granularity ?? granularity
-  const profileSubtitle = dataGranularity === 'week'
-    ? m.insights.tokenProfileSubWeek
-    : m.insights.tokenProfileSubDay
-  const savingsSubtitle = dataGranularity === 'week'
-    ? m.insights.savingsSubWeek
-    : m.insights.savingsSubDay
   const inProgressLabel = dataGranularity === 'week'
     ? m.insights.weekInProgress
     : m.insights.todayInProgress
@@ -155,7 +149,6 @@ export const TokenProfileSection = memo(function TokenProfileSection({
         <div className="insights-panel-head insights-panel-head--compact">
           <div className="insights-panel-copy">
             <h2 id="insights-profile-title">{m.insights.tokenProfileTitle}</h2>
-            <p className="insights-panel-sub">{profileSubtitle}</p>
           </div>
         </div>
 
@@ -225,7 +218,6 @@ export const TokenProfileSection = memo(function TokenProfileSection({
         <div className="insights-panel-head insights-panel-head--compact">
           <div className="insights-panel-copy">
             <h2 id="insights-savings-title">{m.insights.savingsTitle}</h2>
-            <p className="insights-panel-sub">{savingsSubtitle}</p>
           </div>
         </div>
 
@@ -296,8 +288,6 @@ export const TokenProfileSection = memo(function TokenProfileSection({
                 </ol>
               </div>
             )}
-
-            <p className="insights-savings-footnote">{m.insights.costBasisNote}</p>
           </div>
         ) : (
           <div className="insights-chart-placeholder insights-chart-placeholder--donut" aria-hidden="true" />
