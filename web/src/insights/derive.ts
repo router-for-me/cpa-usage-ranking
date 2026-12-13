@@ -712,7 +712,7 @@ export interface TokenProfileMetric {
   color: string
   /** 是否属于部分占整体型比例（受限于 [0, 100%] 纵轴上限）。 */
   boundedPercent: boolean
-  /** 仅由完整桶先求和后相除得到的本期数值；分母为 0 或无完整桶数据时为 null。 */
+  /** 本期完整 UTC 日的计数先求和再相除；分母为 0 或无完整日数据时为 null。 */
   periodValue: number | null
   /** 仅用于 avgTokensPerRequest 悬停展示的数值串（大数缩写时为整数，未缩写时与卡片展示一致）。 */
   periodExactRaw: string | null
@@ -884,24 +884,27 @@ export function deriveTokenProfile(models: ModelsResponse | null): TokenProfileD
   }
 
   const len = models.starts.length
-  const { total, partial } = models
+  const { total } = models
 
   const metrics: TokenProfileMetric[] = TOKEN_PROFILE_SPECS.map((spec) => {
     const numArr = total[spec.numeratorField]
     const denArr = total[spec.denominatorField]
     const values = new Array<number | null>(len).fill(null)
     const bucketFormatted = new Array<string | null>(len).fill(null)
+    // 周视图的进行中桶也包含已结束的日子。本期值用截至昨天的模型汇总，趋势仍用含今天的桶。
     let periodNum = 0n
     let periodDen = 0n
+    for (const { current } of models.models) {
+      const num = parseBigInt(current[spec.numeratorField])
+      const den = parseBigInt(current[spec.denominatorField])
+      if (num === null || den === null) continue
+      periodNum += num
+      periodDen += den
+    }
 
     for (let i = 0; i < len; i++) {
       const num = parseBigInt(numArr[i])
       const den = parseBigInt(denArr[i])
-      if (!partial[i] && num !== null && den !== null) {
-        // 本期数值只计入完整桶，用 BigInt 先求和再相除，不取各桶比例均值。
-        periodNum += num
-        periodDen += den
-      }
       if (num === null || den === null || den <= 0n) {
         continue
       }

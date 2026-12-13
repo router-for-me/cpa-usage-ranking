@@ -179,7 +179,9 @@ function makeModelsFixture(
         current: makeSummary({
           total_tokens: '600000',
           input_tokens: '400000',
+          output_tokens: '200000',
           cache_read_tokens: '200000',
+          reasoning_tokens: '60000',
           request_count: '50',
           success_count: '49',
           ttft_sum_ms: '10000.000',
@@ -196,8 +198,10 @@ function makeModelsFixture(
         model: 'model-beta',
         current: makeSummary({
           total_tokens: '300000',
-          input_tokens: '200000',
-          cache_read_tokens: '40000',
+          input_tokens: '220000',
+          output_tokens: '80000',
+          cache_read_tokens: '80000',
+          reasoning_tokens: '30000',
           request_count: '40',
           success_count: '38',
           ttft_sum_ms: '4000.000',
@@ -215,7 +219,9 @@ function makeModelsFixture(
         current: makeSummary({
           total_tokens: '100000',
           input_tokens: '80000',
+          output_tokens: '20000',
           cache_read_tokens: '0',
+          reasoning_tokens: '10000',
           request_count: '10',
           success_count: '10',
           ttft_sum_ms: '1500.000',
@@ -1528,6 +1534,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         total_tokens: [totalTokens, '0'],
         request_count: [requestCount, '0'],
       })
+      fixture.models = [{
+        ...fixture.models[0],
+        current: makeSummary({ total_tokens: totalTokens, request_count: requestCount }),
+      }]
       fixture.series = []
       fixture.other = makeColumnar(2)
 

@@ -68,6 +68,10 @@ function makeSummary(overrides: Partial<MetricsSummary> = {}): MetricsSummary {
   }
 }
 
+function profileModel(model: string, current: Partial<MetricsSummary>): ModelsResponse['models'][number] {
+  return { model, current: makeSummary(current), previous: null, first_seen: null, cost: null, cache_savings: null }
+}
+
 describe('insights derive calculations', () => {
   it('computes success rate, cache hit rate, averages, and ratios with zero-denominator protection', () => {
     expect(computeSuccessRate('95', '100')).toBe(95)
@@ -623,7 +627,46 @@ describe('insights derive calculations', () => {
     ])
   })
 
-  it('derives 4 token profile ratios using BigInt sum-then-divide over complete buckets, keeping nulls/zero-denoms as gaps and excluding in-progress bucket from period totals', () => {
+  it('includes completed days of the current week in all four profile values but keeps today only in the trend', () => {
+    // 统计从本周开始。完整日共 1200 Tokens / 4 次请求，今天另有 3000 Tokens / 2 次请求。
+    const profile = deriveTokenProfile({
+      generated_at: '2026-12-13T12:00:00Z',
+      today: '2026-12-13',
+      data_since: '2026-12-09',
+      cost_basis: 'current_catalog',
+      granularity: 'week',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-11-30', '2026-12-07'],
+      partial: [false, true],
+      final: [true, false],
+      total: makeColumnar(2, {
+        total_tokens: [null, '4200'],
+        input_tokens: [null, '3000'],
+        output_tokens: [null, '1200'],
+        cache_read_tokens: [null, '600'],
+        reasoning_tokens: [null, '50'],
+        request_count: [null, '6'],
+      }),
+      series: [],
+      other: null,
+      models: [
+        profileModel('model-alpha', {
+          total_tokens: '900', input_tokens: '800', output_tokens: '100',
+          cache_read_tokens: '400', reasoning_tokens: '30', request_count: '3',
+        }),
+        profileModel('model-beta', {
+          total_tokens: '300', input_tokens: '200', output_tokens: '100',
+          cache_read_tokens: '200', reasoning_tokens: '20', request_count: '1',
+        }),
+      ],
+    })
+
+    expect(profile.metrics.map((m) => m.periodFormatted)).toEqual(['60.0%', '300', '20.0%', '25.0%'])
+    expect(profile.metrics.map((m) => m.bucketFormatted[1])).toEqual(['20.0%', '700', '40.0%', '4.17%'])
+  })
+
+  it('sums complete-day model counts before dividing and keeps nulls and zero denominators as gaps', () => {
     const models: ModelsResponse = {
       generated_at: '2026-12-02T12:00:00Z',
       today: '2026-12-02',
@@ -646,7 +689,10 @@ describe('insights derive calculations', () => {
       }),
       series: [],
       other: null,
-      models: [],
+      models: [profileModel('model-alpha', {
+        total_tokens: '11000', input_tokens: '10000', output_tokens: '1000',
+        cache_read_tokens: '9700', reasoning_tokens: '300', request_count: '40',
+      })],
     }
 
     const profile = deriveTokenProfile(models)
@@ -702,7 +748,12 @@ describe('insights derive calculations', () => {
     // 大整数 BigInt 求和与极小比例（~0.67%）、周桶、以及分母为 0 显示「—」验证。
     const weekModels: ModelsResponse = {
       ...models,
+      data_since: '2026-11-23',
       granularity: 'week',
+      models: [profileModel('model-alpha', {
+        total_tokens: '1290000000000000', input_tokens: '1281300000000000', output_tokens: '8700000000000',
+        cache_read_tokens: '1180000000000000', reasoning_tokens: '3500000000000', request_count: '10000000000',
+      })],
       starts: ['2026-11-16', '2026-11-23', '2026-11-30'],
       partial: [false, false, true],
       final: [true, false, false],
@@ -724,9 +775,10 @@ describe('insights derive calculations', () => {
     expect(weekByKey.get('reasoningOutputRatio')!.values).toEqual([null, 40.229885, null])
     expect(weekByKey.get('reasoningOutputRatio')!.periodFormatted).toBe('40.2%')
 
-    // 所有完整桶分母均为 0 时，本期数值全部显示「—」，且进行中桶仍保留折线点。
+    // 只有今天有数据时，本期数值全部显示「—」，且进行中桶仍保留折线点。
     const onlyPartial: ModelsResponse = {
       ...models,
+      models: [],
       starts: ['2026-12-01', '2026-12-02'],
       partial: [false, true],
       final: [false, false],
@@ -776,7 +828,7 @@ describe('insights derive calculations', () => {
       }),
       series: [],
       other: null,
-      models: [],
+      models: [profileModel('model-alpha', { total_tokens: totalTokens, request_count: requestCount })],
     })
 
     const getAvg = (totalTokens: string, requestCount: string) =>
