@@ -84,7 +84,6 @@ export function TokenProfileChart({
       y: {
         type: 'linear',
         beginAtZero: false,
-        grace: '12%',
         afterDataLimits(scale) {
           if (!Number.isFinite(scale.min) || !Number.isFinite(scale.max)) {
             scale.min = 0
@@ -103,7 +102,12 @@ export function TokenProfileChart({
               scale.min = Math.max(0, val - pad)
               scale.max = metric.boundedPercent ? Math.min(100, val + pad) : val + pad
             }
+            return
           }
+          // 自行计算与 grace: '12%' 等价的留白并再裁剪到有效范围，避免 Chart.js 追加 grace 后突破 100% 或跌破 0。
+          const pad = ((scale.max - scale.min) / 2) * 0.12
+          scale.min = Math.max(0, scale.min - pad)
+          scale.max = metric.boundedPercent ? Math.min(100, scale.max + pad) : scale.max + pad
         },
         border: { display: false },
         grid: { color: theme.lineSubtle },

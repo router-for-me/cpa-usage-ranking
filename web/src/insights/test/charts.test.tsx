@@ -1100,4 +1100,71 @@ describe('insights chart registry, theme and lifecycle', () => {
       pctChart.destroy()
     }
   })
+
+  it('keeps bounded percent TokenProfileChart ticks within [0, 100] in Chart.js when data approaches 100% or 0%', () => {
+    ensureInsightsChartsRegistered()
+    const runBoundedChart = (values: (number | null)[], boundedPercent = true) => {
+      const metric: TokenProfileMetric = {
+        key: boundedPercent ? 'cacheHitRate' : 'outputInputRatio',
+        kind: 'percent',
+        color: '#10b981',
+        boundedPercent,
+        periodValue: values.at(-1) ?? null,
+        periodExactRaw: null,
+        periodFormatted: '—',
+        values,
+        bucketFormatted: values.map((v) => (v === null ? null : `${v}%`)),
+      }
+      const { unmount } = render(
+        <TokenProfileChart
+          starts={['2026-11-30', '2026-12-01', '2026-12-02']}
+          partial={[false, false, true]}
+          metric={metric}
+          granularity="day"
+          animationKey="profile:day:bounded"
+          visualKey="en"
+          label="Cache Hit Rate"
+          inProgressLabel="Today · In progress"
+          ariaLabel="Cache Hit Rate trend chart"
+        />,
+      )
+      const call = captured.lineCalls.at(-1)!
+      unmount()
+
+      const canvas = createStubCanvas()
+      const chart = new ChartJS(canvas, {
+        type: 'line',
+        data: call.data as { labels: string[]; datasets: { data: (number | null)[] }[] },
+        options: { ...(call.options as ChartOptions<'line'>), responsive: false, maintainAspectRatio: false, animation: false },
+      })
+      try {
+        return {
+          min: chart.scales.y.min,
+          max: chart.scales.y.max,
+          ticks: chart.scales.y.ticks.map((t) => t.value),
+        }
+      } finally {
+        chart.destroy()
+      }
+    }
+
+    for (const values of [
+      [90, 99, 100],
+      [98.5, 99.6, 100],
+      [100, 100, 100],
+      [0, 5, 10],
+      [0, 0, 0],
+    ]) {
+      const result = runBoundedChart(values, true)
+      expect(result.max).toBeLessThanOrEqual(100)
+      expect(Math.max(...result.ticks)).toBeLessThanOrEqual(100)
+      expect(result.min).toBeGreaterThanOrEqual(0)
+      expect(Math.min(...result.ticks)).toBeGreaterThanOrEqual(0)
+    }
+
+    // 非有界百分比（Output / Input）仍允许突破 100%。
+    const unbounded = runBoundedChart([95, 110, 130], false)
+    expect(unbounded.max).toBeGreaterThanOrEqual(130)
+    expect(unbounded.min).toBeGreaterThanOrEqual(0)
+  })
 })
