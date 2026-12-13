@@ -7,7 +7,7 @@ import { TokenProfileChart } from '../charts/TokenProfileChart'
 import {
   deriveCacheSavingsSummary,
   deriveTokenProfile,
-  formatPercent,
+  formatSharePercent,
 } from '../derive'
 import type { TokenProfileMetricKey } from '../palette'
 
@@ -279,7 +279,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
                           {item.formatted}
                         </span>
                         <span className="insights-top-saver-pct">
-                          {formatPercent(item.sharePercent, 1)}
+                          {formatSharePercent(item.sharePercent)}
                         </span>
                       </div>
                       <span className="insights-top-saver-track" aria-hidden="true">

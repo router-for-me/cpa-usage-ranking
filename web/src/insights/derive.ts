@@ -1175,7 +1175,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
       rawValue: item.rawValue,
       formatted: formatCurrency(item.rawValue),
       cents: item.cents,
-      sharePercent: computeRatioPercent(item.cents, totalPricedCents) ?? 0,
+      sharePercent: computeExactRatioPercent(item.cents, totalPricedCents),
     }))
     : []
 

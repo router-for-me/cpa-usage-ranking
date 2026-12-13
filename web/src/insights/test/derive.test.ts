@@ -908,10 +908,22 @@ describe('insights derive calculations', () => {
         rankedModels.models[7], // 40.00
       ],
     })
-    expect(fewerThanFive.topSavers.map((item) => [item.model, item.sharePercent])).toEqual([
+    expect(fewerThanFive.topSavers.map((item) => [item.model, Number(item.sharePercent.toFixed(2))])).toEqual([
       ['model-rank1', 55.56],
       ['model-rank3', 44.44],
     ])
+
+    // 节省高度集中时，极小的正向占比保留未舍入值，展示为 <0.1% 而不是 0.0%。
+    const concentrated = deriveCacheSavingsSummary({
+      ...rankedModels,
+      models: [
+        { ...rankedModels.models[5], cache_savings: '9999.99' },
+        { ...rankedModels.models[7], cache_savings: '0.01' },
+      ],
+    })
+    const tinySaver = concentrated.topSavers.find((item) => item.model === 'model-rank3')!
+    expect(tinySaver.sharePercent).toBeGreaterThan(0)
+    expect(formatSharePercent(tinySaver.sharePercent)).toBe('<0.1%')
 
     // 全部可计价模型节省为 0 时走空态（显示「—」，不展示列表）。
     const allZero = deriveCacheSavingsSummary({
@@ -951,7 +963,8 @@ describe('insights derive calculations', () => {
     })
     expect(huge.totalRaw).toBe('1000000000.00')
     expect(huge.formatted).toBe('$1.00 B')
-    expect(huge.topSavers[0].sharePercent).toBe(100)
+    expect(formatSharePercent(huge.topSavers[0].sharePercent)).toBe('100.0%')
+    expect(formatSharePercent(huge.topSavers[1].sharePercent)).toBe('<0.1%')
 
     expect(formatSignedCurrency('-0.15')).toBe('-$0.15')
     expect(formatSignedCurrency('-0.001')).toBe('$0.00')
