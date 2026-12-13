@@ -264,6 +264,34 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(reducedCall.updateMode).toBe('none')
   })
 
+  it('does not update a destroyed chart when the dialog closes immediately after a resize', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    })
+    const data = { labels: ['12-01'], datasets: [{ label: 'Tokens', data: [100] }] }
+    const { container } = render(<InsightsBar data={data} animationKey="detail:tokens" />)
+    const canvas = container.appendChild(createStubCanvas())
+    const chart = new ChartJS(canvas, {
+      type: 'bar',
+      data,
+      options: {
+        ...(captured.calls.at(-1)!.options as ChartOptions<'bar'>),
+        animation: false,
+        responsive: true,
+        maintainAspectRatio: false,
+      },
+    })
+    try {
+      chart.resize(320, 180)
+      expect(chart.width).toBe(320)
+    } finally {
+      chart.destroy()
+    }
+    expect(() => vi.runOnlyPendingTimers()).not.toThrow()
+  })
+
   it('stops an active entrance animation before writing none-mode coordinates so final bar height matches new mode', () => {
     ensureInsightsChartsRegistered()
     vi.useFakeTimers()
