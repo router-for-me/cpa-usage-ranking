@@ -166,7 +166,8 @@ func TestLoadWritesReceiptsAndVerifiesRealReplacements(t *testing.T) {
 	}))
 	defer server.Close()
 	ledger := filepath.Join(t.TempDir(), "receipts.jsonl")
-	summary, err := capacity.Load(ctx, f, capacity.LoadOptions{URL: server.URL, RPS: 20, Duration: time.Second, Workers: 8, Revision: 2, Changed: 2, Ledger: ledger})
+	// 为 20 次请求各预留一个 Worker，避免响应慢时发压器主动丢弃请求。
+	summary, err := capacity.Load(ctx, f, capacity.LoadOptions{URL: server.URL, RPS: 20, Duration: time.Second, Workers: 20, Revision: 2, Changed: 2, Ledger: ledger})
 	if err != nil {
 		t.Fatal(err)
 	}
