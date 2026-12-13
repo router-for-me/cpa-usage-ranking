@@ -3,16 +3,25 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '../../admin/SessionProvider'
 import { setLocale } from '../../i18n'
-import type { ColumnarMetrics, MetricsSummary, ModelsResponse, OverviewResponse } from '../api'
+import type { ColumnarMetrics, MetricsSummary, ModelDetailResponse, ModelsResponse, OverviewResponse } from '../api'
 import { clearInsightsCache, joinInFlightInsights, modelsCacheKey } from '../cache'
 
 const chartMocks = vi.hoisted(() => ({
   barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+  comboCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
   doughnutCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
-  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
+  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
 }))
 
 vi.mock('react-chartjs-2', () => ({
+  Chart: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
+    chartMocks.comboCalls.push({
+      data: props.data,
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+    })
+    return <canvas data-testid="insights-combo-canvas" aria-label={props['aria-label']} />
+  },
   Bar: (props: { data: Record<string, unknown>; options?: Record<string, unknown>; updateMode?: unknown; 'aria-label'?: string }) => {
     chartMocks.barCalls.push({
       data: props.data,
@@ -34,6 +43,7 @@ vi.mock('react-chartjs-2', () => ({
       data: props.data,
       options: props.options ?? {},
       updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
     })
     return <canvas data-testid="insights-sparkline-canvas" aria-label={props['aria-label']} />
   },
@@ -132,6 +142,11 @@ function makeModelsFixture(
     final: finalFlags,
     total: makeColumnar(len, {
       total_tokens: isWeek ? [null, '600000', '100000'] : [null, '400000', '600000', '100000'],
+      input_tokens: isWeek ? [null, '420000', '70000'] : [null, '280000', '420000', '70000'],
+      output_tokens: isWeek ? [null, '180000', '30000'] : [null, '120000', '180000', '30000'],
+      cache_read_tokens: isWeek ? [null, '168000', '21000'] : [null, '112000', '168000', '21000'],
+      cache_write_tokens: isWeek ? [null, '42000', '7000'] : [null, '28000', '42000', '7000'],
+      reasoning_tokens: isWeek ? [null, '60000', '10000'] : [null, '40000', '60000', '10000'],
       request_count: isWeek ? [null, '60', '10'] : [null, '40', '60', '10'],
       cost: isWeek ? [null, '60.00', '10.00'] : [null, '40.00', '60.00', '10.00'],
     }),
@@ -164,7 +179,9 @@ function makeModelsFixture(
         current: makeSummary({
           total_tokens: '600000',
           input_tokens: '400000',
+          output_tokens: '200000',
           cache_read_tokens: '200000',
+          reasoning_tokens: '60000',
           request_count: '50',
           success_count: '49',
           ttft_sum_ms: '10000.000',
@@ -181,8 +198,10 @@ function makeModelsFixture(
         model: 'model-beta',
         current: makeSummary({
           total_tokens: '300000',
-          input_tokens: '200000',
-          cache_read_tokens: '40000',
+          input_tokens: '220000',
+          output_tokens: '80000',
+          cache_read_tokens: '80000',
+          reasoning_tokens: '30000',
           request_count: '40',
           success_count: '38',
           ttft_sum_ms: '4000.000',
@@ -200,7 +219,9 @@ function makeModelsFixture(
         current: makeSummary({
           total_tokens: '100000',
           input_tokens: '80000',
+          output_tokens: '20000',
           cache_read_tokens: '0',
+          reasoning_tokens: '10000',
           request_count: '10',
           success_count: '10',
           ttft_sum_ms: '1500.000',
@@ -263,6 +284,7 @@ function renderInsights(props: { active?: boolean; onSelectModel?: (model: strin
 
 afterEach(() => {
   chartMocks.barCalls.length = 0
+  chartMocks.comboCalls.length = 0
   chartMocks.doughnutCalls.length = 0
   chartMocks.lineCalls.length = 0
   clearInsightsCache()
@@ -281,6 +303,49 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       }
       if (url.includes('/v1/insights/overview')) {
         return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models/')) {
+        const detail: ModelDetailResponse = {
+          generated_at: '2026-12-02T12:30:00Z',
+          today: '2026-12-02',
+          data_since: '2026-11-30',
+          cost_basis: 'current_catalog',
+          model: 'model-alpha',
+          granularity: 'day',
+          starts: ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+          partial: [false, false, false, true],
+          final: [true, true, false, false],
+          buckets: makeColumnar(4, {
+            total_tokens: [null, '240000', '360000', '60000'],
+            input_tokens: [null, '160000', '240000', '40000'],
+            output_tokens: [null, '80000', '120000', '20000'],
+            cache_read_tokens: [null, '80000', '120000', '10000'],
+            request_count: [null, '20', '30', '6'],
+            success_count: [null, '20', '29', '6'],
+            ttft_sum_ms: [null, '4000.000', '6000.000', '1200.000'],
+            ttft_samples: [null, '20', '29', '6'],
+            latency_sum_ms: [null, '20000.000', '30000.000', '6000.000'],
+            latency_samples: [null, '20', '29', '6'],
+            cost: [null, '24.00', '36.00', '6.00'],
+          }),
+          current: makeSummary({
+            total_tokens: '600000',
+            input_tokens: '400000',
+            output_tokens: '200000',
+            cache_read_tokens: '200000',
+            request_count: '50',
+            success_count: '49',
+            ttft_sum_ms: '10000.000',
+            ttft_samples: '50',
+            latency_sum_ms: '50000.000',
+            latency_samples: '50',
+          }),
+          previous: makeSummary({ total_tokens: '400000', request_count: '40' }),
+          first_seen: '2026-11-30',
+          cost: '60.00',
+          cache_savings: '1.50',
+        }
+        return Promise.resolve(jsonResponse(detail))
       }
       if (url.includes('/v1/insights/models')) {
         const parsed = new URL(url, 'http://localhost')
@@ -363,13 +428,70 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(successRateCard).toHaveClass('insights-kpi-card--compact')
     expect(successRateCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('Today 100.00%')
     expect(successRateCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 100.00%')
-    expect(screen.getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
+    expect(within(kpiSection).getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
 
-    // ② Top Models：半透明「今天进行中」说明与堆叠柱渲染。
-    // 不再显示「半透明柱」说明小标签与面板副标题。
-    expect(screen.queryByText(/Translucent bar/)).not.toBeInTheDocument()
-    expect(document.querySelector('.insights-panel-sub')).toBeNull()
+    // ② Top Models 不再显示「半透明柱」说明小标签与面板副标题。
+    const topModelsCard = screen.getByRole('heading', { name: 'Top Models' }).closest('.insights-top-models-card') as HTMLElement
+    expect(within(topModelsCard).queryByText(/Translucent bar/)).not.toBeInTheDocument()
+    expect(topModelsCard.querySelector('.insights-panel-sub')).toBeNull()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
+
+    // ⑥ Token 结构：4 张比例趋势小折线图与本期完整日数值、读屏摘要，旧 100% 堆叠图已移除。
+    const profileSection = screen.getByRole('heading', { name: 'Token Profile' }).closest('.insights-composition-grid') as HTMLElement
+    expect(profileSection.querySelector('.insights-panel-sub')).toBeNull()
+    expect(within(profileSection).queryByTestId('insights-combo-canvas')).not.toBeInTheDocument()
+    expect(within(profileSection).queryByRole('heading', { name: 'Token Composition' })).not.toBeInTheDocument()
+
+    const profileCard = profileSection.querySelector('.insights-profile-card') as HTMLElement
+    expect(within(profileCard).getAllByTestId('insights-sparkline-canvas')).toHaveLength(4)
+
+    const hitTile = profileCard.querySelector('[data-profile-metric="cacheHitRate"]') as HTMLElement
+    expect(within(hitTile).getByText('Cache Hit Rate')).toBeVisible()
+    expect(within(hitTile).getByText('40.0%')).toBeVisible()
+    expect(within(hitTile).getByText('Cache Hit Rate: 40.0%')).toBeInTheDocument()
+
+    const avgTile = profileCard.querySelector('[data-profile-metric="avgTokensPerRequest"]') as HTMLElement
+    expect(within(avgTile).getByText('Avg Tokens / Request')).toBeVisible()
+    expect(within(avgTile).getByText('10.00 K')).toBeVisible()
+    expect(within(avgTile).getByText('Avg Tokens / Request: 10.00 K')).toBeInTheDocument()
+
+    const outInTile = profileCard.querySelector('[data-profile-metric="outputInputRatio"]') as HTMLElement
+    expect(within(outInTile).getByText('Output / Input')).toBeVisible()
+    expect(within(outInTile).getByText('42.9%')).toBeVisible()
+    expect(within(outInTile).getByText('Output / Input: 42.9%')).toBeInTheDocument()
+
+    const reasoningTile = profileCard.querySelector('[data-profile-metric="reasoningOutputRatio"]') as HTMLElement
+    expect(within(reasoningTile).getByText('Reasoning / Output')).toBeVisible()
+    expect(within(reasoningTile).getByText('33.3%')).toBeVisible()
+    expect(within(reasoningTile).getByText('Reasoning / Output: 33.3%')).toBeInTheDocument()
+
+    const savingsCard = profileSection.querySelector('.insights-savings-card') as HTMLElement
+    expect(within(savingsCard).getByText('Top savers')).toBeVisible()
+    // 条目较少时保持紧凑，不拉开行间距。
+    expect(savingsCard.querySelector('.insights-top-savers-list')).not.toHaveClass('insights-top-savers-list--spread')
+    // 「花费按当前目录估算」只在排行表右上角保留一处。
+    expect(within(savingsCard).queryByText('Costs estimated from current catalog')).not.toBeInTheDocument()
+    // 底部三行已删除。
+    expect(within(savingsCard).queryByText('Period cache hit rate')).not.toBeInTheDocument()
+    expect(within(savingsCard).queryByText('Cache read tokens')).not.toBeInTheDocument()
+    expect(within(savingsCard).queryByText(/models priced/)).not.toBeInTheDocument()
+    // 仅有 1 个模型有正向节省，展示 1 行且无点击按钮。
+    const saverItems = within(savingsCard).getAllByRole('listitem')
+    expect(saverItems).toHaveLength(1)
+    expect(saverItems[0]).toHaveTextContent('model-alpha')
+    expect(saverItems[0]).toHaveTextContent('$1.50')
+    expect(saverItems[0]).toHaveTextContent('100.0%')
+    expect(within(saverItems[0]).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(saverItems[0]).getByTitle('model-alpha')).toBeVisible()
+
+    expect(savingsCard.querySelector('.insights-savings-note')).toBeNull()
+    const missingHintBtn = within(savingsCard).getByRole('button', {
+      name: 'Excludes 2 models missing cache pricing',
+    })
+    expect(missingHintBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(within(savingsCard).getByRole('tooltip')).toHaveTextContent(
+      'Excludes 2 models missing cache pricing',
+    )
 
     // ④ 本期份额：中心显示完整日总量（1.00 M，不含今日的 100 K）。
     const shareCard = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card') as HTMLElement
@@ -414,9 +536,12 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(sortedDescRows[0]).toHaveTextContent('model-alpha')
     expect(ttftHeaderBtn.closest('th')).toHaveAttribute('aria-sort', 'descending')
 
-    // 预留的点击行入口。
+    // 点击排行表行按钮打开模型详情弹窗，并触发外部 onSelectModel 回调。
     await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-alpha details' }))
     expect(onSelectModel).toHaveBeenCalledWith('model-alpha')
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     // 公开范围：页面不出现任何人数或座位数据字段。
     expect(container.textContent).not.toMatch(/seat_count|user_count|seats|registered users/i)
@@ -481,7 +606,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       ])
     })
 
-    // 切换到「全部」（granularity=week）：重新请求，且排行表环比恒为「—」。
+    // 切换到「全部」（granularity=week）：重新请求，⑥ 切换周桶副标题，且排行表环比恒为「—」。
     await user.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=requests')
@@ -493,6 +618,13 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         expect(cells[4]).toHaveTextContent('—')
       }
     })
+    // ⑥ 切换到「全部」后 4 张比例小图均使用周桶横轴。
+    const recentProfileCalls = chartMocks.lineCalls.filter((c) => c.ariaLabel?.endsWith('trend chart')).slice(-4)
+    expect(recentProfileCalls).toHaveLength(4)
+    for (const call of recentProfileCalls) {
+      expect(call.data.labels).toEqual(['11-16', '11-23', '11-30*'])
+    }
+    expect(chartMocks.comboCalls).toHaveLength(0)
 
     // 60s 内切回「30 天」直接复用缓存，零新增请求。
     const countBeforeReturn = modelRequests.length
@@ -689,6 +821,18 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(zhSuccessCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：100.00%')
     expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Token 结构' })).toBeVisible()
+    expect(screen.getByText('缓存命中率：40.0%')).toBeInTheDocument()
+    expect(screen.getByText('平均每次请求 Tokens：10.00 K')).toBeInTheDocument()
+    expect(screen.getByText('输出 / 输入：42.9%')).toBeInTheDocument()
+    expect(screen.getByText('推理占输出：33.3%')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '缓存节省' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '省得最多的模型' })).toBeVisible()
+    expect(screen.queryByText('本期缓存命中率')).not.toBeInTheDocument()
+    expect(screen.queryByText('缓存读 Tokens')).not.toBeInTheDocument()
+    expect(screen.queryByText(/已计价/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '不含 2 个缺少缓存价格的模型' })).toBeVisible()
+    expect(screen.getByRole('tooltip')).toHaveTextContent('不含 2 个缺少缓存价格的模型')
 
     const allButton = screen.getByRole('button', { name: '全部' })
     fireEvent.pointerEnter(allButton)
@@ -1154,4 +1298,268 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(labelCb({ dataIndex: 1 })).toContain('(<0.1%)')
     expect(labelCb({ dataIndex: 2 })).toContain('(<0.1%)')
   })
+
+  it('shows dash with hint dot when all models lack cache pricing, and omits the dot when all models are priced', async () => {
+    const user = userEvent.setup()
+    const allMissingFixture = makeModelsFixture('day', 'tokens')
+    allMissingFixture.models = allMissingFixture.models.map((item) => ({ ...item, cache_savings: null }))
+
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(allMissingFixture))
+    }))
+
+    const { unmount } = renderInsights()
+    const savingsCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
+    expect(await within(savingsCard).findByText('—')).toBeVisible()
+    expect(within(savingsCard).getByText('No cache savings recorded in this window.')).toBeVisible()
+    expect(within(savingsCard).queryByRole('heading', { name: 'Top savers' })).not.toBeInTheDocument()
+    expect(within(savingsCard).queryByRole('listitem')).not.toBeInTheDocument()
+    const hintBtn = within(savingsCard).getByRole('button', {
+      name: 'Excludes 3 models missing cache pricing',
+    })
+    const tooltip = within(savingsCard).getByRole('tooltip')
+    expect(tooltip).toHaveTextContent('Excludes 3 models missing cache pricing')
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 点击/触屏轻点小圆点展开说明，按 Esc 收起。
+    await user.click(hintBtn)
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(tooltip).toHaveClass('is-open')
+    await user.keyboard('{Escape}')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(tooltip).not.toHaveClass('is-open')
+
+    unmount()
+    clearInsightsCache()
+
+    // 7 个模型中 6 个正向、1 个为 0：仅显示排名前 5，且按金额降序、条宽等于占全量百分比，无缺价圆点。
+    const manyPricedFixture = makeModelsFixture('day', 'tokens')
+    manyPricedFixture.series = [
+      { model: 'model-s1', ...makeColumnar(4) },
+      { model: 'model-s2', ...makeColumnar(4) },
+    ]
+    manyPricedFixture.models = [
+      { model: 'model-s2', current: makeSummary({ total_tokens: '100' }), previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '80.00' },
+      { model: 'model-s1', current: makeSummary({ total_tokens: '200' }), previous: null, first_seen: '2026-11-30', cost: '20.00', cache_savings: '50.00' },
+      { model: 'model-s3', current: makeSummary({ total_tokens: '80' }), previous: null, first_seen: '2026-11-30', cost: '8.00', cache_savings: '40.00' },
+      { model: 'model-s4', current: makeSummary({ total_tokens: '60' }), previous: null, first_seen: '2026-11-30', cost: '6.00', cache_savings: '15.00' },
+      { model: 'model-s5', current: makeSummary({ total_tokens: '40' }), previous: null, first_seen: '2026-11-30', cost: '4.00', cache_savings: '10.00' },
+      { model: 'model-s6', current: makeSummary({ total_tokens: '20' }), previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
+      { model: 'model-zero', current: makeSummary({ total_tokens: '10' }), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
+    ]
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      return Promise.resolve(jsonResponse(manyPricedFixture))
+    }))
+
+    renderInsights()
+    const pricedCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
+    expect(await within(pricedCard).findByText('$200.00')).toBeVisible()
+    expect(within(pricedCard).queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(pricedCard.querySelector('.insights-savings-hint-btn')).toBeNull()
+
+    const topItems = within(pricedCard).getAllByRole('listitem')
+    expect(topItems).toHaveLength(5)
+    // 5 个条目时行间距拉开，填满与左侧等高的卡片。
+    expect(pricedCard.querySelector('.insights-top-savers-list')).toHaveClass('insights-top-savers-list--spread')
+    expect(topItems.map((el) => el.querySelector('.insights-top-saver-name')?.textContent)).toEqual([
+      'model-s2',
+      'model-s1',
+      'model-s3',
+      'model-s4',
+      'model-s5',
+    ])
+    expect(topItems[0]).toHaveTextContent('$80.00')
+    expect(topItems[0]).toHaveTextContent('40.0%')
+    expect(topItems[0].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#f05228' })
+    expect(topItems[0].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '40%' })
+    expect(topItems[1].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#7c3aed' })
+    expect(topItems[1].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '25%' })
+    expect(topItems[2].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#94a3b8' })
+    expect(within(pricedCard).queryByText('model-s6')).not.toBeInTheDocument()
+    expect(within(pricedCard).queryByText('model-zero')).not.toBeInTheDocument()
+  })
+
+  it('renders sections in KPI -> charts -> token profile -> model rankings order', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        return Promise.resolve(jsonResponse(makeModelsFixture('day', 'tokens')))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const { container } = renderInsights()
+    const rankingTable = await screen.findByRole('table')
+
+    const main = container.querySelector('#insights-main') as HTMLElement
+    const masthead = main.querySelector('.insights-masthead') as HTMLElement
+    const kpiSection = screen.getByRole('region', { name: 'Daily overview KPIs' })
+    const chartsGrid = screen.getByRole('heading', { name: 'Top Models' }).closest('.insights-charts-grid') as HTMLElement
+    const profileSection = screen.getByRole('heading', { name: 'Token Profile' }).closest('.insights-composition-grid') as HTMLElement
+    const rankingSection = screen.getByRole('heading', { name: 'Model Rankings' }).closest('.insights-ranking-card') as HTMLElement
+
+    expect(within(chartsGrid).getByRole('heading', { name: 'Period Share' })).toBeVisible()
+    expect(within(profileSection).getByRole('heading', { name: 'Cache Savings' })).toBeVisible()
+    expect(Array.from(main.children)).toEqual([
+      masthead,
+      kpiSection,
+      chartsGrid,
+      profileSection,
+      rankingSection,
+    ])
+    expect(
+      profileSection.compareDocumentPosition(rankingSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    const hintBtn = within(profileSection).getByRole('button', {
+      name: 'Excludes 2 models missing cache pricing',
+    })
+    expect(
+      hintBtn.compareDocumentPosition(rankingTable) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('controls savings hint visibility solely via open state across click, Escape, keyboard focus, hover, touch, and outside click', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        return Promise.resolve(jsonResponse(makeModelsFixture('day', 'tokens')))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    renderInsights()
+    const savingsHeading = await screen.findByRole('heading', { name: 'Cache Savings' })
+    const savingsCard = savingsHeading.closest('.insights-savings-card') as HTMLElement
+    const hintBtn = await within(savingsCard).findByRole('button', {
+      name: 'Excludes 2 models missing cache pricing',
+    })
+    const tooltip = within(savingsCard).getByRole('tooltip')
+
+    expect(tooltip).not.toHaveClass('is-open')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'false')
+
+    // 1. 点击打开后按 Esc 关闭，且焦点留在按钮上时保持关闭。
+    await user.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(hintBtn).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+    expect(tooltip).not.toHaveClass('is-open')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(hintBtn).toHaveFocus()
+
+    // 2. 再次点击打开，再点一次关闭。
+    await user.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    await user.click(hintBtn)
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 3. 点击外部关闭。
+    await user.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    await user.click(savingsHeading)
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 4. 键盘聚焦打开，按 Esc 关闭且失焦后保持关闭。
+    fireEvent.blur(hintBtn)
+    act(() => {
+      hintBtn.focus()
+    })
+    expect(hintBtn).toHaveFocus()
+    expect(tooltip).toHaveClass('is-open')
+    await user.keyboard('{Escape}')
+    expect(tooltip).not.toHaveClass('is-open')
+    expect(hintBtn).toHaveFocus()
+    fireEvent.blur(hintBtn)
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 5. 鼠标指针移入打开、移出关闭；触屏指针移入不触发，轻点不会因聚焦+点击重复切换。
+    fireEvent.pointerEnter(hintBtn, { pointerType: 'mouse' })
+    expect(tooltip).toHaveClass('is-open')
+    fireEvent.pointerLeave(hintBtn, { pointerType: 'mouse' })
+    expect(tooltip).not.toHaveClass('is-open')
+
+    fireEvent.pointerEnter(hintBtn, { pointerType: 'touch' })
+    expect(tooltip).not.toHaveClass('is-open')
+    fireEvent.pointerDown(hintBtn, { pointerType: 'touch' })
+    fireEvent.focus(hintBtn)
+    fireEvent.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    fireEvent.pointerDown(hintBtn, { pointerType: 'touch' })
+    fireEvent.click(hintBtn)
+    expect(tooltip).not.toHaveClass('is-open')
+  })
+
+  it.each([
+    ['9', '2', '4.5', '4.5'],
+    ['524', '1', '524', '524'],
+    ['129258', '1', '129.26 K', '129,258'],
+  ] as const)(
+    'matches Avg Tokens / Request card text and hover title for %s tokens / %s requests',
+    async (totalTokens, requestCount, expectedText, expectedTitle) => {
+      const fixture = makeModelsFixture('day', 'tokens')
+      fixture.starts = ['2026-12-01', '2026-12-02']
+      fixture.partial = [false, true]
+      fixture.final = [false, false]
+      fixture.total = makeColumnar(2, {
+        total_tokens: [totalTokens, '0'],
+        request_count: [requestCount, '0'],
+      })
+      fixture.models = [{
+        ...fixture.models[0],
+        current: makeSummary({ total_tokens: totalTokens, request_count: requestCount }),
+      }]
+      fixture.series = []
+      fixture.other = makeColumnar(2)
+
+      vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/v1/admin/session')) {
+          return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+        }
+        if (url.includes('/v1/insights/overview')) {
+          return Promise.resolve(jsonResponse(makeOverviewFixture()))
+        }
+        return Promise.resolve(jsonResponse(fixture))
+      }))
+
+      renderInsights()
+      const profileHeading = await screen.findByRole('heading', { name: 'Token Profile' })
+      const profileCard = profileHeading.closest('.insights-profile-card') as HTMLElement
+      await within(profileCard).findByText(expectedText)
+      const avgTile = profileCard.querySelector('[data-profile-metric="avgTokensPerRequest"]') as HTMLElement
+      const valueEl = avgTile.querySelector('.insights-profile-value') as HTMLElement
+      expect(valueEl).toHaveTextContent(expectedText)
+      expect(valueEl).toHaveAttribute('title', expectedTitle)
+    },
+  )
 })

@@ -9,6 +9,8 @@ import {
   modelDetailCacheKey,
 } from './cache'
 
+export class InsightsNotFoundError extends LocalizedError {}
+
 export type InsightsGranularity = 'day' | 'week'
 export type InsightsRankBy = 'tokens' | 'requests' | 'cost'
 export type InsightsTop = number | 'all'
@@ -252,7 +254,7 @@ async function fetchInsightsJson<T>(
         throw new LocalizedError((m) => m.insightsErrors.rateLimited)
       }
       if (response.status === 404) {
-        throw new LocalizedError((m) => m.insightsErrors.notFound)
+        throw new InsightsNotFoundError((m) => m.insightsErrors.notFound)
       }
       if (response.status === 503) {
         let code = ''

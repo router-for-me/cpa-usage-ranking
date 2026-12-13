@@ -115,6 +115,7 @@ const RankingTableRow = memo(function RankingTableRow({
             <button
               type="button"
               className="insights-model-btn"
+              data-ranking-model={row.model}
               aria-label={inspectAria}
               title={row.model}
               onClick={(event) => {

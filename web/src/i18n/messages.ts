@@ -63,8 +63,6 @@ export const en = {
     otherLabel: 'Other',
     todayInProgress: 'Today · In progress',
     weekInProgress: 'This week · In progress',
-    partialBadgeDay: 'Translucent bar: today (in progress)',
-    partialBadgeWeek: 'Translucent bar: this week (in progress)',
     tooltipTotal: 'Total',
     topModelsEmptyTitle: 'No model usage data yet',
     topModelsEmptyDetail: 'Model usage series will appear once reports are recorded in this window.',
@@ -104,6 +102,62 @@ export const en = {
     rankingShowLess: 'Show top 10',
     costBasisNote: 'Costs estimated from current catalog',
     inspectModelAria: (model: string) => `Inspect ${model} details`,
+    tokenProfileTitle: 'Token Profile',
+    tokenProfileEmptyTitle: 'No token profile data yet',
+    tokenProfileEmptyDetail: 'Token ratios and per-request averages will appear once usage is recorded in this window.',
+    tokenProfileCacheHit: 'Cache Hit Rate',
+    tokenProfileAvgTokens: 'Avg Tokens / Request',
+    tokenProfileOutputInput: 'Output / Input',
+    tokenProfileReasoningOutput: 'Reasoning / Output',
+    tokenProfileChartAria: (label: string) => `${label} trend chart`,
+    tokenProfileMetricSummary: (label: string, value: string) => `${label}: ${value}`,
+    segUncachedInput: 'Uncached Input',
+    segCacheRead: 'Cache Read',
+    segCacheWrite: 'Cache Write',
+    segNonReasoningOutput: 'Non-reasoning Output',
+    segReasoning: 'Reasoning',
+    segOther: 'Other',
+    savingsTitle: 'Cache Savings',
+    savingsMissingNote: (count: number) =>
+      `Excludes ${count} ${count === 1 ? 'model' : 'models'} missing cache pricing`,
+    savingsTopSaversTitle: 'Top savers',
+    savingsEmptyDetail: 'No cache savings recorded in this window.',
+    modelDialogCloseAria: 'Close model details',
+    modelDialogKpiSectionAria: 'Model period KPIs',
+    modelDialogKpiTokens: 'Period Tokens',
+    modelDialogKpiRequests: 'Requests',
+    modelDialogKpiSuccessRate: 'Success Rate',
+    modelDialogKpiTtft: 'Avg TTFT',
+    modelDialogKpiLatency: 'Avg Latency',
+    modelDialogKpiCost: 'Estimated Cost',
+    modelDialogTokensTitle: 'Token Trend',
+    modelDialogTokensAria: (model: string) => `${model} tokens bar chart`,
+    modelDialogTokensSummary: (model: string, total: string, hasData: boolean) =>
+      hasData
+        ? `Token trend bar chart for ${model}. Complete-day total ${total}.`
+        : `Token trend bar chart for ${model} with no usage.`,
+    modelDialogLatencyTitle: 'TTFT & Latency',
+    modelDialogLatencyAria: (model: string) => `${model} TTFT and latency line chart`,
+    modelDialogLatencyLegendAria: 'Latency series',
+    modelDialogLatencySummary: (model: string, ttft: string, latency: string, hasData: boolean) =>
+      hasData
+        ? `TTFT and latency line chart for ${model}. Period average TTFT ${ttft}; average latency ${latency}.`
+        : `TTFT and latency line chart for ${model} with no samples.`,
+    modelDialogSuccessTitle: 'Success Rate',
+    modelDialogSuccessAria: (model: string) => `${model} success rate line chart`,
+    modelDialogSuccessSummary: (model: string, rate: string, hasData: boolean) =>
+      hasData
+        ? `Success rate line chart for ${model}. Period success rate ${rate}.`
+        : `Success rate line chart for ${model} with no requests.`,
+    modelDialogCompositionTitle: 'Token Composition',
+    modelDialogCompositionAria: (model: string) => `${model} token composition doughnut chart`,
+    modelDialogCompositionSummary: (model: string, total: string, topSegment: string | null) =>
+      topSegment
+        ? `Token composition doughnut chart for ${model}. Complete-day total ${total}; largest segment ${topSegment}.`
+        : `Token composition doughnut chart for ${model} with no usage.`,
+    modelDialogChartEmpty: 'No recorded samples in this window.',
+    modelDialogNotFoundTitle: 'Model not found',
+    modelDialogNotFoundDetail: (model: string) => `No Insights records exist for “${model}”.`,
   },
   boards: {
     usage: { label: 'Token Usage', metric: 'Tokens', unit: 'tokens' },
@@ -385,8 +439,6 @@ export const zh: Messages = {
     otherLabel: '其他',
     todayInProgress: '今天 · 进行中',
     weekInProgress: '本周进行中',
-    partialBadgeDay: '半透明柱：今天（进行中）',
-    partialBadgeWeek: '半透明柱：本周进行中',
     tooltipTotal: '合计',
     topModelsEmptyTitle: '暂无模型用量数据',
     topModelsEmptyDetail: '该时间范围内记录到模型上报后，将在此展示趋势图。',
@@ -426,6 +478,61 @@ export const zh: Messages = {
     rankingShowLess: '收起',
     costBasisNote: '花费按当前模型目录估算',
     inspectModelAria: (model) => `查看 ${model} 详情`,
+    tokenProfileTitle: 'Token 结构',
+    tokenProfileEmptyTitle: '暂无 Token 结构数据',
+    tokenProfileEmptyDetail: '该时间范围内记录到用量后，将在此展示 Token 结构趋势。',
+    tokenProfileCacheHit: '缓存命中率',
+    tokenProfileAvgTokens: '平均每次请求 Tokens',
+    tokenProfileOutputInput: '输出 / 输入',
+    tokenProfileReasoningOutput: '推理占输出',
+    tokenProfileChartAria: (label) => `${label} 趋势折线图`,
+    tokenProfileMetricSummary: (label, value) => `${label}：${value}`,
+    segUncachedInput: '未缓存输入',
+    segCacheRead: '缓存读',
+    segCacheWrite: '缓存写',
+    segNonReasoningOutput: '非推理输出',
+    segReasoning: '推理',
+    segOther: '其他',
+    savingsTitle: '缓存节省',
+    savingsMissingNote: (count) => `不含 ${count} 个缺少缓存价格的模型`,
+    savingsTopSaversTitle: '省得最多的模型',
+    savingsEmptyDetail: '该时间范围内暂无缓存节省数据。',
+    modelDialogCloseAria: '关闭模型详情',
+    modelDialogKpiSectionAria: '模型本期核心指标',
+    modelDialogKpiTokens: '本期 Tokens',
+    modelDialogKpiRequests: '请求数',
+    modelDialogKpiSuccessRate: '成功率',
+    modelDialogKpiTtft: '平均 TTFT',
+    modelDialogKpiLatency: '平均延迟',
+    modelDialogKpiCost: '估算花费',
+    modelDialogTokensTitle: 'Tokens 趋势',
+    modelDialogTokensAria: (model) => `${model} Tokens 柱状图`,
+    modelDialogTokensSummary: (model, total, hasData) =>
+      hasData
+        ? `${model} 的 Tokens 柱状图，本期完整日合计 ${total}。`
+        : `${model} 的 Tokens 柱状图，暂无用量记录。`,
+    modelDialogLatencyTitle: 'TTFT 与延迟',
+    modelDialogLatencyAria: (model) => `${model} TTFT 与延迟折线图`,
+    modelDialogLatencyLegendAria: '延迟指标图例',
+    modelDialogLatencySummary: (model, ttft, latency, hasData) =>
+      hasData
+        ? `${model} 的 TTFT 与延迟折线图，本期平均 TTFT ${ttft}，平均延迟 ${latency}。`
+        : `${model} 的 TTFT 与延迟折线图，暂无样本。`,
+    modelDialogSuccessTitle: '成功率趋势',
+    modelDialogSuccessAria: (model) => `${model} 成功率折线图`,
+    modelDialogSuccessSummary: (model, rate, hasData) =>
+      hasData
+        ? `${model} 的成功率折线图，本期成功率 ${rate}。`
+        : `${model} 的成功率折线图，暂无请求记录。`,
+    modelDialogCompositionTitle: 'Token 构成',
+    modelDialogCompositionAria: (model) => `${model} Token 构成环形图`,
+    modelDialogCompositionSummary: (model, total, topSegment) =>
+      topSegment
+        ? `${model} 的 Token 构成环形图，本期完整日合计 ${total}，最大分段为 ${topSegment}。`
+        : `${model} 的 Token 构成环形图，暂无用量记录。`,
+    modelDialogChartEmpty: '该时间范围内暂无记录。',
+    modelDialogNotFoundTitle: '未找到该模型',
+    modelDialogNotFoundDetail: (model) => `洞察数据中未找到模型“${model}”。`,
   },
   boards: {
     usage: { label: 'Token 用量', metric: 'Token 用量', unit: 'tokens' },

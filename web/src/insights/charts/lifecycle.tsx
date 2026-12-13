@@ -94,7 +94,8 @@ function useLifecycleProps<T extends ChartType>(
     const existingTransitions = options?.transitions ?? {}
     return {
       ...options,
-      resizeDelay: options?.resizeDelay ?? 40,
+      // Chart.js 销毁图表时不会取消延迟的 resize 更新，默认同步执行以免关窗后访问已释放的画布。
+      resizeDelay: options?.resizeDelay ?? 0,
       animation: reducedMotion
         ? false
         : {

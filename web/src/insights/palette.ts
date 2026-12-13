@@ -14,6 +14,47 @@ export const MODEL_PALETTE: readonly string[] = [
 
 export const OTHER_MODEL_COLOR = '#94a3b8'
 
+export type TokenSegmentKey =
+  | 'uncachedInput'
+  | 'cacheRead'
+  | 'cacheWrite'
+  | 'nonReasoningOutput'
+  | 'reasoning'
+  | 'other'
+
+export const TOKEN_SEGMENT_ORDER: readonly TokenSegmentKey[] = [
+  'uncachedInput',
+  'cacheRead',
+  'cacheWrite',
+  'nonReasoningOutput',
+  'reasoning',
+  'other',
+] as const
+
+// 模型详情 Token 构成环形图使用的 6 段语义色板。
+export const TOKEN_SEGMENT_COLORS: Readonly<Record<TokenSegmentKey, string>> = {
+  uncachedInput: '#3b82f6', // Sapphire — 未缓存输入
+  cacheRead: '#06b6d4', // Teal — 缓存读
+  cacheWrite: '#14b8a6', // Jade — 缓存写
+  nonReasoningOutput: '#7c3aed', // Violet — 非推理输出
+  reasoning: '#f59e0b', // Amber — 推理
+  other: '#94a3b8', // Slate — 其他
+}
+
+export type TokenProfileMetricKey =
+  | 'cacheHitRate'
+  | 'avgTokensPerRequest'
+  | 'outputInputRatio'
+  | 'reasoningOutputRatio'
+
+// ⑥ Token 结构 4 张比例趋势小折线图的语义色板。
+export const TOKEN_PROFILE_COLORS: Readonly<Record<TokenProfileMetricKey, string>> = {
+  cacheHitRate: '#06b6d4', // Teal — 缓存命中率
+  avgTokensPerRequest: '#7c3aed', // Violet — 平均每次请求 Tokens
+  outputInputRatio: '#3b82f6', // Sapphire — 输出 / 输入
+  reasoningOutputRatio: '#f59e0b', // Amber — 推理占输出
+}
+
 export function modelColorForRank(rankIndex: number): string {
   const safeIndex = ((Math.trunc(rankIndex) % MODEL_PALETTE.length) + MODEL_PALETTE.length) % MODEL_PALETTE.length
   return MODEL_PALETTE[safeIndex]

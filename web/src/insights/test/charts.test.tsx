@@ -4,8 +4,14 @@ import { Chart as ChartJS, type BarElement, type ChartOptions, type Plugin, type
 import { useEffect, type Ref } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
-import { computeLogAxisMin, computeTickStep, formatAxisNumber, formatBucketTitle } from '../charts/theme'
-import type { TopModelsChartData } from '../derive'
+import {
+  computeLogAxisMin,
+  computeTickStep,
+  formatAxisNumber,
+  formatBucketTitle,
+  formatRatioAxisPercent,
+} from '../charts/theme'
+import type { TokenProfileMetric, TopModelsChartData } from '../derive'
 
 type MockChartInstance = {
   data: { datasets: unknown[] }
@@ -17,6 +23,7 @@ type MockChartInstance = {
 
 const captured = vi.hoisted(() => ({
   calls: [] as Array<{ options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
+  lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
   barChart: null as MockChartInstance | null,
 }))
 
@@ -66,12 +73,26 @@ vi.mock('react-chartjs-2', () => ({
     }
     return <canvas data-testid="mock-bar" />
   },
-  Line: () => <canvas data-testid="mock-line" />,
+  Line: (props: {
+    data?: Record<string, unknown>
+    options?: Record<string, unknown>
+    updateMode?: unknown
+    'aria-label'?: string
+  }) => {
+    captured.lineCalls.push({
+      data: props.data ?? {},
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      ariaLabel: props['aria-label'],
+    })
+    return <canvas data-testid="mock-line" aria-label={props['aria-label']} />
+  },
   Doughnut: () => <canvas data-testid="mock-doughnut" />,
 }))
 
 import { InsightsBar } from '../charts/lifecycle'
 import { StackedBar } from '../charts/StackedBar'
+import { TokenProfileChart } from '../charts/TokenProfileChart'
 
 function createStubCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
@@ -133,6 +154,7 @@ function createStubCanvas(): HTMLCanvasElement {
 
 afterEach(() => {
   captured.calls.length = 0
+  captured.lineCalls.length = 0
   captured.barChart = null
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -240,6 +262,34 @@ describe('insights chart registry, theme and lifecycle', () => {
     const reducedCall = captured.calls.at(-1)!
     expect(reducedCall.options.animation).toBe(false)
     expect(reducedCall.updateMode).toBe('none')
+  })
+
+  it('does not update a destroyed chart when the dialog closes immediately after a resize', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    })
+    const data = { labels: ['12-01'], datasets: [{ label: 'Tokens', data: [100] }] }
+    const { container } = render(<InsightsBar data={data} animationKey="detail:tokens" />)
+    const canvas = container.appendChild(createStubCanvas())
+    const chart = new ChartJS(canvas, {
+      type: 'bar',
+      data,
+      options: {
+        ...(captured.calls.at(-1)!.options as ChartOptions<'bar'>),
+        animation: false,
+        responsive: true,
+        maintainAspectRatio: false,
+      },
+    })
+    try {
+      chart.resize(320, 180)
+      expect(chart.width).toBe(320)
+    } finally {
+      chart.destroy()
+    }
+    expect(() => vi.runOnlyPendingTimers()).not.toThrow()
   })
 
   it('stops an active entrance animation before writing none-mode coordinates so final bar height matches new mode', () => {
@@ -927,5 +977,222 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(otherBtn).not.toHaveClass('is-hidden')
     expect(captured.barChart!.isDatasetVisible(0)).toBe(true)
     expect(captured.barChart!.isDatasetVisible(1)).toBe(true)
+  })
+
+  it('configures TokenProfileChart with independent non-zero y-axis, gap-breaking nulls, hollow in-progress point, and adaptive tick labels', () => {
+    const ratioMetric: TokenProfileMetric = {
+      key: 'outputInputRatio',
+      kind: 'percent',
+      color: '#3b82f6',
+      boundedPercent: false,
+      periodValue: 0.67,
+      periodExactRaw: null,
+      periodFormatted: '0.67%',
+      values: [null, 0.62, null, 0.71, 0.65],
+      bucketFormatted: [null, '0.62%', null, '0.71%', '0.65%'],
+    }
+    const avgMetric: TokenProfileMetric = {
+      key: 'avgTokensPerRequest',
+      kind: 'count',
+      color: '#7c3aed',
+      boundedPercent: false,
+      periodValue: 129032.26,
+      periodExactRaw: '129032',
+      periodFormatted: '129.03 K',
+      values: [null, 125000, null, 132000, 129000],
+      bucketFormatted: [null, '125.00 K', null, '132.00 K', '129.00 K'],
+    }
+
+    const { rerender } = render(
+      <TokenProfileChart
+        starts={['2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']}
+        partial={[false, false, false, false, true]}
+        metric={ratioMetric}
+        granularity="day"
+        animationKey="profile:day:t1"
+        visualKey="en"
+        label="Output / Input"
+        inProgressLabel="Today · In progress"
+        ariaLabel="Output / Input trend chart"
+      />,
+    )
+
+    const pctCall = captured.lineCalls.at(-1)!
+    expect(pctCall.data.labels).toEqual(['11-28', '11-29', '11-30', '12-01', '12-02*'])
+    const pctDataset = (pctCall.data.datasets as Array<{
+      data: (number | null)[]
+      spanGaps: boolean
+      pointRadius: number[]
+      pointBackgroundColor: string[]
+      pointBorderWidth: number[]
+    }>)[0]
+    expect(pctDataset.data).toEqual([null, 0.62, null, 0.71, 0.65])
+    expect(pctDataset.spanGaps).toBe(false)
+    // 空桶无点，进行中桶沿用弹窗折线的空心加粗圆点样式。
+    expect(pctDataset.pointRadius).toEqual([0, 2, 0, 2, 3.5])
+    expect(pctDataset.pointBackgroundColor[3]).toBe('#3b82f6')
+    expect(pctDataset.pointBackgroundColor[4]).toBe('#ffffff')
+    expect(pctDataset.pointBorderWidth[3]).toBe(1.5)
+    expect(pctDataset.pointBorderWidth[4]).toBe(2)
+
+    const pctY = (pctCall.options.scales as {
+      y: {
+        beginAtZero: boolean
+        ticks: { maxTicksLimit: number; callback: (v: number, i: number, ticks: { value: number }[]) => string }
+      }
+    }).y
+    expect(pctY.beginAtZero).toBe(false)
+    expect(pctY.ticks.maxTicksLimit).toBe(4)
+    const smallPctTicks = [0.6, 0.65, 0.7, 0.75].map((value) => ({ value }))
+    expect(smallPctTicks.map((t, i) => pctY.ticks.callback(t.value, i, smallPctTicks))).toEqual([
+      '0.6%',
+      '0.65%',
+      '0.7%',
+      '0.75%',
+    ])
+    expect(formatRatioAxisPercent(91.5, 0.5)).toBe('91.5%')
+    expect(formatRatioAxisPercent(40, 10)).toBe('40%')
+
+    const pctTooltip = (pctCall.options.plugins as {
+      tooltip: {
+        callbacks: {
+          title: (items: TooltipItem<'line'>[]) => string
+          label: (item: TooltipItem<'line'>) => string
+        }
+      }
+    }).tooltip
+    const partialItem = { dataIndex: 4, parsed: { y: 0.65 } } as TooltipItem<'line'>
+    const completeItem = { dataIndex: 1, parsed: { y: 0.62 } } as TooltipItem<'line'>
+    expect(pctTooltip.callbacks.title([partialItem])).toBe('2026-12-02 UTC · Today · In progress')
+    expect(pctTooltip.callbacks.title([completeItem])).toBe('2026-11-29 UTC')
+    expect(pctTooltip.callbacks.label(partialItem)).toBe(' Output / Input: 0.65%')
+
+    // 平均每次请求 Tokens 使用数量格式纵轴（例如 129K）与完整周标题。
+    rerender(
+      <TokenProfileChart
+        starts={['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']}
+        partial={[false, false, false, false, true]}
+        metric={avgMetric}
+        granularity="week"
+        animationKey="profile:week:t2"
+        visualKey="en"
+        label="Avg Tokens / Request"
+        inProgressLabel="This week · In progress"
+        ariaLabel="Avg Tokens / Request trend chart"
+      />,
+    )
+
+    const countCall = captured.lineCalls.at(-1)!
+    const countY = (countCall.options.scales as {
+      y: {
+        beginAtZero: boolean
+        ticks: { callback: (v: number, i: number, ticks: { value: number }[]) => string }
+      }
+    }).y
+    expect(countY.beginAtZero).toBe(false)
+    const countTicks = [125_000, 129_000, 133_000].map((value) => ({ value }))
+    expect(countTicks.map((t, i) => countY.ticks.callback(t.value, i, countTicks))).toEqual([
+      '125K',
+      '129K',
+      '133K',
+    ])
+    const countTooltip = (countCall.options.plugins as {
+      tooltip: {
+        callbacks: {
+          title: (items: TooltipItem<'line'>[]) => string
+          label: (item: TooltipItem<'line'>) => string
+        }
+      }
+    }).tooltip
+    const weekPartial = { dataIndex: 4, parsed: { y: 129000 } } as TooltipItem<'line'>
+    expect(countTooltip.callbacks.title([weekPartial])).toBe('2026-11-30 – 2026-12-06 UTC · This week · In progress')
+    expect(countTooltip.callbacks.label(weekPartial)).toBe(' Avg Tokens / Request: 129.00 K')
+
+    // 真实 Chart.js 实例验证：0.62%–0.71% 纵轴不强从 0 起步，且生成 3–4 个不重复刻度。
+    ensureInsightsChartsRegistered()
+    const pctCanvas = createStubCanvas()
+    const pctChart = new ChartJS(pctCanvas, {
+      type: 'line',
+      data: pctCall.data as { labels: string[]; datasets: { data: (number | null)[] }[] },
+      options: { ...(pctCall.options as ChartOptions<'line'>), responsive: false, maintainAspectRatio: false, animation: false },
+    })
+    try {
+      const yScale = pctChart.scales.y
+      const labels = yScale.ticks.map((t) => t.label).filter(Boolean)
+      expect(yScale.min).toBeGreaterThan(0)
+      expect(yScale.max).toBeLessThan(1)
+      expect(labels.length).toBeGreaterThanOrEqual(3)
+      expect(labels.length).toBeLessThanOrEqual(4)
+      expect(new Set(labels).size).toBe(labels.length)
+    } finally {
+      pctChart.destroy()
+    }
+  })
+
+  it('keeps bounded percent TokenProfileChart ticks within [0, 100] in Chart.js when data approaches 100% or 0%', () => {
+    ensureInsightsChartsRegistered()
+    const runBoundedChart = (values: (number | null)[], boundedPercent = true) => {
+      const metric: TokenProfileMetric = {
+        key: boundedPercent ? 'cacheHitRate' : 'outputInputRatio',
+        kind: 'percent',
+        color: '#10b981',
+        boundedPercent,
+        periodValue: values.at(-1) ?? null,
+        periodExactRaw: null,
+        periodFormatted: '—',
+        values,
+        bucketFormatted: values.map((v) => (v === null ? null : `${v}%`)),
+      }
+      const { unmount } = render(
+        <TokenProfileChart
+          starts={['2026-11-30', '2026-12-01', '2026-12-02']}
+          partial={[false, false, true]}
+          metric={metric}
+          granularity="day"
+          animationKey="profile:day:bounded"
+          visualKey="en"
+          label="Cache Hit Rate"
+          inProgressLabel="Today · In progress"
+          ariaLabel="Cache Hit Rate trend chart"
+        />,
+      )
+      const call = captured.lineCalls.at(-1)!
+      unmount()
+
+      const canvas = createStubCanvas()
+      const chart = new ChartJS(canvas, {
+        type: 'line',
+        data: call.data as { labels: string[]; datasets: { data: (number | null)[] }[] },
+        options: { ...(call.options as ChartOptions<'line'>), responsive: false, maintainAspectRatio: false, animation: false },
+      })
+      try {
+        return {
+          min: chart.scales.y.min,
+          max: chart.scales.y.max,
+          ticks: chart.scales.y.ticks.map((t) => t.value),
+        }
+      } finally {
+        chart.destroy()
+      }
+    }
+
+    for (const values of [
+      [90, 99, 100],
+      [98.5, 99.6, 100],
+      [100, 100, 100],
+      [0, 5, 10],
+      [0, 0, 0],
+    ]) {
+      const result = runBoundedChart(values, true)
+      expect(result.max).toBeLessThanOrEqual(100)
+      expect(Math.max(...result.ticks)).toBeLessThanOrEqual(100)
+      expect(result.min).toBeGreaterThanOrEqual(0)
+      expect(Math.min(...result.ticks)).toBeGreaterThanOrEqual(0)
+    }
+
+    // 非有界百分比（Output / Input）仍允许突破 100%。
+    const unbounded = runBoundedChart([95, 110, 130], false)
+    expect(unbounded.max).toBeGreaterThanOrEqual(130)
+    expect(unbounded.min).toBeGreaterThanOrEqual(0)
   })
 })

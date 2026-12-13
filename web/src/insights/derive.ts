@@ -1,12 +1,22 @@
-import { formatDuration, parseCurrencyCents } from '../formatMetrics'
+import { formatCount, formatCurrency, formatDuration, parseCurrencyCents } from '../formatMetrics'
 import type { Locale } from '../i18n'
 import type {
   ColumnarMetrics,
   InsightsRankBy,
+  MetricsSummary,
+  ModelDetailResponse,
   ModelsResponse,
   OverviewResponse,
 } from './api'
-import { OTHER_MODEL_COLOR, buildModelColorMap } from './palette'
+import {
+  OTHER_MODEL_COLOR,
+  TOKEN_PROFILE_COLORS,
+  TOKEN_SEGMENT_COLORS,
+  TOKEN_SEGMENT_ORDER,
+  buildModelColorMap,
+  type TokenProfileMetricKey,
+  type TokenSegmentKey,
+} from './palette'
 import { classifyModelVendor, formatVendorLabel, type VendorMeta } from './vendors'
 
 export type ValueMode = 'value' | 'percent'
@@ -677,4 +687,693 @@ export function sortRankingRows(
     return a.model.localeCompare(b.model, undefined, { sensitivity: 'base' })
   })
   return copy
+}
+
+export interface TokenCountsInput {
+  total_tokens: string | null | undefined
+  input_tokens: string | null | undefined
+  output_tokens: string | null | undefined
+  cache_read_tokens: string | null | undefined
+  cache_write_tokens: string | null | undefined
+  reasoning_tokens: string | null | undefined
+}
+
+export interface TokenBreakdown {
+  total: bigint
+  raw: Record<TokenSegmentKey, bigint>
+  percents: Record<TokenSegmentKey, number>
+}
+
+export type TokenProfileMetricKind = 'percent' | 'count'
+
+export interface TokenProfileMetric {
+  key: TokenProfileMetricKey
+  kind: TokenProfileMetricKind
+  color: string
+  /** 是否属于部分占整体型比例（受限于 [0, 100%] 纵轴上限）。 */
+  boundedPercent: boolean
+  /** 本期完整 UTC 日的计数先求和再相除；分母为 0 或无完整日数据时为 null。 */
+  periodValue: number | null
+  /** 仅用于 avgTokensPerRequest 悬停展示的数值串（大数缩写时为整数，未缩写时与卡片展示一致）。 */
+  periodExactRaw: string | null
+  /** 格式化后的本期数值展示文本；无数据时为 '—'。 */
+  periodFormatted: string
+  /** 每个桶独立计算的数值序列（含末尾进行中桶）；空桶或分母为 0 为 null。 */
+  values: (number | null)[]
+  /** 每个桶格式化后的提示框展示文本；空桶或分母为 0 为 null。 */
+  bucketFormatted: (string | null)[]
+}
+
+export interface TokenProfileData {
+  starts: string[]
+  partial: boolean[]
+  metrics: TokenProfileMetric[]
+  hasAnyData: boolean
+}
+
+export interface TokenCompositionDonutData {
+  totalRaw: string | null
+  slices: ShareSlice[]
+  hasAnyData: boolean
+}
+
+export interface TopCacheSaver {
+  model: string
+  color: string
+  rawValue: string
+  formatted: string
+  cents: bigint
+  sharePercent: number
+}
+
+export interface CacheSavingsSummary {
+  /** 未舍入累加后的精确十进制美元字符串；全部缺价、无模型或无任何正向节省时为 null。 */
+  totalRaw: string | null
+  /** 按花费格式舍入并格式化后的展示文本；全部算不了或无任何节省时为 '—'。 */
+  formatted: string
+  pricedCount: number
+  missingCount: number
+  topSavers: TopCacheSaver[]
+  hasModels: boolean
+}
+
+function clampNonNegativeBigInt(value: bigint): bigint {
+  return value > 0n ? value : 0n
+}
+
+// 用 BigInt 精确计算百分比（放大 1e8 保留 6 位小数），避免 > 2^53 计数精度损失且不吞掉小比例。
+function computeBigIntRatioPercent(
+  numerator: bigint,
+  denominator: bigint,
+  clamp100: boolean,
+): number | null {
+  if (denominator <= 0n) return null
+  if (numerator <= 0n) return 0
+  if (clamp100 && numerator >= denominator) return 100
+  const scaled = (numerator * 100_000_000n + denominator / 2n) / denominator
+  const value = Number(scaled) / 1_000_000
+  if (!Number.isFinite(value)) return clamp100 ? 100 : null
+  return clamp100 ? clampPercent(value) : Math.max(0, value)
+}
+
+function computeBigIntAverageCount(
+  numerator: bigint,
+  denominator: bigint,
+): { numeric: number; exactRaw: string; formatted: string } | null {
+  if (denominator <= 0n) return null
+  if (numerator <= 0n) {
+    return { numeric: 0, exactRaw: '0', formatted: '0' }
+  }
+  const roundedInt = (numerator + denominator / 2n) / denominator
+  const scaled2 = (numerator * 100n + denominator / 2n) / denominator
+  const numeric = Number(scaled2) / 100
+  if (!Number.isFinite(numeric)) return null
+  if (roundedInt >= 1000n) {
+    const exactRaw = roundedInt.toString()
+    return {
+      numeric,
+      exactRaw,
+      formatted: formatCount(exactRaw),
+    }
+  }
+  if (numerator % denominator === 0n) {
+    const exact = (numerator / denominator).toString()
+    return { numeric, exactRaw: exact, formatted: exact }
+  }
+  const formatted = numeric < 10 ? Number(numeric.toFixed(2)).toString() : roundedInt.toString()
+  return {
+    numeric,
+    exactRaw: formatted,
+    formatted,
+  }
+}
+
+export function formatAdaptivePercent(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '—'
+  if (value === 0) return '0.0%'
+  const abs = Math.abs(value)
+  if (abs >= 10) return `${value.toFixed(1)}%`
+  if (abs >= 0.01) return `${value.toFixed(2)}%`
+  if (abs >= 0.001) return `${value.toFixed(3)}%`
+  return '<0.001%'
+}
+
+interface TokenProfileMetricSpec {
+  key: TokenProfileMetricKey
+  kind: TokenProfileMetricKind
+  boundedPercent: boolean
+  numeratorField: keyof Pick<
+    ColumnarMetrics,
+    'cache_read_tokens' | 'total_tokens' | 'output_tokens' | 'reasoning_tokens'
+  >
+  denominatorField: keyof Pick<
+    ColumnarMetrics,
+    'input_tokens' | 'request_count' | 'output_tokens'
+  >
+}
+
+const TOKEN_PROFILE_SPECS: readonly TokenProfileMetricSpec[] = [
+  {
+    key: 'cacheHitRate',
+    kind: 'percent',
+    boundedPercent: true,
+    numeratorField: 'cache_read_tokens',
+    denominatorField: 'input_tokens',
+  },
+  {
+    key: 'avgTokensPerRequest',
+    kind: 'count',
+    boundedPercent: false,
+    numeratorField: 'total_tokens',
+    denominatorField: 'request_count',
+  },
+  {
+    key: 'outputInputRatio',
+    kind: 'percent',
+    boundedPercent: false,
+    numeratorField: 'output_tokens',
+    denominatorField: 'input_tokens',
+  },
+  {
+    key: 'reasoningOutputRatio',
+    kind: 'percent',
+    boundedPercent: true,
+    numeratorField: 'reasoning_tokens',
+    denominatorField: 'output_tokens',
+  },
+] as const
+
+export function deriveTokenProfile(models: ModelsResponse | null): TokenProfileData {
+  if (!models || models.starts.length === 0) {
+    return {
+      starts: [],
+      partial: [],
+      metrics: TOKEN_PROFILE_SPECS.map((spec) => ({
+        key: spec.key,
+        kind: spec.kind,
+        color: TOKEN_PROFILE_COLORS[spec.key],
+        boundedPercent: spec.boundedPercent,
+        periodValue: null,
+        periodExactRaw: null,
+        periodFormatted: '—',
+        values: [],
+        bucketFormatted: [],
+      })),
+      hasAnyData: false,
+    }
+  }
+
+  const len = models.starts.length
+  const { total } = models
+
+  const metrics: TokenProfileMetric[] = TOKEN_PROFILE_SPECS.map((spec) => {
+    const numArr = total[spec.numeratorField]
+    const denArr = total[spec.denominatorField]
+    const values = new Array<number | null>(len).fill(null)
+    const bucketFormatted = new Array<string | null>(len).fill(null)
+    // 周视图的进行中桶也包含已结束的日子。本期值用截至昨天的模型汇总，趋势仍用含今天的桶。
+    let periodNum = 0n
+    let periodDen = 0n
+    for (const { current } of models.models) {
+      const num = parseBigInt(current[spec.numeratorField])
+      const den = parseBigInt(current[spec.denominatorField])
+      if (num === null || den === null) continue
+      periodNum += num
+      periodDen += den
+    }
+
+    for (let i = 0; i < len; i++) {
+      const num = parseBigInt(numArr[i])
+      const den = parseBigInt(denArr[i])
+      if (num === null || den === null || den <= 0n) {
+        continue
+      }
+      if (spec.kind === 'percent') {
+        const pct = computeBigIntRatioPercent(num, den, spec.boundedPercent)
+        values[i] = pct
+        bucketFormatted[i] = pct !== null ? formatAdaptivePercent(pct) : null
+      } else {
+        const avg = computeBigIntAverageCount(num, den)
+        if (avg) {
+          values[i] = avg.numeric
+          bucketFormatted[i] = avg.formatted
+        }
+      }
+    }
+
+    if (spec.kind === 'percent') {
+      const periodValue = computeBigIntRatioPercent(periodNum, periodDen, spec.boundedPercent)
+      return {
+        key: spec.key,
+        kind: spec.kind,
+        color: TOKEN_PROFILE_COLORS[spec.key],
+        boundedPercent: spec.boundedPercent,
+        periodValue,
+        periodExactRaw: null,
+        periodFormatted: formatAdaptivePercent(periodValue),
+        values,
+        bucketFormatted,
+      }
+    }
+
+    const periodAvg = computeBigIntAverageCount(periodNum, periodDen)
+    return {
+      key: spec.key,
+      kind: spec.kind,
+      color: TOKEN_PROFILE_COLORS[spec.key],
+      boundedPercent: spec.boundedPercent,
+      periodValue: periodAvg?.numeric ?? null,
+      periodExactRaw: periodAvg?.exactRaw ?? null,
+      periodFormatted: periodAvg?.formatted ?? '—',
+      values,
+      bucketFormatted,
+    }
+  })
+
+  const hasAnyData = metrics.some((metric) => metric.values.some((v) => v !== null))
+
+  return {
+    starts: models.starts,
+    partial: models.partial,
+    metrics,
+    hasAnyData,
+  }
+}
+
+// 模型详情环形图使用的 6 段 Token 构成 BigInt 计算：
+// output_tokens 已包含推理量，因此非推理输出 = output - reasoning；
+// 负数差值（接口数据异常时）按 0 处理，分母默认为 total_tokens。
+export function computeTokenBreakdown(counts: TokenCountsInput | null | undefined): TokenBreakdown | null {
+  if (!counts) return null
+  const total = parseBigInt(counts.total_tokens)
+  if (total === null || total <= 0n) return null
+
+  const input = parseBigInt(counts.input_tokens) ?? 0n
+  const output = parseBigInt(counts.output_tokens) ?? 0n
+  const cacheRead = parseBigInt(counts.cache_read_tokens) ?? 0n
+  const cacheWrite = parseBigInt(counts.cache_write_tokens) ?? 0n
+  const reasoning = parseBigInt(counts.reasoning_tokens) ?? 0n
+
+  const raw: Record<TokenSegmentKey, bigint> = {
+    uncachedInput: clampNonNegativeBigInt(input - cacheRead - cacheWrite),
+    cacheRead: clampNonNegativeBigInt(cacheRead),
+    cacheWrite: clampNonNegativeBigInt(cacheWrite),
+    nonReasoningOutput: clampNonNegativeBigInt(output - reasoning),
+    reasoning: clampNonNegativeBigInt(reasoning),
+    other: clampNonNegativeBigInt(total - input - output),
+  }
+
+  // 正常数据满足 partsSum === total；异常负差值被截断为 0 导致分项之和大于 total 时，以 partsSum 归一化避免百分比溢出。
+  let partsSum = 0n
+  for (const key of TOKEN_SEGMENT_ORDER) {
+    partsSum += raw[key]
+  }
+  const denom = partsSum > total ? partsSum : total
+
+  const percents = {} as Record<TokenSegmentKey, number>
+  for (const key of TOKEN_SEGMENT_ORDER) {
+    percents[key] = computeExactRatioPercent(raw[key], denom)
+  }
+
+  return { total, raw, percents }
+}
+
+export function deriveTokenCompositionDonut(
+  summary: MetricsSummary | null | undefined,
+  segmentLabels: Record<TokenSegmentKey, string>,
+): TokenCompositionDonutData {
+  const breakdown = computeTokenBreakdown(summary)
+  if (!breakdown) {
+    return { totalRaw: null, slices: [], hasAnyData: false }
+  }
+
+  const slices: ShareSlice[] = []
+  for (const key of TOKEN_SEGMENT_ORDER) {
+    const count = breakdown.raw[key]
+    if (count <= 0n) continue
+    slices.push({
+      key,
+      label: segmentLabels[key],
+      color: TOKEN_SEGMENT_COLORS[key],
+      isOther: key === 'other',
+      rawValue: count.toString(),
+      numericValue: breakdown.percents[key],
+      sharePercent: breakdown.percents[key],
+    })
+  }
+
+  return {
+    totalRaw: breakdown.total.toString(),
+    slices,
+    hasAnyData: slices.length > 0,
+  }
+}
+
+interface ExactDecimal {
+  value: bigint
+  scale: number
+}
+
+function parseSignedDecimal(raw: string | null | undefined): ExactDecimal | null {
+  if (!raw) return null
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(raw.trim())
+  if (!match) return null
+  const negative = match[1] === '-'
+  const whole = match[2]
+  const frac = match[3] ?? ''
+  const digits = BigInt(whole + frac)
+  return {
+    value: negative ? -digits : digits,
+    scale: frac.length,
+  }
+}
+
+export function formatSignedCurrency(raw: string): string {
+  const parsed = parseSignedDecimal(raw)
+  if (!parsed) return raw
+  const negative = parsed.value < 0n
+  const abs = negative ? -parsed.value : parsed.value
+  let absCents: bigint
+  if (parsed.scale === 2) {
+    absCents = abs
+  } else if (parsed.scale < 2) {
+    absCents = abs * (10n ** BigInt(2 - parsed.scale))
+  } else {
+    const divisor = 10n ** BigInt(parsed.scale - 2)
+    absCents = (abs + divisor / 2n) / divisor
+  }
+  if (absCents === 0n) return formatCurrency('0.00')
+  const formatted = formatCurrency(formatCentsToDecimal(absCents))
+  return negative ? `-${formatted}` : formatted
+}
+
+function exactDecimalToSignedCents(dec: ExactDecimal): bigint {
+  const negative = dec.value < 0n
+  const abs = negative ? -dec.value : dec.value
+  let absCents: bigint
+  if (dec.scale === 2) {
+    absCents = abs
+  } else if (dec.scale < 2) {
+    absCents = abs * (10n ** BigInt(2 - dec.scale))
+  } else {
+    const divisor = 10n ** BigInt(dec.scale - 2)
+    absCents = (abs + divisor / 2n) / divisor
+  }
+  return negative ? -absCents : absCents
+}
+
+// 未舍入累加各模型的 cache_savings（按最高小数位对齐后用 BigInt 求和），
+// 同时以美分 BigInt 统计正向节省排名前 5 的模型及占全部可算节省模型的百分比。
+export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheSavingsSummary {
+  if (!models || models.models.length === 0) {
+    return {
+      totalRaw: null,
+      formatted: '—',
+      pricedCount: 0,
+      missingCount: 0,
+      topSavers: [],
+      hasModels: false,
+    }
+  }
+
+  const colorMap = buildModelColorMap(models.series.map((s) => s.model))
+  const parsedSavings: ExactDecimal[] = []
+  const positiveCandidates: Array<{
+    model: string
+    rawValue: string
+    cents: bigint
+  }> = []
+  let missingCount = 0
+  let totalPricedCents = 0n
+
+  for (const item of models.models) {
+    const parsed = parseSignedDecimal(item.cache_savings)
+    if (parsed === null) {
+      missingCount += 1
+      continue
+    }
+    parsedSavings.push(parsed)
+    const cents = exactDecimalToSignedCents(parsed)
+    totalPricedCents += cents
+    if (cents > 0n && item.cache_savings !== null) {
+      positiveCandidates.push({
+        model: item.model,
+        rawValue: item.cache_savings,
+        cents,
+      })
+    }
+  }
+
+  if (parsedSavings.length === 0) {
+    return {
+      totalRaw: null,
+      formatted: '—',
+      pricedCount: 0,
+      missingCount,
+      topSavers: [],
+      hasModels: true,
+    }
+  }
+
+  let maxScale = 2
+  for (const dec of parsedSavings) {
+    if (dec.scale > maxScale) maxScale = dec.scale
+  }
+
+  let sum = 0n
+  for (const dec of parsedSavings) {
+    const shift = maxScale - dec.scale
+    sum += shift === 0 ? dec.value : dec.value * (10n ** BigInt(shift))
+  }
+
+  // 全部可计价模型没有任何正向节省时，走空态（显示「—」，不展示列表）。
+  if (sum <= 0n) {
+    return {
+      totalRaw: null,
+      formatted: '—',
+      pricedCount: parsedSavings.length,
+      missingCount,
+      topSavers: [],
+      hasModels: true,
+    }
+  }
+
+  const factor = 10n ** BigInt(maxScale)
+  const whole = sum / factor
+  let frac = (sum % factor).toString().padStart(maxScale, '0')
+  while (frac.length > 2 && frac.endsWith('0')) {
+    frac = frac.slice(0, -1)
+  }
+  const totalRaw = `${whole.toString()}.${frac}`
+
+  positiveCandidates.sort((a, b) => {
+    if (a.cents !== b.cents) return b.cents > a.cents ? 1 : -1
+    return a.model.localeCompare(b.model, undefined, { sensitivity: 'base' })
+  })
+
+  const topSavers: TopCacheSaver[] = totalPricedCents > 0n
+    ? positiveCandidates.slice(0, 5).map((item) => ({
+      model: item.model,
+      color: colorMap.get(item.model) ?? OTHER_MODEL_COLOR,
+      rawValue: item.rawValue,
+      formatted: formatCurrency(item.rawValue),
+      cents: item.cents,
+      sharePercent: computeExactRatioPercent(item.cents, totalPricedCents),
+    }))
+    : []
+
+  return {
+    totalRaw,
+    formatted: formatSignedCurrency(totalRaw),
+    pricedCount: parsedSavings.length,
+    missingCount,
+    topSavers,
+    hasModels: true,
+  }
+}
+
+export function computeNumberDeltaPercent(
+  current: number | null,
+  previous: number | null,
+): number | null {
+  if (
+    current === null
+    || previous === null
+    || !Number.isFinite(current)
+    || !Number.isFinite(previous)
+    || previous <= 0
+  ) {
+    return null
+  }
+  return Math.round(((current - previous) / previous) * 1000) / 10
+}
+
+export interface ModelDetailKpiItem {
+  id: 'tokens' | 'requests' | 'successRate' | 'ttft' | 'latency' | 'cost'
+  formatted: string
+  exactRaw: string | null
+  exactKind?: 'count' | 'currency' | 'durationMs'
+  exactMs?: number | null
+  delta: number | null
+  deltaUnit: '%' | 'pp'
+  lowerIsBetter: boolean
+}
+
+export interface ModelDetailTokensSeries {
+  starts: string[]
+  partial: boolean[]
+  values: (number | null)[]
+  rawValues: (string | null)[]
+  hasAnyData: boolean
+}
+
+export interface ModelDetailLatencySeries {
+  starts: string[]
+  partial: boolean[]
+  ttftValues: (number | null)[]
+  latencyValues: (number | null)[]
+  hasAnyData: boolean
+}
+
+export interface ModelDetailSuccessRateSeries {
+  starts: string[]
+  partial: boolean[]
+  values: (number | null)[]
+  successRaw: (string | null)[]
+  requestRaw: (string | null)[]
+  hasAnyData: boolean
+}
+
+export interface ModelDetailDerived {
+  hasPrevious: boolean
+  kpis: ModelDetailKpiItem[]
+  tokensChart: ModelDetailTokensSeries
+  latencyChart: ModelDetailLatencySeries
+  successRateChart: ModelDetailSuccessRateSeries
+  compositionDonut: TokenCompositionDonutData
+}
+
+export function deriveModelDetailData(
+  detail: ModelDetailResponse | null,
+  segmentLabels: Record<TokenSegmentKey, string>,
+): ModelDetailDerived | null {
+  if (!detail) return null
+  const { current, previous, buckets, starts, partial } = detail
+  const hasPrevious = previous !== null
+
+  const curTokens = parseBigInt(current.total_tokens)
+  const prevTokens = previous ? parseBigInt(previous.total_tokens) : null
+  const curRequests = parseBigInt(current.request_count)
+  const prevRequests = previous ? parseBigInt(previous.request_count) : null
+  const curSuccessRate = computeSuccessRate(current.success_count, current.request_count)
+  const prevSuccessRate = previous
+    ? computeSuccessRate(previous.success_count, previous.request_count)
+    : null
+  const curTtft = computeAverageMs(current.ttft_sum_ms, current.ttft_samples)
+  const prevTtft = previous ? computeAverageMs(previous.ttft_sum_ms, previous.ttft_samples) : null
+  const curLatency = computeAverageMs(current.latency_sum_ms, current.latency_samples)
+  const prevLatency = previous
+    ? computeAverageMs(previous.latency_sum_ms, previous.latency_samples)
+    : null
+
+  // 顺序与页面顶部 KPI 一致：Tokens、估算花费在前，其余按请求、成功率、TTFT、延迟。
+  const kpis: ModelDetailKpiItem[] = [
+    {
+      id: 'tokens',
+      formatted: formatCount(current.total_tokens),
+      exactRaw: current.total_tokens,
+      exactKind: 'count',
+      delta: hasPrevious ? computeBigIntDeltaPercent(curTokens, prevTokens) : null,
+      deltaUnit: '%',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'cost',
+      formatted: detail.cost !== null ? formatCurrency(detail.cost) : '—',
+      exactRaw: detail.cost,
+      exactKind: 'currency',
+      delta: null,
+      deltaUnit: '%',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'requests',
+      formatted: formatCount(current.request_count),
+      exactRaw: current.request_count,
+      exactKind: 'count',
+      delta: hasPrevious ? computeBigIntDeltaPercent(curRequests, prevRequests) : null,
+      deltaUnit: '%',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'successRate',
+      formatted: formatPercent(curSuccessRate, 2),
+      exactRaw: null,
+      delta: hasPrevious ? computePointsDelta(curSuccessRate, prevSuccessRate) : null,
+      deltaUnit: 'pp',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'ttft',
+      formatted: formatDurationMs(curTtft),
+      exactRaw: null,
+      exactKind: 'durationMs',
+      exactMs: curTtft,
+      delta: hasPrevious ? computeNumberDeltaPercent(curTtft, prevTtft) : null,
+      deltaUnit: '%',
+      lowerIsBetter: true,
+    },
+    {
+      id: 'latency',
+      formatted: formatDurationMs(curLatency),
+      exactRaw: null,
+      exactKind: 'durationMs',
+      exactMs: curLatency,
+      delta: hasPrevious ? computeNumberDeltaPercent(curLatency, prevLatency) : null,
+      deltaUnit: '%',
+      lowerIsBetter: true,
+    },
+  ]
+
+  const tokenValues = buckets.total_tokens.map((val) => {
+    const parsed = parseDecimal(val)
+    return parsed !== null && parsed > 0 ? parsed : val === '0' ? 0 : null
+  })
+  const ttftValues = starts.map((_, idx) =>
+    computeAverageMs(buckets.ttft_sum_ms[idx], buckets.ttft_samples[idx]),
+  )
+  const latencyValues = starts.map((_, idx) =>
+    computeAverageMs(buckets.latency_sum_ms[idx], buckets.latency_samples[idx]),
+  )
+  const successValues = starts.map((_, idx) =>
+    computeSuccessRate(buckets.success_count[idx], buckets.request_count[idx]),
+  )
+
+  return {
+    hasPrevious,
+    kpis,
+    tokensChart: {
+      starts,
+      partial,
+      values: tokenValues,
+      rawValues: buckets.total_tokens,
+      hasAnyData: tokenValues.some((val) => val !== null && val > 0),
+    },
+    latencyChart: {
+      starts,
+      partial,
+      ttftValues,
+      latencyValues,
+      hasAnyData: ttftValues.some((val) => val !== null) || latencyValues.some((val) => val !== null),
+    },
+    successRateChart: {
+      starts,
+      partial,
+      values: successValues,
+      successRaw: buckets.success_count,
+      requestRaw: buckets.request_count,
+      hasAnyData: successValues.some((val) => val !== null),
+    },
+    compositionDonut: deriveTokenCompositionDonut(current, segmentLabels),
+  }
 }
