@@ -1273,6 +1273,7 @@ export function deriveModelDetailData(
     ? computeAverageMs(previous.latency_sum_ms, previous.latency_samples)
     : null
 
+  // 顺序与页面顶部 KPI 一致：Tokens、估算花费在前，其余按请求、成功率、TTFT、延迟。
   const kpis: ModelDetailKpiItem[] = [
     {
       id: 'tokens',
@@ -1280,6 +1281,15 @@ export function deriveModelDetailData(
       exactRaw: current.total_tokens,
       exactKind: 'count',
       delta: hasPrevious ? computeBigIntDeltaPercent(curTokens, prevTokens) : null,
+      deltaUnit: '%',
+      lowerIsBetter: false,
+    },
+    {
+      id: 'cost',
+      formatted: detail.cost !== null ? formatCurrency(detail.cost) : '—',
+      exactRaw: detail.cost,
+      exactKind: 'currency',
+      delta: null,
       deltaUnit: '%',
       lowerIsBetter: false,
     },
@@ -1319,15 +1329,6 @@ export function deriveModelDetailData(
       delta: hasPrevious ? computeNumberDeltaPercent(curLatency, prevLatency) : null,
       deltaUnit: '%',
       lowerIsBetter: true,
-    },
-    {
-      id: 'cost',
-      formatted: detail.cost !== null ? formatCurrency(detail.cost) : '—',
-      exactRaw: detail.cost,
-      exactKind: 'currency',
-      delta: null,
-      deltaUnit: '%',
-      lowerIsBetter: false,
     },
   ]
 

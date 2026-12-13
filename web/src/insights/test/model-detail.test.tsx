@@ -321,6 +321,14 @@ describe('Insights ModelDetailDialog', () => {
     expect(within(kpiRegion.querySelector('[data-detail-kpi="latency"]') as HTMLElement).getByText('940 ms')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="latency"]') as HTMLElement).getByText('-6.0%')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="cost"]') as HTMLElement).getByText('$60.00')).toBeVisible()
+    // 与页面顶部 KPI 一致：Tokens、估算花费在最前。
+    expect(
+      Array.from(kpiRegion.querySelectorAll('[data-detail-kpi]')).map((el) => el.getAttribute('data-detail-kpi')),
+    ).toEqual(['tokens', 'cost', 'requests', 'successRate', 'ttft', 'latency'])
+    // 读屏摘要按指标 id 取值，不受 KPI 展示顺序影响。
+    const srTexts = Array.from(dialog.querySelectorAll('.sr-only')).map((el) => el.textContent ?? '')
+    expect(srTexts.some((text) => text.includes('188 ms') && text.includes('940 ms'))).toBe(true)
+    expect(srTexts.some((text) => text.includes('98.00%'))).toBe(true)
 
     // 4 张图表 + 读屏摘要全部渲染。
     expect(within(dialog).getByLabelText('model-alpha tokens bar chart')).toBeVisible()

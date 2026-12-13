@@ -128,6 +128,9 @@ export function ModelDetailDialog({
     () => deriveModelDetailData(detail, segmentLabels),
     [detail, segmentLabels],
   )
+  // 按指标 id 取 KPI 文本，避免 KPI 展示顺序调整后读屏摘要取错指标。
+  const kpiText = (id: ModelDetailKpiItem['id']): string =>
+    derived?.kpis.find((item) => item.id === id)?.formatted ?? '—'
 
   const displayModel = detail?.model ?? model
   const vendor = useMemo(() => classifyModelVendor(displayModel), [displayModel])
@@ -335,7 +338,7 @@ export function ModelDetailDialog({
                   <p className="sr-only">
                     {m.insights.modelDialogTokensSummary(
                       displayModel,
-                      derived.kpis[0].formatted,
+                      kpiText('tokens'),
                       derived.tokensChart.hasAnyData,
                     )}
                   </p>
@@ -365,7 +368,7 @@ export function ModelDetailDialog({
                   <p className="sr-only">
                     {m.insights.modelDialogCompositionSummary(
                       displayModel,
-                      derived.kpis[0].formatted,
+                      kpiText('tokens'),
                       topCompositionSlice?.label ?? null,
                     )}
                   </p>
@@ -422,8 +425,8 @@ export function ModelDetailDialog({
                   <p className="sr-only">
                     {m.insights.modelDialogLatencySummary(
                       displayModel,
-                      derived.kpis[3].formatted,
-                      derived.kpis[4].formatted,
+                      kpiText('ttft'),
+                      kpiText('latency'),
                       derived.latencyChart.hasAnyData,
                     )}
                   </p>
@@ -459,7 +462,7 @@ export function ModelDetailDialog({
                   <p className="sr-only">
                     {m.insights.modelDialogSuccessSummary(
                       displayModel,
-                      derived.kpis[2].formatted,
+                      kpiText('successRate'),
                       derived.successRateChart.hasAnyData,
                     )}
                   </p>

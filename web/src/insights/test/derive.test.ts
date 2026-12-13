@@ -1034,6 +1034,7 @@ describe('insights derive calculations', () => {
 
     const derived = deriveModelDetailData(detail, labels)!
     expect(derived.hasPrevious).toBe(true)
+    expect(derived.kpis.map((item) => item.id)).toEqual(['tokens', 'cost', 'requests', 'successRate', 'ttft', 'latency'])
     const byId = new Map(derived.kpis.map((item) => [item.id, item]))
     expect(byId.get('tokens')).toMatchObject({ formatted: '10.00 K', delta: 100, deltaUnit: '%' })
     expect(byId.get('requests')).toMatchObject({ formatted: '20', delta: 100, deltaUnit: '%' })
