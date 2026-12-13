@@ -1133,6 +1133,7 @@
 
 .insights-top-savers {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
@@ -1153,6 +1154,11 @@
   flex-direction: column;
   gap: 11px;
   min-width: 0;
+}
+
+.insights-top-savers-list--spread {
+  flex: 1 1 auto;
+  justify-content: space-between;
 }
 
 .insights-top-saver-item {

@@ -461,6 +461,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     const savingsCard = profileSection.querySelector('.insights-savings-card') as HTMLElement
     expect(within(savingsCard).getByText('Top savers')).toBeVisible()
+    // 条目较少时保持紧凑，不拉开行间距。
+    expect(savingsCard.querySelector('.insights-top-savers-list')).not.toHaveClass('insights-top-savers-list--spread')
     // 「花费按当前目录估算」只在排行表右上角保留一处。
     expect(within(savingsCard).queryByText('Costs estimated from current catalog')).not.toBeInTheDocument()
     // 底部三行已删除。
@@ -1365,6 +1367,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     const topItems = within(pricedCard).getAllByRole('listitem')
     expect(topItems).toHaveLength(5)
+    // 5 个条目时行间距拉开，填满与左侧等高的卡片。
+    expect(pricedCard.querySelector('.insights-top-savers-list')).toHaveClass('insights-top-savers-list--spread')
     expect(topItems.map((el) => el.querySelector('.insights-top-saver-name')?.textContent)).toEqual([
       'model-s2',
       'model-s1',

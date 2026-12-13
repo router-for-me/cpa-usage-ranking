@@ -252,7 +252,10 @@ export const TokenProfileSection = memo(function TokenProfileSection({
             {savings.topSavers.length > 0 && (
               <div className="insights-top-savers">
                 <h3 className="insights-top-savers-title">{m.insights.savingsTopSaversTitle}</h3>
-                <ol className="insights-top-savers-list">
+                {/* 4 个及以上时把行间距拉开，填满与左侧 ⑥ 等高的卡片；条目较少时保持紧凑。 */}
+                <ol
+                  className={`insights-top-savers-list${savings.topSavers.length >= 4 ? ' insights-top-savers-list--spread' : ''}`}
+                >
                   {savings.topSavers.map((item) => (
                     <li key={item.model} className="insights-top-saver-item">
                       <div className="insights-top-saver-row">
