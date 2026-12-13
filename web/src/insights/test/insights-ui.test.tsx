@@ -1509,4 +1509,44 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     fireEvent.click(hintBtn)
     expect(tooltip).not.toHaveClass('is-open')
   })
+
+  it.each([
+    ['9', '2', '4.5', '4.5'],
+    ['524', '1', '524', '524'],
+    ['129258', '1', '129.26 K', '129,258'],
+  ] as const)(
+    'matches Avg Tokens / Request card text and hover title for %s tokens / %s requests',
+    async (totalTokens, requestCount, expectedText, expectedTitle) => {
+      const fixture = makeModelsFixture('day', 'tokens')
+      fixture.starts = ['2026-12-01', '2026-12-02']
+      fixture.partial = [false, true]
+      fixture.final = [false, false]
+      fixture.total = makeColumnar(2, {
+        total_tokens: [totalTokens, '0'],
+        request_count: [requestCount, '0'],
+      })
+      fixture.series = []
+      fixture.other = makeColumnar(2)
+
+      vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/v1/admin/session')) {
+          return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+        }
+        if (url.includes('/v1/insights/overview')) {
+          return Promise.resolve(jsonResponse(makeOverviewFixture()))
+        }
+        return Promise.resolve(jsonResponse(fixture))
+      }))
+
+      renderInsights()
+      const profileHeading = await screen.findByRole('heading', { name: 'Token Profile' })
+      const profileCard = profileHeading.closest('.insights-profile-card') as HTMLElement
+      await within(profileCard).findByText(expectedText)
+      const avgTile = profileCard.querySelector('[data-profile-metric="avgTokensPerRequest"]') as HTMLElement
+      const valueEl = avgTile.querySelector('.insights-profile-value') as HTMLElement
+      expect(valueEl).toHaveTextContent(expectedText)
+      expect(valueEl).toHaveAttribute('title', expectedTitle)
+    },
+  )
 })

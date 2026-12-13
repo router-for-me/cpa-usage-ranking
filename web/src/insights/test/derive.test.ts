@@ -758,6 +758,48 @@ describe('insights derive calculations', () => {
     expect(formatAdaptivePercent(125.4)).toBe('125.4%')
   })
 
+  it('matches avgTokensPerRequest hover raw value to unformatted card values below 1000 and expands abbreviated counts', () => {
+    const makeSingleDay = (totalTokens: string, requestCount: string): ModelsResponse => ({
+      generated_at: '2026-12-02T12:00:00Z',
+      today: '2026-12-02',
+      data_since: '2026-12-01',
+      cost_basis: 'current_catalog',
+      granularity: 'day',
+      top: '10',
+      rank_by: 'tokens',
+      starts: ['2026-12-01'],
+      partial: [false],
+      final: [false],
+      total: makeColumnar(1, {
+        total_tokens: [totalTokens],
+        request_count: [requestCount],
+      }),
+      series: [],
+      other: null,
+      models: [],
+    })
+
+    const getAvg = (totalTokens: string, requestCount: string) =>
+      deriveTokenProfile(makeSingleDay(totalTokens, requestCount)).metrics.find(
+        (m) => m.key === 'avgTokensPerRequest',
+      )!
+
+    // 9 Tokens / 2 次请求：卡片和悬停均为 4.5（不再把悬停四舍五入成 5）。
+    const fractional = getAvg('9', '2')
+    expect(fractional.periodFormatted).toBe('4.5')
+    expect(fractional.periodExactRaw).toBe('4.5')
+
+    // 524（小于 1000 未缩写）：卡片和悬停均为 524。
+    const smallInt = getAvg('524', '1')
+    expect(smallInt.periodFormatted).toBe('524')
+    expect(smallInt.periodExactRaw).toBe('524')
+
+    // 129,258（大数缩写）：卡片显示 129.26 K，悬停原始值保留精确整数 129258。
+    const large = getAvg('129258', '1')
+    expect(large.periodFormatted).toBe('129.26 K')
+    expect(large.periodExactRaw).toBe('129258')
+  })
+
   it('aggregates cache savings without intermediate rounding, tracks missing cache pricing, and renders dash when none are priced', () => {
     const baseModels: ModelsResponse = {
       generated_at: '2026-12-02T12:00:00Z',

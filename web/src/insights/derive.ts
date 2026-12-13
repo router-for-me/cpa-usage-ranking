@@ -714,7 +714,7 @@ export interface TokenProfileMetric {
   boundedPercent: boolean
   /** 仅由完整桶先求和后相除得到的本期数值；分母为 0 或无完整桶数据时为 null。 */
   periodValue: number | null
-  /** 仅用于 avgTokensPerRequest 悬停精确整数展示的 BigInt 十进制串。 */
+  /** 仅用于 avgTokensPerRequest 悬停展示的数值串（大数缩写时为整数，未缩写时与卡片展示一致）。 */
   periodExactRaw: string | null
   /** 格式化后的本期数值展示文本；无数据时为 '—'。 */
   periodFormatted: string
@@ -803,7 +803,7 @@ function computeBigIntAverageCount(
   const formatted = numeric < 10 ? Number(numeric.toFixed(2)).toString() : roundedInt.toString()
   return {
     numeric,
-    exactRaw: roundedInt > 0n ? roundedInt.toString() : formatted,
+    exactRaw: formatted,
     formatted,
   }
 }
