@@ -618,4 +618,89 @@ describe('Insights ModelDetailDialog', () => {
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
     expect(weekModelsCalls).toBe(modelsCallsBeforeRetry)
   })
+
+  it('moves focus to the active granularity button when the opened row folds below top 10, and restores focus to expanded rows beyond top 10', async () => {
+    const names = Array.from({ length: 15 }, (_, idx) => `model-${String(idx + 1).padStart(2, '0')}`)
+
+    const makeRankedList = (granularity: 'day' | 'week'): ModelsResponse => {
+      // day 视图中 model-01 排第 1；week 视图中倒序，model-01 仍在列表内但排第 15（收起态被折叠）。
+      const ordered = granularity === 'day' ? names : [...names].reverse()
+      const base = makeModelsFixture(granularity, ordered)
+      return {
+        ...base,
+        models: ordered.map((name, idx) => ({
+          ...base.models[idx],
+          model: name,
+          current: makeSummary({
+            total_tokens: String((ordered.length - idx) * 100_000),
+            input_tokens: String((ordered.length - idx) * 60_000),
+            output_tokens: String((ordered.length - idx) * 40_000),
+            request_count: String((ordered.length - idx) * 10),
+            success_count: String((ordered.length - idx) * 10),
+          }),
+        })),
+      }
+    }
+
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models/')) {
+        const parsed = new URL(url, 'http://localhost')
+        const modelName = decodeURIComponent(parsed.pathname.slice('/v1/insights/models/'.length))
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeModelDetailFixture(modelName, gran)))
+      }
+      if (url.includes('/v1/insights/models')) {
+        const parsed = new URL(url, 'http://localhost')
+        const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
+        return Promise.resolve(jsonResponse(makeRankedList(gran)))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    const user = userEvent.setup()
+    render(
+      <SessionProvider>
+        <InsightsApp />
+      </SessionProvider>,
+    )
+
+    const rankingTable = await screen.findByRole('table')
+    const rankingCard = rankingTable.closest('.insights-ranking-card') as HTMLElement
+
+    // 默认收起态点击前 10 中的 model-01 打开详情弹窗。
+    await user.click(within(rankingTable).getByRole('button', { name: 'Inspect model-01 details' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Complete days · Last 30 days vs. prior 30 days')).toBeVisible()
+
+    // 在弹窗内切换到 All（week），model-01 仍在 15 个模型中但掉出前 10 被折叠。
+    await user.click(within(dialog).getByRole('button', { name: 'All' }))
+    await waitFor(() => {
+      expect(within(rankingTable).queryByRole('button', { name: 'Inspect model-01 details' })).not.toBeInTheDocument()
+    })
+    expect(within(rankingCard).getByText('15 models · Complete days')).toBeVisible()
+
+    // 关闭弹窗后，焦点应回到页面当前选中的粒度按钮（All）。
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
+    const pageAllBtn = within(pageGranularityGroup).getByRole('button', { name: 'All' })
+    expect(pageAllBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(pageAllBtn).toHaveFocus()
+
+    // 展开排行表后点击第 15 行的 model-01，关闭弹窗后焦点回到该行按钮。
+    await user.click(within(rankingCard).getByRole('button', { name: 'Show all 15 models' }))
+    const expandedRowBtn = within(rankingTable).getByRole('button', { name: 'Inspect model-01 details' })
+    await user.click(expandedRowBtn)
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(expandedRowBtn).toHaveFocus()
+  })
 })
