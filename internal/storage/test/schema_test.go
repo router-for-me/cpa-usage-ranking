@@ -25,7 +25,7 @@ func TestCurrentSchemaInitializesAndReopens(t *testing.T) {
 	if err := storage.InitSchema(ctx, db.Writer); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"schema_migrations", "clients", "client_writers", "registration_requests", "models", "report_window", "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts", "settlement_quarantine", "model_daily_stats", "insights_state"} {
+	for _, name := range []string{"schema_migrations", "clients", "client_writers", "registration_requests", "models", "report_window", "daily_reports", "daily_writer_versions", "daily_stats", "period_stats", "admin_accounts", "settlement_quarantine", "model_daily_stats", "insights_state", "client_daily_model_stats"} {
 		var count int
 		if err := db.Reader.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?", name).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("missing table %s: %v", name, err)
@@ -255,6 +255,7 @@ func TestV100SchemaUpgradesToCurrentViaMigration1(t *testing.T) {
 		DROP TABLE settlement_quarantine;
 		DROP TABLE model_daily_stats;
 		DROP TABLE insights_state;
+		DROP TABLE client_daily_model_stats;
 		DROP TABLE schema_migrations`)
 	if err := storage.InitSchema(ctx, preLedgerDB.Writer); err != nil {
 		t.Fatalf("adopt pre-ledger avatar_url schema failed: %v", err)

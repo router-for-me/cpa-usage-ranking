@@ -111,6 +111,43 @@ func TestRetentionYearBoundaryAndConfigurableDays(t *testing.T) {
 	}
 }
 
+func TestDailyModelRetentionSharesCutoffAndBatchLimit(t *testing.T) {
+	db := reportDB(t)
+	id := createReportClient(t, db)
+	ctx := context.Background()
+	now := instant("2027-11-01T00:00:00Z")
+	for _, day := range []string{"2026-11-01", "2026-11-02"} {
+		periodFixture(t, db, periods.Day, day, id, 0)
+		for _, model := range []int{1, 2} {
+			if _, err := db.Writer.Exec(`INSERT INTO client_daily_model_stats VALUES(?,?,?,2,2,0,0,0,0,1,1,1,1,0,0)`, day, id, model); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n, err := reports.Prune(ctx, db.Writer, now, 365, periods.Week, 2); err != nil || n != 0 {
+		t.Fatalf("weekly cleanup touched daily data: %d %v", n, err)
+	}
+	if _, err := db.Writer.Exec(`CREATE TRIGGER fail BEFORE DELETE ON client_daily_model_stats BEGIN SELECT RAISE(ABORT,'delete failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := reports.Prune(ctx, db.Writer, now, 365, periods.Day, 2); err == nil || n != 0 ||
+		scalar(t, db.Reader, `SELECT count(*) FROM period_stats`) != 2 || scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats`) != 4 {
+		t.Fatalf("failed cleanup left a partial batch: %d %v", n, err)
+	}
+	if _, err := db.Writer.Exec(`DROP TRIGGER fail`); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{2, 1, 0} {
+		if n, err := reports.Prune(ctx, db.Writer, now, 365, periods.Day, 2); err != nil || n != want {
+			t.Fatalf("daily cleanup: got %d want %d: %v", n, want, err)
+		}
+	}
+	if scalar(t, db.Reader, `SELECT count(*) FROM period_stats WHERE start_day='2026-11-02'`) != 1 ||
+		scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats WHERE day='2026-11-02'`) != 2 {
+		t.Fatal("inclusive 365-day boundary lost")
+	}
+}
+
 func TestRetentionRollbackAndExternalLockCancellation(t *testing.T) {
 	db := reportDB(t)
 	id := createReportClient(t, db)
@@ -186,13 +223,17 @@ func TestMaintenanceSchedulesRetention(t *testing.T) {
 		periodFixture(t, db, kind, old, id, 0)
 	}
 	periodFixture(t, db, periods.Month, "2020-01-01", id, 0)
+	if _, err := db.Writer.Exec(`INSERT INTO client_daily_model_stats VALUES(?,?,1,4,4,0,0,0,0,1,1,1,1,0,0)`, old, id); err != nil {
+		t.Fatal(err)
+	}
 	opts := reports.DefaultMaintenanceOptions()
 	opts.Interval = 20 * time.Millisecond
 	opts.ObservationInterval = 100 * time.Millisecond
 	opts.BatchSize = 1
 	_, _, _ = startMaintenance(t, db, opts, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), processorFunc(func(context.Context, int64, string, reports.Prepared) (int64, error) { return 0, nil }))
 	waitFor(t, func() bool {
-		return scalar(t, db.Reader, `SELECT count(*) FROM period_stats WHERE kind IN ('day','week')`) == 0
+		return scalar(t, db.Reader, `SELECT count(*) FROM period_stats WHERE kind IN ('day','week')`) == 0 &&
+			scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats`) == 0
 	})
 	if scalar(t, db.Reader, `SELECT count(*) FROM period_stats WHERE kind='month'`) != 1 {
 		t.Fatal("monthly row lost")

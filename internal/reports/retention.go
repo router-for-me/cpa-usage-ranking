@@ -12,7 +12,7 @@ import (
 const MaxDailyRetentionDays = 36500
 
 // Prune 删除一小批已日结的日或周统计；绝不操作尚未结算的源表。
-// 日保留包含今天在内的 retainDays 个 UTC 日期，周保留当前周与上一周。
+// 日总计和席位模型明细保留包含今天在内的 retainDays 个 UTC 日期，周保留当前周与上一周。
 func Prune(ctx context.Context, writer *sql.DB, now time.Time, retainDays int, kind string, limit int) (int64, error) {
 	if retainDays < 1 || retainDays > MaxDailyRetentionDays || limit < 1 || (kind != periods.Day && kind != periods.Week) {
 		return 0, fmt.Errorf("invalid retention options")
@@ -49,6 +49,21 @@ func Prune(ctx context.Context, writer *sql.DB, now time.Time, retainDays int, k
 		count, err := result.RowsAffected()
 		if err != nil {
 			return err
+		}
+		// 两张日表共用一批的行数上限，维护循环按总删除数判断是否还有积压。
+		if remaining := int64(limit) - count; kind == periods.Day && remaining > 0 {
+			result, err := tx.ExecContext(ctx, `DELETE FROM client_daily_model_stats WHERE (day,client_id,model_id) IN (
+				SELECT day,client_id,model_id FROM client_daily_model_stats
+				WHERE day<? ORDER BY day,client_id,model_id LIMIT ?
+			)`, cutoff, remaining)
+			if err != nil {
+				return fmt.Errorf("delete expired daily model stats: %w", err)
+			}
+			details, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			count += details
 		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit retention: %w", err)

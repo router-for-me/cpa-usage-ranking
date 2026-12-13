@@ -233,6 +233,7 @@ func TestV2UpgradesToQuarantineWithoutChangingPendingReports(t *testing.T) {
 	execSQL(t, db.Writer, `DROP TABLE settlement_quarantine;
 		DROP TABLE model_daily_stats;
 		DROP TABLE insights_state;
+		DROP TABLE client_daily_model_stats;
 		DELETE FROM schema_migrations WHERE version>=3;
 		INSERT INTO clients(github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(42,'550e8400-e29b-41d4-a716-446655440000','v2',1,0);
 		INSERT INTO daily_reports VALUES('2026-11-01',1,0);`)
@@ -262,7 +263,8 @@ func TestV3UpgradesToV4InsightsWithReportWindowAndIdempotentReopen(t *testing.T)
 	// 回退到 v3 状态并填充历史明细与已结汇总，验证迁移仅建表并记录起始日、绝不回填历史数据。
 	execSQL(t, db.Writer, `DROP TABLE model_daily_stats;
 		DROP TABLE insights_state;
-		DELETE FROM schema_migrations WHERE version=4;
+		DROP TABLE client_daily_model_stats;
+		DELETE FROM schema_migrations WHERE version>=4;
 		INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms)
 			VALUES(1,42,'550e8400-e29b-41d4-a716-446655440000','v3-user',1,0);
 		INSERT INTO report_window(id,closed_before_day) VALUES(1,'2026-11-28');
@@ -303,6 +305,45 @@ func TestV3UpgradesToV4InsightsWithReportWindowAndIdempotentReopen(t *testing.T)
 	}
 	if sinceDay != "2026-11-28" {
 		t.Fatalf("reopen overwrote since_day to %q", sinceDay)
+	}
+}
+
+func TestV4UpgradesToClientDailyModelStatsWithoutBackfill(t *testing.T) {
+	ctx := context.Background()
+	db := openDatabase(t, filepath.Join(t.TempDir(), "v4.db"))
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, db.Writer, `DROP TABLE client_daily_model_stats;
+		DELETE FROM schema_migrations WHERE version=5;
+		INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms)
+			VALUES(1,42,'550e8400-e29b-41d4-a716-446655440000','v4-user',1,0);
+		INSERT INTO period_stats VALUES('day','2026-11-01',0,1,10,10,0,0,0,0,1,1,0,0,0,0);
+		INSERT INTO daily_reports VALUES('2026-11-02',1,0);
+		INSERT INTO daily_stats VALUES('2026-11-02',1,1,20,20,0,0,0,0,1,1,0,0,0,0)`)
+	for range 2 {
+		if err := storage.InitSchema(ctx, db.Writer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if queryInt(t, db.Reader, `SELECT count(*) FROM schema_migrations WHERE version=5`) != 1 ||
+		queryInt(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats`) != 0 ||
+		queryInt(t, db.Reader, `SELECT total_tokens FROM period_stats`) != 10 ||
+		queryInt(t, db.Reader, `SELECT total_tokens FROM daily_stats`) != 20 {
+		t.Fatal("migration changed existing stats or backfilled the archive")
+	}
+	const insert = `INSERT INTO client_daily_model_stats VALUES('2026-11-01',1,?,10,10,0,0,0,0,1,1,0,0,0,0)`
+	if _, err := db.Writer.Exec(insert, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, model := range []int{0, -1, 1} {
+		if _, err := db.Writer.Exec(insert, model); err == nil {
+			t.Fatalf("accepted invalid or duplicate model %d", model)
+		}
+	}
+	execSQL(t, db.Writer, `ALTER TABLE client_daily_model_stats RENAME COLUMN latency_samples TO missing`)
+	if err := storage.InitSchema(ctx, db.Writer); err == nil || !strings.Contains(err.Error(), "incompatible schema") {
+		t.Fatalf("expected missing archive column rejection, got %v", err)
 	}
 }
 

@@ -99,6 +99,14 @@ func mergeSnapshot(ctx context.Context, tx *sql.Tx, bounds periods.Boundaries, c
 			}
 		}
 	}
+	// 只归档成功结转的分模型行；与周期写入、源快照删除同事务，失败时一起回滚。
+	const columns = `day,client_id,model_id,total_tokens,input_tokens,output_tokens,
+		cache_read_tokens,cache_write_tokens,reasoning_tokens,request_count,success_count,
+		ttft_sum_ms,ttft_samples,latency_sum_ms,latency_samples`
+	if _, err := tx.ExecContext(ctx, `INSERT INTO client_daily_model_stats (`+columns+`)
+		SELECT `+columns+` FROM daily_stats WHERE day=? AND client_id=? AND model_id>0`, bounds.Day, clientID); err != nil {
+		return fmt.Errorf("archive daily model stats: %w", err)
+	}
 	if total, ok := rows[Key{}]; ok {
 		return insertPeriod(ctx, tx, periods.Day, bounds.Day, clientID, Key{}, total)
 	}

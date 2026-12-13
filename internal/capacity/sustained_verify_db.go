@@ -118,6 +118,11 @@ func settleExpected(ctx context.Context, tx *sql.Tx, k closedKey) error {
 			if _, err = tx.ExecContext(ctx, "INSERT INTO period_stats(kind,start_day,model_id,client_id,"+metricColumns+") VALUES(?,?,?,?,"+metricPlaceholders+")", args...); err != nil {
 				return err
 			}
+		} else {
+			args := append([]any{k.day, k.id, r.key.ModelID}, metricValues(r.metrics, 1)...)
+			if _, err = tx.ExecContext(ctx, "INSERT INTO client_daily_model_stats(day,client_id,model_id,"+metricColumns+") VALUES(?,?,?,"+metricPlaceholders+")", args...); err != nil {
+				return err
+			}
 		}
 	}
 	_, err = tx.ExecContext(ctx, "DELETE FROM daily_reports WHERE day=? AND client_id=?", k.day, k.id)
@@ -276,6 +281,7 @@ func compareSustainedDatabases(ctx context.Context, seedPath, expectedPath strin
 		{"daily_reports", "SELECT day,client_id FROM daily_reports ORDER BY day,client_id"},
 		{"daily_writer_versions", "SELECT day,writer_id,client_id,revision,digest FROM daily_writer_versions ORDER BY day,writer_id"},
 		{"daily_stats", "SELECT day,client_id,model_id," + metricColumns + " FROM daily_stats ORDER BY day,client_id,model_id"},
+		{"client_daily_model_stats", "SELECT day,client_id,model_id," + metricColumns + " FROM client_daily_model_stats ORDER BY day,client_id,model_id"},
 		{"period_stats", "SELECT kind,start_day,model_id,client_id," + metricColumns + " FROM period_stats ORDER BY kind,start_day,model_id,client_id"},
 	}
 	for _, q := range queries {

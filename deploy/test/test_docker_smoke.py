@@ -24,7 +24,7 @@ class SmokeSafetyTests(unittest.TestCase):
         self.addCleanup(db.close)
         db.executescript("""
             CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY);
-            INSERT INTO schema_migrations VALUES (1), (2), (3), (4);
+            INSERT INTO schema_migrations VALUES (1), (2), (3), (4), (5);
             CREATE TABLE clients(id INTEGER PRIMARY KEY, github_id INTEGER, server_id TEXT, avatar_id INTEGER, avatar_url TEXT, withdrawn INTEGER, ranking_hidden INTEGER);
             CREATE TABLE client_writers(id INTEGER);
             CREATE TABLE registration_requests(id TEXT, server_id TEXT, avatar_id INTEGER, avatar_url TEXT);
@@ -38,6 +38,7 @@ class SmokeSafetyTests(unittest.TestCase):
             CREATE TABLE settlement_quarantine(day TEXT);
             CREATE TABLE model_daily_stats(day TEXT);
             CREATE TABLE insights_state(id INTEGER);
+            CREATE TABLE client_daily_model_stats(day TEXT, client_id INTEGER, model_id INTEGER);
         """)
         return db
 
@@ -54,7 +55,10 @@ class SmokeSafetyTests(unittest.TestCase):
         db.execute("INSERT INTO schema_migrations VALUES (1)")
         with self.assertRaisesRegex(AssertionError, "unexpected database migrations"):
             docker_smoke.require_current_schema(db)
-        db.execute("INSERT INTO schema_migrations VALUES (2), (3), (4), (5)")
+        db.execute("INSERT INTO schema_migrations VALUES (2), (3), (4)")
+        with self.assertRaisesRegex(AssertionError, "unexpected database migrations"):
+            docker_smoke.require_current_schema(db)
+        db.execute("INSERT INTO schema_migrations VALUES (5), (6)")
         with self.assertRaisesRegex(AssertionError, "unexpected database migrations"):
             docker_smoke.require_current_schema(db)
         db.execute("DROP TABLE schema_migrations")
