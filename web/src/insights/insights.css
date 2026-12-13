@@ -1725,6 +1725,19 @@
     border-radius: 13px;
   }
 
+  /* 窄屏下详情 KPI 名称与涨跌标签允许换行，避免名称被省略号截断。 */
+  .insights-model-kpi-card .insights-kpi-head {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .insights-model-kpi-card .insights-kpi-label {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.25;
+  }
+
   .insights-model-chart-card {
     padding: 12px 13px;
   }
