@@ -1429,4 +1429,84 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       hintBtn.compareDocumentPosition(rankingTable) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
+
+  it('controls savings hint visibility solely via open state across click, Escape, keyboard focus, hover, touch, and outside click', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) {
+        return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      }
+      if (url.includes('/v1/insights/overview')) {
+        return Promise.resolve(jsonResponse(makeOverviewFixture()))
+      }
+      if (url.includes('/v1/insights/models')) {
+        return Promise.resolve(jsonResponse(makeModelsFixture('day', 'tokens')))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    }))
+
+    renderInsights()
+    const savingsHeading = await screen.findByRole('heading', { name: 'Cache Savings' })
+    const savingsCard = savingsHeading.closest('.insights-savings-card') as HTMLElement
+    const hintBtn = await within(savingsCard).findByRole('button', {
+      name: 'Excludes 2 models missing cache pricing',
+    })
+    const tooltip = within(savingsCard).getByRole('tooltip')
+
+    expect(tooltip).not.toHaveClass('is-open')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'false')
+
+    // 1. 点击打开后按 Esc 关闭，且焦点留在按钮上时保持关闭。
+    await user.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(hintBtn).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+    expect(tooltip).not.toHaveClass('is-open')
+    expect(hintBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(hintBtn).toHaveFocus()
+
+    // 2. 再次点击打开，再点一次关闭。
+    await user.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    await user.click(hintBtn)
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 3. 点击外部关闭。
+    await user.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    await user.click(savingsHeading)
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 4. 键盘聚焦打开，按 Esc 关闭且失焦后保持关闭。
+    fireEvent.blur(hintBtn)
+    act(() => {
+      hintBtn.focus()
+    })
+    expect(hintBtn).toHaveFocus()
+    expect(tooltip).toHaveClass('is-open')
+    await user.keyboard('{Escape}')
+    expect(tooltip).not.toHaveClass('is-open')
+    expect(hintBtn).toHaveFocus()
+    fireEvent.blur(hintBtn)
+    expect(tooltip).not.toHaveClass('is-open')
+
+    // 5. 鼠标指针移入打开、移出关闭；触屏指针移入不触发，轻点不会因聚焦+点击重复切换。
+    fireEvent.pointerEnter(hintBtn, { pointerType: 'mouse' })
+    expect(tooltip).toHaveClass('is-open')
+    fireEvent.pointerLeave(hintBtn, { pointerType: 'mouse' })
+    expect(tooltip).not.toHaveClass('is-open')
+
+    fireEvent.pointerEnter(hintBtn, { pointerType: 'touch' })
+    expect(tooltip).not.toHaveClass('is-open')
+    fireEvent.pointerDown(hintBtn, { pointerType: 'touch' })
+    fireEvent.focus(hintBtn)
+    fireEvent.click(hintBtn)
+    expect(tooltip).toHaveClass('is-open')
+    fireEvent.pointerDown(hintBtn, { pointerType: 'touch' })
+    fireEvent.click(hintBtn)
+    expect(tooltip).not.toHaveClass('is-open')
+  })
 })

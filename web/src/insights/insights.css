@@ -1146,8 +1146,6 @@
   transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
 }
 
-.insights-savings-hint-btn:hover + .insights-savings-hint-tip,
-.insights-savings-hint-btn:focus + .insights-savings-hint-tip,
 .insights-savings-hint-tip.is-open {
   opacity: 1;
   visibility: visible;

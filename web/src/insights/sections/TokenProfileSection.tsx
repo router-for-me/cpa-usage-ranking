@@ -26,6 +26,93 @@ function exactSignedCurrency(raw: string, locale: 'en' | 'zh'): string {
   return exactMetric(raw, 'currency', locale)
 }
 
+function SavingsMissingHint({ note }: { note: string }) {
+  const [pinned, setPinned] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const hintRef = useRef<HTMLSpanElement | null>(null)
+  const pointerFocusRef = useRef(false)
+  const isOpen = pinned || hovered
+
+  useEffect(() => {
+    if (!isOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (hintRef.current && event.target instanceof Node && !hintRef.current.contains(event.target)) {
+        setPinned(false)
+        setHovered(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPinned(false)
+        setHovered(false)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [isOpen])
+
+  return (
+    <span ref={hintRef} className="insights-savings-hint">
+      <button
+        type="button"
+        className="insights-savings-hint-btn"
+        aria-label={note}
+        aria-expanded={isOpen}
+        onPointerEnter={(event) => {
+          if (event.pointerType === 'mouse') {
+            setHovered(true)
+          }
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'mouse') {
+            setHovered(false)
+          }
+        }}
+        onPointerDown={() => {
+          // 标记指针触发的聚焦，避免同一次点击/轻点先由 onFocus 打开又被 onClick 立刻切关。
+          pointerFocusRef.current = true
+        }}
+        onPointerCancel={() => {
+          pointerFocusRef.current = false
+        }}
+        onFocus={() => {
+          if (pointerFocusRef.current) {
+            pointerFocusRef.current = false
+            return
+          }
+          setPinned(true)
+        }}
+        onClick={() => {
+          pointerFocusRef.current = false
+          if (pinned) {
+            setPinned(false)
+            setHovered(false)
+          } else {
+            setPinned(true)
+          }
+        }}
+        onBlur={() => {
+          pointerFocusRef.current = false
+          setPinned(false)
+          setHovered(false)
+        }}
+      >
+        <span className="insights-savings-hint-dot" aria-hidden="true" />
+      </button>
+      <span
+        role="tooltip"
+        className={`insights-savings-hint-tip${isOpen ? ' is-open' : ''}`}
+      >
+        {note}
+      </span>
+    </span>
+  )
+}
+
 export const TokenProfileSection = memo(function TokenProfileSection({
   models,
   granularity,
@@ -44,29 +131,6 @@ export const TokenProfileSection = memo(function TokenProfileSection({
 
   const profileData = useMemo(() => deriveTokenProfile(models), [models])
   const savings = useMemo(() => deriveCacheSavingsSummary(models), [models])
-  const [hintOpen, setHintOpen] = useState(false)
-  const hintRef = useRef<HTMLSpanElement | null>(null)
-  const isHintOpen = hintOpen && savings.missingCount > 0
-
-  useEffect(() => {
-    if (!isHintOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (hintRef.current && event.target instanceof Node && !hintRef.current.contains(event.target)) {
-        setHintOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setHintOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [isHintOpen])
 
   const dataGranularity = models?.granularity ?? granularity
   const profileSubtitle = dataGranularity === 'week'
@@ -183,26 +247,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
                   {savings.formatted}
                 </strong>
 
-                {missingNote !== null && (
-                  <span ref={hintRef} className="insights-savings-hint">
-                    <button
-                      type="button"
-                      className="insights-savings-hint-btn"
-                      aria-label={missingNote}
-                      aria-expanded={isHintOpen}
-                      onClick={() => setHintOpen((open) => !open)}
-                      onBlur={() => setHintOpen(false)}
-                    >
-                      <span className="insights-savings-hint-dot" aria-hidden="true" />
-                    </button>
-                    <span
-                      role="tooltip"
-                      className={`insights-savings-hint-tip${isHintOpen ? ' is-open' : ''}`}
-                    >
-                      {missingNote}
-                    </span>
-                  </span>
-                )}
+                {missingNote !== null && <SavingsMissingHint note={missingNote} />}
               </div>
 
               {savings.totalRaw === null && (
