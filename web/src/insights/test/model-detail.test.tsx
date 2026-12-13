@@ -703,4 +703,52 @@ describe('Insights ModelDetailDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(expandedRowBtn).toHaveFocus()
   })
+
+  it('displays <0.1% in both legend and tooltip when a composition segment is below 0.1%', async () => {
+    const baseDetail = makeModelDetailFixture('model-alpha', 'day')
+    const tinyReasoningDetail: ModelDetailResponse = {
+      ...baseDetail,
+      current: makeSummary({
+        total_tokens: '600000',
+        input_tokens: '400000',
+        cache_read_tokens: '200000',
+        cache_write_tokens: '0',
+        output_tokens: '200000',
+        reasoning_tokens: '24',
+        request_count: '50',
+        success_count: '50',
+      }),
+    }
+
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(tinyReasoningDetail))))
+
+    render(
+      <ModelDetailDialog
+        model="model-alpha"
+        granularity="day"
+        onGranularityChange={() => {}}
+        onClose={() => {}}
+      />,
+    )
+
+    const dialog = await screen.findByRole('dialog')
+    const compHeading = await within(dialog).findByRole('heading', { name: 'Token Composition' })
+    const compCard = compHeading.closest('.insights-model-chart-card') as HTMLElement
+    const legendItems = await within(compCard).findAllByRole('listitem')
+    const reasoningItem = legendItems.find((item) => item.textContent?.includes('Reasoning'))
+    expect(reasoningItem).toBeDefined()
+    expect(reasoningItem!.textContent).toContain('<0.1%')
+    expect(reasoningItem!.textContent).not.toContain('0.0%')
+
+    const donutCall = chartMocks.doughnutCalls.at(-1)!
+    const labels = (donutCall.data.labels as string[]) ?? []
+    const reasoningIdx = labels.indexOf('Reasoning')
+    expect(reasoningIdx).toBeGreaterThanOrEqual(0)
+    const labelCb = (
+      donutCall.options.plugins as {
+        tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
+      }
+    ).tooltip.callbacks.label
+    expect(labelCb({ dataIndex: reasoningIdx })).toContain('(<0.1%)')
+  })
 })

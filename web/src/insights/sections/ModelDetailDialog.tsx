@@ -14,6 +14,7 @@ import {
 import {
   deriveModelDetailData,
   formatDelta,
+  formatSharePercent,
   type ModelDetailKpiItem,
 } from '../derive'
 import type { TokenSegmentKey } from '../palette'
@@ -395,7 +396,7 @@ export function ModelDetailDialog({
                               {slice.label}
                             </span>
                             <span className="insights-share-legend-pct">
-                              {slice.sharePercent.toFixed(1)}%
+                              {formatSharePercent(slice.sharePercent)}
                             </span>
                           </li>
                         ))}
