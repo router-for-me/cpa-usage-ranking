@@ -80,7 +80,7 @@ type closedRow struct {
 	metrics reports.Metrics
 }
 
-func settleExpected(ctx context.Context, tx *sql.Tx, k closedKey) error {
+func settleExpected(ctx context.Context, tx *sql.Tx, k closedKey, withDailyModels bool) error {
 	date, err := time.Parse(time.DateOnly, k.day)
 	if err != nil {
 		return err
@@ -118,7 +118,7 @@ func settleExpected(ctx context.Context, tx *sql.Tx, k closedKey) error {
 			if _, err = tx.ExecContext(ctx, "INSERT INTO period_stats(kind,start_day,model_id,client_id,"+metricColumns+") VALUES(?,?,?,?,"+metricPlaceholders+")", args...); err != nil {
 				return err
 			}
-		} else {
+		} else if withDailyModels {
 			args := append([]any{k.day, k.id, r.key.ModelID}, metricValues(r.metrics, 1)...)
 			if _, err = tx.ExecContext(ctx, "INSERT INTO client_daily_model_stats(day,client_id,model_id,"+metricColumns+") VALUES(?,?,?,"+metricPlaceholders+")", args...); err != nil {
 				return err
@@ -191,7 +191,7 @@ func compareQuery(ctx context.Context, expected, final *sql.DB, name, query stri
 	return count, nil
 }
 
-func compareSustainedDatabases(ctx context.Context, seedPath, expectedPath string, final *sql.DB, s *verificationState) (map[string]int64, error) {
+func compareSustainedDatabases(ctx context.Context, seedPath, expectedPath string, final *sql.DB, s *verificationState, withDailyModels bool) (map[string]int64, error) {
 	if err := copySustainedSeed(seedPath, expectedPath); err != nil {
 		return nil, err
 	}
@@ -264,7 +264,7 @@ func compareSustainedDatabases(ctx context.Context, seedPath, expectedPath strin
 	rows.Close()
 	for _, k := range closed {
 		if !finalClosed[k] {
-			if err = settleExpected(ctx, tx, k); err != nil {
+			if err = settleExpected(ctx, tx, k, withDailyModels); err != nil {
 				return nil, err
 			}
 		}
@@ -273,7 +273,8 @@ func compareSustainedDatabases(ctx context.Context, seedPath, expectedPath strin
 		return nil, err
 	}
 	counts := map[string]int64{"closed": int64(len(finalClosed))}
-	queries := []struct{ name, query string }{
+	type tableQuery struct{ name, query string }
+	queries := []tableQuery{
 		{"clients", "SELECT id,github_id,server_id,display_name,avatar_id,avatar_url,disabled,ranking_hidden,withdrawn,created_at_ms FROM clients ORDER BY id"},
 		{"client_writers", "SELECT id,client_id,token_hash FROM client_writers ORDER BY id"},
 		{"models", "SELECT id,model_name FROM models ORDER BY id"},
@@ -281,8 +282,10 @@ func compareSustainedDatabases(ctx context.Context, seedPath, expectedPath strin
 		{"daily_reports", "SELECT day,client_id FROM daily_reports ORDER BY day,client_id"},
 		{"daily_writer_versions", "SELECT day,writer_id,client_id,revision,digest FROM daily_writer_versions ORDER BY day,writer_id"},
 		{"daily_stats", "SELECT day,client_id,model_id," + metricColumns + " FROM daily_stats ORDER BY day,client_id,model_id"},
-		{"client_daily_model_stats", "SELECT day,client_id,model_id," + metricColumns + " FROM client_daily_model_stats ORDER BY day,client_id,model_id"},
 		{"period_stats", "SELECT kind,start_day,model_id,client_id," + metricColumns + " FROM period_stats ORDER BY kind,start_day,model_id,client_id"},
+	}
+	if withDailyModels {
+		queries = append(queries, tableQuery{"client_daily_model_stats", "SELECT day,client_id,model_id," + metricColumns + " FROM client_daily_model_stats ORDER BY day,client_id,model_id"})
 	}
 	for _, q := range queries {
 		count, e := compareQuery(ctx, expected, final, q.name, q.query)
