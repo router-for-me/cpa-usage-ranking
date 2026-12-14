@@ -327,8 +327,31 @@
   position: relative;
 }
 
+/* 金额保留美分。宽度不足时折线独占下一行，各卡片的今日数据仍沿底部对齐。 */
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-value-row {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.insights-kpi-card[data-kpi="cost"] .insights-sparkline-wrap {
+  flex: 1 0 48px;
+  min-width: 0;
+  max-width: 192px;
+}
+
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-today {
+  font-size: 11px;
+}
+
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-value,
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-today {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .insights-kpi-today {
   position: relative;
+  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -478,6 +501,21 @@
   pointer-events: none;
   text-align: center;
   padding: 24px;
+}
+
+.insights-donut-stage[data-metric="cost"] {
+  height: auto;
+  max-width: none;
+}
+
+.insights-donut-stage[data-metric="cost"] .insights-chart-canvas--donut {
+  height: 214px;
+}
+
+.insights-donut-stage[data-metric="cost"] .insights-donut-center {
+  position: static;
+  padding: 6px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .insights-donut-center-label {
@@ -1152,6 +1190,7 @@
 }
 
 .insights-top-savers {
+  container-type: inline-size;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1224,6 +1263,24 @@
   text-align: right;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+@container (max-width: 320px) {
+  .insights-top-saver-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 3px;
+  }
+
+  .insights-top-saver-name {
+    grid-column: 2 / -1;
+  }
+
+  .insights-top-saver-amount {
+    grid-column: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .insights-top-saver-track {
@@ -1391,6 +1448,14 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.insights-model-kpi-card[data-detail-kpi="cost"] {
+  container-type: inline-size;
+}
+
+.insights-model-kpi-card[data-detail-kpi="cost"] .insights-model-kpi-value {
+  font-size: clamp(12px, 12cqi, 21px);
 }
 
 .insights-model-charts-grid {

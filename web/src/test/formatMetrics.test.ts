@@ -41,19 +41,19 @@ describe('adaptive durations', () => {
   })
 })
 
-describe('currency formatting with exact integer scaling', () => {
+describe('currency formatting with exact grouped dollars and cents', () => {
   it.each([
     ['0.00', '$0.00'],
     ['0.01', '$0.01'],
     ['12.34', '$12.34'],
     ['1234.56', '$1,234.56'],
     ['999999.99', '$999,999.99'],
-    ['1000000.00', '$1.00 M'],
-    ['1234567.89', '$1.23 M'],
-    ['999994999.99', '$999.99 M'],
-    ['999995000.00', '$1.00 B'],
-    ['1234567890.12', '$1.23 B'],
-    ['9007199254740993.45', '$9007199.25 B'],
+    ['1000000.00', '$1,000,000.00'],
+    ['1234567.89', '$1,234,567.89'],
+    ['999999999.99', '$999,999,999.99'],
+    ['1000000000', '$1,000,000,000.00'],
+    ['1234567890.1', '$1,234,567,890.10'],
+    ['9007199254740993.45', '$9,007,199,254,740,993.45'],
   ])('%s → %s', (value, expected) => expect(formatCurrency(value)).toBe(expected))
 
   it('retains exact digits with USD suffix and handles missing or malformed inputs safely', () => {

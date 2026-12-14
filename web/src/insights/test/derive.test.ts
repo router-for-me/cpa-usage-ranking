@@ -1014,10 +1014,12 @@ describe('insights derive calculations', () => {
       ],
     })
     expect(huge.totalRaw).toBe('1000000000.00')
-    expect(huge.formatted).toBe('$1.00 B')
+    expect(huge.formatted).toBe('$1,000,000,000.00')
+    expect(huge.topSavers[0].formatted).toBe('$999,999,999.99')
     expect(formatSharePercent(huge.topSavers[0].sharePercent)).toBe('100.0%')
     expect(formatSharePercent(huge.topSavers[1].sharePercent)).toBe('<0.1%')
 
+    expect(formatSignedCurrency('-1234567.89')).toBe('-$1,234,567.89')
     expect(formatSignedCurrency('-0.15')).toBe('-$0.15')
     expect(formatSignedCurrency('-0.001')).toBe('$0.00')
   })
