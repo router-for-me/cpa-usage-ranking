@@ -687,8 +687,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       ])
     })
 
-    // 切换到「全部」（granularity=week）：重新请求，⑥ 切换周桶副标题，且排行表环比恒为「—」。
-    await user.click(screen.getByRole('button', { name: 'All' }))
+    // 切换到「52 周」（granularity=week）：重新请求，排行表环比恒为「—」。
+    await user.click(screen.getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=requests')
     })
@@ -886,11 +886,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
     expect(await within(await screen.findByRole('table')).findByText('+50.0%')).toBeVisible()
 
-    const allButton = screen.getByRole('button', { name: 'All' })
-    await user.click(allButton)
+    const weekButton = screen.getByRole('button', { name: '52 Weeks' })
+    await user.click(weekButton)
 
     // 按钮立即高亮，但在周粒度响应返回前，表格仍展示已渲染的日粒度数据（含环比）。
-    expect(allButton).toHaveAttribute('aria-pressed', 'true')
+    expect(weekButton).toHaveAttribute('aria-pressed', 'true')
     expect(within(screen.getByRole('table')).getByText('+50.0%')).toBeVisible()
 
     await act(async () => {
@@ -961,8 +961,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getByRole('button', { name: '不含 2 个缺少缓存价格的模型' })).toBeVisible()
     expect(screen.getByRole('tooltip')).toHaveTextContent('不含 2 个缺少缓存价格的模型')
 
-    const allButton = screen.getByRole('button', { name: '全部' })
-    fireEvent.pointerEnter(allButton)
+    const weekButton = screen.getByRole('button', { name: '52 周' })
+    fireEvent.pointerEnter(weekButton)
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=tokens')
     })
@@ -1078,8 +1078,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     )
     await screen.findByTestId('insights-bar-canvas')
 
-    // 1. 悬停「All」后立刻切离 Insights（active=false），45ms 悬停定时器被清除，不会发起 week 请求。
-    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    // 1. 悬停「52 Weeks」后立刻切离 Insights（active=false），45ms 悬停定时器被清除，不会发起 week 请求。
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '52 Weeks' }))
     rerender(
       <SessionProvider>
         <InsightsApp active={false} />
@@ -1094,7 +1094,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         <InsightsApp active={true} />
       </SessionProvider>,
     )
-    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => expect(weekSignals).toHaveLength(1))
     expect(weekSignals[0].aborted).toBe(false)
 
@@ -1111,7 +1111,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         <InsightsApp active={true} />
       </SessionProvider>,
     )
-    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => expect(weekSignals).toHaveLength(2))
     const externalWaiter = new AbortController()
     const joined = joinInFlightInsights(modelsCacheKey('week', 'tokens', 10), externalWaiter.signal)
@@ -1239,12 +1239,12 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(bodyRows).toHaveLength(15)
     expect(bodyRows[14]).toHaveTextContent('model-01')
 
-    // 展开状态在切换排序及切换「30 Days / All」时保持，不重置。
+    // 展开状态在切换排序及切换「30 Days / 52 Weeks」时保持，不重置。
     await user.click(within(rankingTable).getByRole('button', { name: /Tokens/ }))
     expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(15)
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
 
-    await user.click(screen.getByRole('button', { name: 'All' }))
+    await user.click(screen.getByRole('button', { name: '52 Weeks' }))
     expect(await within(rankingCard).findByText('12 models')).toBeVisible()
     expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(12)
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
