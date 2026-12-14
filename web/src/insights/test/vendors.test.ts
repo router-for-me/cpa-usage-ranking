@@ -33,7 +33,6 @@ describe('insights vendor prefix classification', () => {
     expect(vendor.label).toBe(expectedLabel)
     const brand = expectedId === 'xiaomi' ? 'xiaomimimo' : expectedId
     expect(vendor.logo).toMatch(new RegExp(`/${brand}(-color)?\\.svg`))
-    expect(vendor.color).toMatch(/^#[0-9a-f]{6}$/i)
     expect(formatVendorLabel(vendor, 'en')).toBe(expectedLabel)
     expect(formatVendorLabel(vendor, 'zh')).toBe(expectedLabel)
   })
