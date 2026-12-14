@@ -1,0 +1,22 @@
+import type { VendorMeta } from './vendors'
+
+interface VendorLogoProps {
+  vendor: VendorMeta
+  size?: number
+  label?: string
+}
+
+export function VendorLogo({ vendor, size = 16, label }: VendorLogoProps) {
+  // MiMo 的双行字标需要更大的图框。旁边已有厂商名称时，图标只作装饰。
+  const dimension = vendor.id === 'xiaomi' ? size + 4 : size
+  return (
+    <img
+      className="insights-vendor-logo"
+      src={vendor.logo}
+      width={dimension}
+      height={dimension}
+      alt={label ?? ''}
+      title={label}
+    />
+  )
+}
