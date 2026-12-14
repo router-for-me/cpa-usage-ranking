@@ -102,7 +102,9 @@ Each mode below is an **independent run** against pre-seeded seats (`PUT /v1/cli
 
 ### Offline Verification and Read Probing
 
-Stop the test server cleanly first so SQLite has a consistent snapshot, then pass **all** ledgers generated against that database copy:
+Stop the test server cleanly first so SQLite has a consistent snapshot, then pass **all** ledgers generated against that database copy.
+
+`verify-sustained` requires the seed and final databases to have the same schema version. It can replay v4 runs and also checks settled daily model usage per seat for v5 runs.
 
 ```sh
 # Inspect raw row/metric totals

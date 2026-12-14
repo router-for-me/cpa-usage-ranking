@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -330,6 +331,9 @@ complete:
 	if verified.Produced != int64(len(produced)) || verified.Confirmed != verified.Produced || verified.Pending != 0 || verified.CheckedDays != int64(len(want)) || verified.CheckedPeriodRows == 0 || verified.UnconfirmedCommits != 0 {
 		t.Fatalf("verification result mismatch: %+v", verified)
 	}
+	if suffix == ".jsonl" {
+		testSustainedSchemaVersions(t, f, verifyOptions)
+	}
 	stats, e := capacity.SummarizeSustained(journal, names, 1000)
 	if e != nil || stats.Produced != verified.Produced || stats.Confirmed != verified.Confirmed || stats.Pending != 0 || len(stats.Stages) != 1 {
 		t.Fatalf("streaming statistics mismatch: %+v %v", stats, e)
@@ -375,5 +379,60 @@ complete:
 	verifyOptions.ExpectedDB = filepath.Join(t.TempDir(), "tampered-expected.sqlite")
 	if _, err = capacity.VerifySustained(ctx, f, verifyOptions); err == nil {
 		t.Fatal("full verification failed to detect corrupted daily total")
+	}
+}
+
+func testSustainedSchemaVersions(t *testing.T, f capacity.Fixture, opts capacity.SustainedVerifyOptions) {
+	t.Helper()
+	// 在已完成 WAL 检查点的副本上模拟旧库，保留真实结算产生的周期数据和上报账本。
+	snapshot := func(t *testing.T, src, change string) string {
+		t.Helper()
+		if change == "" {
+			return src
+		}
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "snapshot.sqlite")
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		db, err := storage.Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Writer.Exec(change)
+		if closeErr := db.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	const dropArchive = "DROP TABLE client_daily_model_stats"
+	const v4 = dropArchive + "; DELETE FROM schema_migrations WHERE version=5"
+	for _, tc := range []struct{ name, seed, final, wantErr string }{
+		{"v4", v4, v4, ""},
+		{"v4 altered periods", v4, v4 + "; UPDATE period_stats SET total_tokens=total_tokens+1", "period_stats differs"},
+		{"mixed", v4, "", "schema version mismatch"},
+		{"v5 missing archive", "", dropArchive, "client_daily_model_stats"},
+		{"v5 altered archive", "", "UPDATE client_daily_model_stats SET total_tokens=total_tokens+1", "client_daily_model_stats differs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := opts
+			o.SeedDB = snapshot(t, opts.SeedDB, tc.seed)
+			o.FinalDB = snapshot(t, opts.FinalDB, tc.final)
+			o.ExpectedDB = filepath.Join(t.TempDir(), "expected.sqlite")
+			_, err := capacity.VerifySustained(t.Context(), f, o)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("verification error = %v, want %q", err, tc.wantErr)
+			}
+		})
 	}
 }

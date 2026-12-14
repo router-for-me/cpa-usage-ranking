@@ -282,6 +282,19 @@ func VerifySustained(ctx context.Context, f Fixture, o SustainedVerifyOptions) (
 		return out, err
 	}
 	defer final.Close()
+	// 按迁移账本选择对账范围。v5 缺失归档表时仍须报错，不能当作旧库跳过。
+	const versionQuery = "SELECT MAX(version) FROM schema_migrations"
+	var seedVersion, finalVersion int
+	if err = seed.QueryRowContext(ctx, versionQuery).Scan(&seedVersion); err != nil {
+		return out, fmt.Errorf("read seed schema version: %w", err)
+	}
+	if err = final.QueryRowContext(ctx, versionQuery).Scan(&finalVersion); err != nil {
+		return out, fmt.Errorf("read final schema version: %w", err)
+	}
+	if seedVersion != finalVersion {
+		return out, fmt.Errorf("schema version mismatch: seed=%d, final=%d", seedVersion, finalVersion)
+	}
+	withDailyModels := seedVersion >= 5
 	var integrity string
 	if err = final.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
 		return out, fmt.Errorf("final integrity check failed: %s %v", integrity, err)
@@ -320,7 +333,7 @@ func VerifySustained(ctx context.Context, f Fixture, o SustainedVerifyOptions) (
 			unconfirmed++
 		}
 	}
-	counts, err := compareSustainedDatabases(ctx, o.SeedDB, o.ExpectedDB, final, state)
+	counts, err := compareSustainedDatabases(ctx, o.SeedDB, o.ExpectedDB, final, state, withDailyModels)
 	if err != nil {
 		return out, err
 	}

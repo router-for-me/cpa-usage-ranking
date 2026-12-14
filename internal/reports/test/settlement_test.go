@@ -25,6 +25,8 @@ func TestSettlementPeriodBoundariesAndSampleSums(t *testing.T) {
 		}
 	}
 	a := usage("alpha", 10, 2, 3)
+	a.InputTokens, a.OutputTokens, a.ReasoningTokens = 7, 3, 1
+	a.CacheReadTokens, a.CacheWriteTokens = 4, 2
 	a.LatencyAvgMS, a.LatencySamples = number(8), 1
 	b := usage("alpha", 20, 3, 7)
 	b.LatencyAvgMS, b.LatencySamples = number(4), 3
@@ -58,6 +60,16 @@ func TestSettlementPeriodBoundariesAndSampleSums(t *testing.T) {
 	}
 	alpha, _ := registry.CanonicalID("alpha")
 	gammaID, _ := registry.CanonicalID("gamma")
+	// 两个席位共七条分模型明细；总计、未匹配模型和空快照均不归档。
+	if scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats`) != 7 ||
+		scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats
+			WHERE day='2026-10-31' AND client_id=? AND model_id=?
+			AND total_tokens=10 AND input_tokens=7 AND output_tokens=3 AND reasoning_tokens=1
+			AND cache_read_tokens=4 AND cache_write_tokens=2 AND request_count=2 AND success_count=2
+			AND ttft_sum_ms=6 AND ttft_samples=2 AND latency_sum_ms=8 AND latency_samples=1`, client, alpha) != 1 ||
+		scalar(t, db.Reader, `SELECT total_tokens FROM client_daily_model_stats WHERE day='2026-10-31' AND client_id=? AND model_id=?`, other, alpha) != 10 {
+		t.Fatal("settled per-seat model metrics do not match the source snapshots")
+	}
 	q := `SELECT total_tokens FROM period_stats WHERE kind=? AND start_day=? AND client_id=? AND model_id=?`
 	for _, x := range []struct {
 		kind, start     string
@@ -104,6 +116,13 @@ func TestSettlementUsesPersistedClosedWatermark(t *testing.T) {
 	if ok, err := reports.Finalize(ctx, db.Writer, "2026-10-31", id); err != nil || ok {
 		t.Fatalf("day equal to watermark settled %v %v", ok, err)
 	}
+	if scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats`) != 0 {
+		t.Fatal("archived an open day")
+	}
+	now = instant("2026-11-02T23:59:59Z")
+	if _, err := store.Apply(ctx, id, "2026-11-01", prepared(t, 2, usage("alpha", 7, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
 	if err := reports.AdvanceWindow(ctx, db.Writer, instant("2026-11-03T00:00:00Z")); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +133,10 @@ func TestSettlementUsesPersistedClosedWatermark(t *testing.T) {
 	if ok, err := reports.Finalize(ctx, db.Writer, "2026-11-01", id); err != nil || !ok {
 		t.Fatalf("closed day not settled %v %v", ok, err)
 	}
-	if _, err := store.Apply(ctx, id, "2026-11-01", prepared(t, 2)); !errors.Is(err, reports.ErrFutureDay) && !errors.Is(err, reports.ErrExpiredDay) {
+	if scalar(t, db.Reader, `SELECT total_tokens FROM client_daily_model_stats WHERE day='2026-11-01' AND client_id=?`, id) != 7 {
+		t.Fatal("archive did not use the final revision")
+	}
+	if _, err := store.Apply(ctx, id, "2026-11-01", prepared(t, 3)); !errors.Is(err, reports.ErrFutureDay) && !errors.Is(err, reports.ErrExpiredDay) {
 		t.Fatalf("rollback reopened day: %v", err)
 	}
 }
@@ -122,6 +144,7 @@ func TestSettlementUsesPersistedClosedWatermark(t *testing.T) {
 func TestSettlementSQLiteFailureRollsBackWritesAndDeletes(t *testing.T) {
 	for _, trigger := range []string{
 		`CREATE TRIGGER fail BEFORE INSERT ON period_stats WHEN NEW.kind='month' BEGIN SELECT RAISE(ABORT,'write failure'); END`,
+		`CREATE TRIGGER fail BEFORE INSERT ON client_daily_model_stats BEGIN SELECT RAISE(ABORT,'archive failure'); END`,
 		`CREATE TRIGGER fail BEFORE DELETE ON daily_reports BEGIN SELECT RAISE(ABORT,'delete failure'); END`,
 	} {
 		t.Run(trigger, func(t *testing.T) {
@@ -142,7 +165,8 @@ func TestSettlementSQLiteFailureRollsBackWritesAndDeletes(t *testing.T) {
 			if ok, err := reports.Finalize(ctx, db.Writer, "2026-11-01", id); err == nil || ok {
 				t.Fatalf("fault: %v %v", ok, err)
 			}
-			if scalar(t, db.Reader, `SELECT count(*) FROM period_stats`) != 0 || scalar(t, db.Reader, `SELECT count(*) FROM daily_stats`) != 2 || scalar(t, db.Reader, `SELECT count(*) FROM daily_reports`) != 1 {
+			if scalar(t, db.Reader, `SELECT count(*) FROM period_stats`) != 0 || scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats`) != 0 ||
+				scalar(t, db.Reader, `SELECT count(*) FROM daily_stats`) != 2 || scalar(t, db.Reader, `SELECT count(*) FROM daily_reports`) != 1 {
 				t.Fatal("partial transaction escaped")
 			}
 			if _, err := db.Writer.Exec(`DROP TRIGGER fail`); err != nil {
@@ -150,6 +174,9 @@ func TestSettlementSQLiteFailureRollsBackWritesAndDeletes(t *testing.T) {
 			}
 			if ok, err := reports.Finalize(ctx, db.Writer, "2026-11-01", id); err != nil || !ok {
 				t.Fatalf("retry: %v %v", ok, err)
+			}
+			if scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats`) != 1 {
+				t.Fatal("retry did not archive exactly one model")
 			}
 		})
 	}
@@ -193,6 +220,9 @@ func TestSettlementOverflowQuarantinesEntireSnapshot(t *testing.T) {
 				scalar(t, db.Reader, `SELECT count(*) FROM daily_stats WHERE day='2026-11-02'`) != 0 ||
 				scalar(t, db.Reader, `SELECT count(*) FROM daily_writer_versions WHERE day='2026-11-02'`) != 0 {
 				t.Fatal("quarantined source still pending")
+			}
+			if scalar(t, db.Reader, `SELECT count(*) FROM client_daily_model_stats WHERE day='2026-11-02'`) != 0 {
+				t.Fatal("quarantined metrics entered the settled archive")
 			}
 			if scalar(t, db.Reader, `SELECT json_array_length(payload_json) FROM settlement_quarantine WHERE day='2026-11-02' AND client_id=? AND reason='settlement_overflow' AND quarantined_at_ms>0`, id) != 2 {
 				t.Fatal("quarantine did not preserve total and detail metrics")

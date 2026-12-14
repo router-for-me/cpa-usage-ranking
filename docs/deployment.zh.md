@@ -79,7 +79,7 @@ docker compose -p cpa-ranking up -d --no-build
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | 排行榜缓存定时刷新周期 |
 | `RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE` | `1200` | 公开只读 API（`/v1/leaderboards/*`、`/v1/insights/*`、`/v1/models`）每 IPv4 或 IPv6 `/64` 的共享 `1m` 固定窗口限流额度（全站固定上限 `60000`，最多跟踪 `10000` 个来源；`GET`/`HEAD` 含 `304` 计入，`OPTIONS` 不计）。位于反向代理之后时依赖 `RANKING_TRUSTED_PROXIES` 正确配置，配错时所有人会共用代理 IP 的额度 |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | 优雅停机各阶段排空超时 |
-| `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | 已日结单日总计保留天数（范围 `1`–`36500`） |
+| `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | 已结算的席位单日总计及分模型明细保留天数（含 UTC 今日，范围 `1`–`36500`） |
 | `RANKING_HEALTHCHECK_URL` | 镜像：`http://127.0.0.1:8080/healthz` | 仅用于容器 `HEALTHCHECK`（Go 进程不读取） |
 
 - **探针约定**：`GET` / `HEAD /healthz` 存活时返回 `200 {"status":"ok","version":…,"commit":…}`（镜像默认 `HEALTHCHECK` 探测此接口，避免高写入负载下触发容器误重启；改端口时须同步更新 `RANKING_HEALTHCHECK_URL`）。`GET` / `HEAD /readyz` 在目录、至少一个周期的榜单缓存及带 `1s` 短时复用/并发合并的只读 SQLite 探针就绪后返回 `200 {"status":"ready"}`（不再争抢唯一写连接），否则返回 `503 {"status":"not_ready","reason":"initializing_or_unavailable"}`。
@@ -134,7 +134,7 @@ docker compose -p cpa-ranking up -d --no-build
 - **优雅停机**：Compose 默认 `stop_grace_period: 30s`，服务端 `RANKING_SHUTDOWN_TIMEOUT` 每阶段默认 `10s`；调大停机超时请同步留足 Docker 停止宽限。除非确认销毁数据，否则避免执行 `docker compose down -v`。
 - **资源配额**：建议按宿主机资源在 Compose 中显式配置 `cpus`、`mem_limit` 与 `memswap_limit`。
 
-升级数据库 schema 前先完成并验证备份。schema v3 原地新增 `settlement_quarantine`，schema v4 原地新增 `model_daily_stats` 与 `insights_state`；旧版二进制拒绝新版迁移版本，回滚二进制时需恢复兼容的备份。
+升级数据库 schema 前先完成并验证备份。schema v3 新增 `settlement_quarantine`，v4 新增 `model_daily_stats` 与 `insights_state`，v5 新增 `client_daily_model_stats`，不回填历史。请为保留期内的明细预留磁盘空间：每个已结算日，每个有用量的席位与模型组合占一行。旧版二进制拒绝新版迁移版本，回滚二进制时需恢复兼容的备份。
 
 ### 离线备份
 

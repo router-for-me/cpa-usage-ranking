@@ -102,7 +102,9 @@ go build -o "$WORK/ranking-capacity" ./cmd/ranking-capacity
 
 ### 离线对账与读库探针
 
-先优雅停止测试服务确保 SQLite 快照一致，再传入针对该数据库副本产生的**全部**账本：
+先优雅停止测试服务确保 SQLite 快照一致，再传入针对该数据库副本产生的**全部**账本。
+
+`verify-sustained` 要求种子库与结果库的 schema 版本一致。工具可复核 v4 压测结果，复核 v5 时还会核对已结算的席位每日模型明细。
 
 ```sh
 # 查看数据库原始行数与总量

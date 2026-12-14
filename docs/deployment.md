@@ -79,7 +79,7 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 | `RANKING_CACHE_REFRESH_INTERVAL` | `5m` | Periodic leaderboard cache rebuild interval |
 | `RANKING_PUBLIC_READ_REQUESTS_PER_MINUTE` | `1200` | Shared `1m` fixed-window limit for public read APIs (`/v1/leaderboards/*`, `/v1/insights/*`, `/v1/models`) per IPv4 or IPv6 `/64` (fixed global cap `60000`, max `10000` tracked sources; `GET`/`HEAD` including `304` count, `OPTIONS` does not). Requires accurate `RANKING_TRUSTED_PROXIES` behind a reverse proxy, otherwise all clients share the proxy IP's quota |
 | `RANKING_SHUTDOWN_TIMEOUT` | `10s` | Drain deadline per graceful shutdown stage |
-| `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | Retention days (`1`–`36500`) for finalized daily total summaries |
+| `RANKING_SETTLED_DAY_RETENTION_DAYS` | `31` | UTC days to keep finalized per-seat daily totals and model details (`1`–`36500`, including today) |
 | `RANKING_HEALTHCHECK_URL` | Image: `http://127.0.0.1:8080/healthz` | Container `HEALTHCHECK` URL only (not read by the Go binary) |
 
 - **Probes**: `GET` / `HEAD /healthz` returns `200 {"status":"ok","version":…,"commit":…}` while alive (used by the default image `HEALTHCHECK` so heavy report write bursts do not trigger false container restarts; update `RANKING_HEALTHCHECK_URL` if changing ports). `GET` / `HEAD /readyz` returns `200 {"status":"ready"}` once catalogs, at least one period snapshot, and a 1-second coalesced read-only SQLite probe succeed (without contending for the SQLite writer connection), or `503 {"status":"not_ready","reason":"initializing_or_unavailable"}` otherwise.
@@ -134,7 +134,7 @@ Pass environment variables via Compose `environment` or `docker run -e` (host sh
 - **Graceful stop**: Compose allows `30s` (`stop_grace_period`) for `SIGTERM` while `RANKING_SHUTDOWN_TIMEOUT` defaults to `10s` per stage; raise `stop_grace_period` with headroom if increasing the timeout. Avoid `docker compose down -v` unless you intend to delete persistent data.
 - **Resource limits**: Set `cpus`, `mem_limit`, and `memswap_limit` in Compose according to your host budget.
 
-Before upgrading the database schema, take a verified backup. Schema v3 adds `settlement_quarantine` and schema v4 adds `model_daily_stats` and `insights_state` in place; older binaries reject newer migration versions, so a binary rollback requires restoring a compatible backup.
+Before upgrading the database schema, take a verified backup. Schema v3 adds `settlement_quarantine`, v4 adds `model_daily_stats` and `insights_state`, and v5 adds `client_daily_model_stats` without historical backfill. Allow space for one row per active seat/model pair per settled day within the retention window. Older binaries reject newer migration versions, so a binary rollback requires restoring a compatible backup.
 
 ### Offline Backup
 

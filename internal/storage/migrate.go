@@ -142,3 +142,26 @@ func migrateV4AddInsights(ctx context.Context, tx *sql.Tx) error {
 	}
 	return nil
 }
+
+// 已结明细只关联席位，不能随 daily_reports 的源快照级联删除。旧的周期汇总无法拆回逐日明细。
+func migrateV5AddClientDailyModelStats(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `CREATE TABLE client_daily_model_stats (
+		day TEXT NOT NULL,
+		client_id INTEGER NOT NULL REFERENCES clients(id),
+		model_id INTEGER NOT NULL CHECK (typeof(model_id) = 'integer' AND model_id > 0),
+		total_tokens INTEGER NOT NULL CHECK (typeof(total_tokens) = 'integer' AND total_tokens >= 0),
+		input_tokens INTEGER NOT NULL CHECK (typeof(input_tokens) = 'integer' AND input_tokens >= 0),
+		output_tokens INTEGER NOT NULL CHECK (typeof(output_tokens) = 'integer' AND output_tokens >= 0),
+		cache_read_tokens INTEGER NOT NULL CHECK (typeof(cache_read_tokens) = 'integer' AND cache_read_tokens >= 0),
+		cache_write_tokens INTEGER NOT NULL CHECK (typeof(cache_write_tokens) = 'integer' AND cache_write_tokens >= 0),
+		reasoning_tokens INTEGER NOT NULL CHECK (typeof(reasoning_tokens) = 'integer' AND reasoning_tokens >= 0),
+		request_count INTEGER NOT NULL CHECK (typeof(request_count) = 'integer' AND request_count > 0),
+		success_count INTEGER NOT NULL CHECK (typeof(success_count) = 'integer' AND success_count >= 0),
+		ttft_sum_ms REAL NOT NULL CHECK (ttft_sum_ms >= 0),
+		ttft_samples INTEGER NOT NULL CHECK (typeof(ttft_samples) = 'integer' AND ttft_samples >= 0),
+		latency_sum_ms REAL NOT NULL CHECK (latency_sum_ms >= 0),
+		latency_samples INTEGER NOT NULL CHECK (typeof(latency_samples) = 'integer' AND latency_samples >= 0),
+		PRIMARY KEY (day, client_id, model_id)
+	) WITHOUT ROWID`)
+	return err
+}

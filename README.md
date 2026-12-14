@@ -44,7 +44,7 @@ Clients integrate over standard **HTTPS + UTF-8 JSON (optional gzip on registrat
 - **Registration boundaries**: A GitHub account can hold up to five seats by default. OAuth `302` redirects only target loopback, the service origin, or explicitly allowed origins; other valid HTTP(S) `return_to` URLs fall back to a static completion page.
 - **Idempotent full snapshots**: Each writer maintains its own per-day `revision`; retries with matching content confirm safely without double-counting or overwriting newer data.
 - **Reporting clients**: Reports can include a public product slug in `reporting_client`. Each leaderboard seat lists its distinct `reporting_clients` without splitting or summing usage across writers.
-- **Privacy-minimal**: Usage fields carry only per-model aggregate token counts, execution/success counts, and mean latencies—never upstream API keys, prompts, or response payloads.
+- **Privacy-minimal**: Usage fields carry only per-model aggregate token counts, execution/success counts, and mean latencies—never upstream API keys, prompts, or response payloads. Settled daily seat totals and per-model details share a [configurable retention window](docs/storage.md) of 31 UTC days by default.
 
 See the **[Client Integration Guide](docs/integration.md)** for sequence diagrams, full JSON validation, copyable cURL flows, error codes, and retry rules, and **[Model, Avatar, and Brand Catalogs](docs/catalogs.md)** for model matching and avatar assets.
 
