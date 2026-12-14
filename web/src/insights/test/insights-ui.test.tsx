@@ -299,6 +299,40 @@ afterEach(() => {
 })
 
 describe('InsightsApp sections, interactions, caching and accessibility', () => {
+  it('shows one vendor across distinct series and top savers without branding the aggregate', async () => {
+    const fixture = makeModelsFixture('day')
+    fixture.models[0].model = fixture.series[0].model = 'gpt-5.4'
+    fixture.models[1].model = fixture.series[1].model = 'codex-mini'
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      return Promise.resolve(jsonResponse(url.includes('/overview') ? makeOverviewFixture() : fixture))
+    }))
+    const user = userEvent.setup()
+    renderInsights()
+
+    const legend = await screen.findByRole('group', { name: 'Toggle model series' })
+    const first = within(legend).getByRole('button', { name: 'gpt-5.4' })
+    const second = within(legend).getByRole('button', { name: 'codex-mini' })
+    for (const item of [first, second]) {
+      expect(item).toHaveAttribute('aria-description', 'OpenAI')
+      expect(within(item).getByAltText('')).toHaveAttribute('src', expect.stringContaining('/openai.svg'))
+    }
+    expect(first.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#7c3aed' })
+    expect(second.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#f05228' })
+    await user.click(first)
+    expect(first).toHaveAttribute('aria-pressed', 'false')
+    expect(second).toHaveAttribute('aria-pressed', 'true')
+    expect(within(legend).getByRole('button', { name: 'Other' }).querySelector('img')).toBeNull()
+
+    const share = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card')!
+    expect(share.querySelectorAll('img[alt="OpenAI"]')).toHaveLength(2)
+    expect(share.querySelectorAll('img')).toHaveLength(2)
+    const saver = screen.getByRole('heading', { name: 'Top savers' }).closest('.insights-top-savers')!
+    expect(saver.querySelector('img[alt="OpenAI"]')).toBeVisible()
+    expect(saver.querySelector('.insights-top-saver-fill')).toHaveStyle({ backgroundColor: '#7c3aed' })
+  })
+
   it('keeps model and vendor sorts independent in the shared ranking column', async () => {
     const fixture = makeModelsFixture('day')
     fixture.models[0].model = 'gpt-5.4'
@@ -1421,11 +1455,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     ])
     expect(topItems[0]).toHaveTextContent('$80.00')
     expect(topItems[0]).toHaveTextContent('40.0%')
-    expect(topItems[0].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#f05228' })
-    expect(topItems[0].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '40%' })
-    expect(topItems[1].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#7c3aed' })
-    expect(topItems[1].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '25%' })
-    expect(topItems[2].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#94a3b8' })
+    expect(within(topItems[0]).getByRole('img', { name: 'Other' })).toHaveAttribute('src', expect.stringContaining('/other.svg'))
+    expect(topItems[0].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '40%', backgroundColor: '#f05228' })
+    expect(topItems[1].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '25%', backgroundColor: '#7c3aed' })
+    expect(topItems[2].querySelector('.insights-top-saver-fill')).toHaveStyle({ backgroundColor: '#94a3b8' })
     expect(within(pricedCard).queryByText('model-s6')).not.toBeInTheDocument()
     expect(within(pricedCard).queryByText('model-zero')).not.toBeInTheDocument()
   })

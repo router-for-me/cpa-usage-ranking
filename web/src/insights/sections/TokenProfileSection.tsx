@@ -10,6 +10,7 @@ import {
   formatSharePercent,
 } from '../derive'
 import type { TokenProfileMetricKey } from '../palette'
+import { ModelLogo } from '../VendorLogo'
 
 export interface TokenProfileSectionProps {
   models: ModelsResponse | null
@@ -259,11 +260,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
                   {savings.topSavers.map((item) => (
                     <li key={item.model} className="insights-top-saver-item">
                       <div className="insights-top-saver-row">
-                        <span
-                          className="insights-color-dot"
-                          style={{ backgroundColor: item.color }}
-                          aria-hidden="true"
-                        />
+                        <ModelLogo model={item.model} locale={locale} />
                         <span className="insights-top-saver-name" title={item.model}>
                           {item.model}
                         </span>

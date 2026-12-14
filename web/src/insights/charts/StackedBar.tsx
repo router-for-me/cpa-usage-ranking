@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Chart, ChartData, ChartOptions, TooltipItem } from 'chart.js'
 import { parseCurrencyCents } from '../../formatMetrics'
+import { useI18n } from '../../i18n'
 import type { InsightsGranularity, InsightsRankBy } from '../api'
 import {
   formatCentsToDecimal,
@@ -11,6 +12,8 @@ import {
   type ValueMode,
 } from '../derive'
 import { withAlpha } from '../palette'
+import { VendorLogo } from '../VendorLogo'
+import { classifyModelVendor, formatVendorLabel } from '../vendors'
 import { InsightsBar } from './lifecycle'
 import {
   computeLogAxisMin,
@@ -109,6 +112,7 @@ export function StackedBar({
   ariaLabel,
   legendAriaLabel,
 }: StackedBarProps) {
+  const { locale } = useI18n()
   const theme = useMemo(() => readChartTheme(), [])
   const isPercent = valueMode === 'percent'
   const isLog = scaleMode === 'log'
@@ -383,13 +387,16 @@ export function StackedBar({
         <div className="insights-bar-legend" role="group" aria-label={legendAriaLabel}>
           {chartData.series.map((seriesItem, index) => {
             const visible = !hiddenKeys.has(seriesItem.key)
+            const vendor = seriesItem.isOther ? null : classifyModelVendor(seriesItem.key)
+            const vendorLabel = vendor ? formatVendorLabel(vendor, locale) : undefined
             return (
               <button
                 key={seriesItem.key}
                 type="button"
                 className={`insights-bar-legend-btn${visible ? '' : ' is-hidden'}`}
                 aria-pressed={visible}
-                title={seriesItem.label}
+                aria-description={vendorLabel}
+                title={vendorLabel ? `${seriesItem.label} · ${vendorLabel}` : seriesItem.label}
                 onClick={() => toggleSeries(index, seriesItem.key)}
               >
                 <span
@@ -397,6 +404,7 @@ export function StackedBar({
                   style={{ backgroundColor: seriesItem.color }}
                   aria-hidden="true"
                 />
+                {vendor && <VendorLogo vendor={vendor} />}
                 <span className="insights-bar-legend-label">{seriesItem.label}</span>
               </button>
             )
