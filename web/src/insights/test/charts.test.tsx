@@ -187,8 +187,12 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(formatAxisNumber(0.1, 'tokens', false)).toBe('0.1')
     expect(formatAxisNumber(250, 'cost', false)).toBe('$250')
     expect(formatAxisNumber(0.25, 'cost', false)).toBe('$0.25')
-    // 金额坐标轴保持 K/M，不启用 T。
-    expect(formatAxisNumber(1_000_000_000_000, 'cost', false)).toBe('$1000000M')
+    expect(formatAxisNumber(1_000, 'cost', false)).toBe('$1,000')
+    expect(formatAxisNumber(1_000_000, 'cost', false, 250_000)).toBe('$1,000,000')
+    expect(formatAxisNumber(1_234_567.5, 'cost', false, 0.5)).toBe('$1,234,567.50')
+    expect(formatAxisNumber(1_000_000_000_000, 'cost', false)).toBe('$1,000,000,000,000')
+    expect(formatAxisNumber(0.001, 'cost', false)).toBe('$0.001')
+    expect(formatAxisNumber(100, 'cost', true)).toBe('100%')
     expect(formatAxisNumber(0, 'tokens', true)).toBe('0%')
     expect(formatAxisNumber(100, 'tokens', true)).toBe('100%')
     expect(formatAxisNumber(50, 'tokens', true)).toBe('50%')
@@ -886,6 +890,25 @@ describe('insights chart registry, theme and lifecycle', () => {
     } finally {
       costChart.destroy()
     }
+  })
+
+  it.each(['linear', 'log'] as const)('keeps full dollar amounts on the %s cost axis', (scaleMode) => {
+    const data: TopModelsChartData = {
+      starts: ['2026-12-01'], partial: [false], hasAnyData: true,
+      series: [{ key: 'alpha', label: 'alpha', color: '#7c3aed', isOther: false, values: [1e9], rawValues: ['1000000000.00'] }],
+      bucketTotalsRaw: ['1000000000.00'], bucketTotalsNumeric: [1e9],
+    }
+    render(<StackedBar
+      chartData={data} granularity="day" rankBy="cost" valueMode="value" scaleMode={scaleMode}
+      animationKey="day:cost:t1" visualKey={`value:${scaleMode}:en`} inProgressLabel="Today"
+      totalLabel="Total" ariaLabel="Top models" legendAriaLabel="Toggle model series"
+    />)
+    const { y } = captured.calls.at(-1)!.options.scales as {
+      y: { ticks: { callback: (value: number, idx: number, ticks: { value: number }[]) => string | null } }
+    }
+    const ticks = [1e8, 1e9].map((value) => ({ value }))
+    expect(y.ticks.callback(1e9, 1, ticks)).toBe('$1,000,000,000')
+    if (scaleMode === 'log') expect(y.ticks.callback(5e8, 0, ticks)).toBeNull()
   })
 
   it('renders an HTML button legend with keyboard toggle, aria-pressed state, and Chart.js visibility updates', async () => {
