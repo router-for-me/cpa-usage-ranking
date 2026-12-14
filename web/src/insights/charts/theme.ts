@@ -124,7 +124,6 @@ function formatCompactAxis(
   scaled: number,
   scaledStep: number | undefined,
   suffix: string,
-  prefix = '',
 ): string {
   let decimals = 1
   if (scaledStep !== undefined && Number.isFinite(scaledStep) && scaledStep > 0) {
@@ -134,7 +133,7 @@ function formatCompactAxis(
       decimals = 2
     }
   }
-  return `${prefix}${Number(scaled.toFixed(decimals))}${suffix}`
+  return `${Number(scaled.toFixed(decimals))}${suffix}`
 }
 
 export function formatAxisNumber(
@@ -158,33 +157,13 @@ export function formatAxisNumber(
   }
   if (rankBy === 'cost') {
     if (value === 0) return '$0'
-    if (value >= 1_000_000) {
-      return formatCompactAxis(
-        value / 1_000_000,
-        tickStep !== undefined ? tickStep / 1_000_000 : undefined,
-        'M',
-        '$',
-      )
-    }
-    if (value >= 1_000) {
-      return formatCompactAxis(
-        value / 1_000,
-        tickStep !== undefined ? tickStep / 1_000 : undefined,
-        'K',
-        '$',
-      )
-    }
-    if (tickStep !== undefined && Number.isFinite(tickStep) && tickStep > 0) {
-      const decimals = costDecimalsForStep(tickStep)
-      return decimals === 0 ? `$${Math.round(value)}` : `$${value.toFixed(decimals)}`
-    }
-    if (value < 1) {
-      if (value >= 0.01) return `$${Number(value.toFixed(2))}`
-      const decimals = Math.min(4, Math.ceil(-Math.log10(value) - 1e-9))
-      return `$${Number(value.toFixed(decimals))}`
-    }
-    if (Math.abs(value - Math.round(value)) < 1e-6) return `$${Math.round(value)}`
-    return `$${value.toFixed(2)}`
+    // 线性轴按步长保留相同精度；对数轴没有固定步长，省略无意义的尾零。
+    const hasStep = tickStep !== undefined && Number.isFinite(tickStep) && tickStep > 0
+    const decimals = hasStep ? costDecimalsForStep(tickStep) : costDecimalsForStep(Math.abs(value))
+    return `$${value.toLocaleString('en-US', {
+      minimumFractionDigits: hasStep ? decimals : 0,
+      maximumFractionDigits: decimals,
+    })}`
   }
   if (value === 0) return '0'
   if (value > 0 && value < 1) return String(Number(value.toFixed(2)))
