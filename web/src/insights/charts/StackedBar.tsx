@@ -340,13 +340,21 @@ export function StackedBar({
             const ds = chartData.series[item.datasetIndex]
             const raw = ds?.rawValues[item.dataIndex] ?? null
             const yVal = item.parsed.y
-            if (isPercent) {
-              const pctText = formatSharePercent(yVal)
-              return raw !== null
-                ? ` ${item.dataset.label}: ${pctText} (${formatMetricValue(raw, rankBy)})`
-                : ` ${item.dataset.label}: ${pctText}`
+            const value = formatMetricValue(raw, rankBy)
+            const detail = isPercent
+              ? `${formatSharePercent(yVal)}${raw === null ? '' : ` (${value})`}`
+              : value
+            const line = ` ${item.dataset.label}: ${detail}`
+            if (rankBy === 'cost') {
+              // Chart.js 不会自动换行；扣除两侧内边距、色点和间距后，过长的金额另起一行。
+              const { ctx, width } = item.chart
+              ctx.save()
+              ctx.font = `12px ${theme.fontFamily}`
+              const lineWidth = ctx.measureText(line).width
+              ctx.restore()
+              if (lineWidth + 44 > width) return [` ${item.dataset.label}:`, ` ${detail}`]
             }
-            return ` ${item.dataset.label}: ${formatMetricValue(raw, rankBy)}`
+            return line
           },
           footer(items) {
             const idx = items[0]?.dataIndex

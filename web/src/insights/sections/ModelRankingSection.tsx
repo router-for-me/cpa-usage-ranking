@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
-import { exactMetric, formatCount, parseCurrencyCents } from '../../formatMetrics'
+import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { ModelsResponse } from '../api'
 import {
@@ -48,13 +48,6 @@ function MetricText({ text }: { text: string }) {
       <span className="insights-unit">{match[2]}{match[3]}</span>
     </>
   )
-}
-
-// 排行表花费显示完整金额（千分位、两位小数），不缩写为 M / B。
-function formatFullCurrency(value: string | null): string {
-  const cents = parseCurrencyCents(value)
-  if (cents === null) return value ?? '—'
-  return `$${(cents / 100n).toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`
 }
 
 const RANKING_TABLE_ID = 'insights-ranking-table'
@@ -176,7 +169,7 @@ const RankingTableRow = memo(function RankingTableRow({
         className="insights-col-num"
         title={row.costRaw !== null ? exactMetric(row.costRaw, 'currency', locale) : undefined}
       >
-        <span className="insights-num-strong">{row.costRaw !== null ? formatFullCurrency(row.costRaw) : '—'}</span>
+        <span className="insights-num-strong">{row.costRaw !== null ? formatCurrency(row.costRaw) : '—'}</span>
       </td>
     </tr>
   )

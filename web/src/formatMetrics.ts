@@ -34,17 +34,7 @@ export function formatCurrency(value: string): string {
   const cents = parseCurrencyCents(value)
   if (cents === null) return value
   const whole = cents / 100n
-  if (whole < 1000000n) {
-    return `$${whole.toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`
-  }
-  const units = [{ base: 100000000n, suffix: 'M' }, { base: 100000000000n, suffix: 'B' }]
-  let index = cents >= units[1].base ? 1 : 0
-  let scaled = (cents * 100n + units[index].base / 2n) / units[index].base
-  if (scaled >= 100000n && index < units.length - 1) {
-    index++
-    scaled = (cents * 100n + units[index].base / 2n) / units[index].base
-  }
-  return `$${scaled / 100n}.${String(scaled % 100n).padStart(2, '0')} ${units[index].suffix}`
+  return `$${whole.toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`
 }
 
 export function formatDuration(value: string): string {

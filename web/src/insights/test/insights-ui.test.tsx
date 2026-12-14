@@ -5,7 +5,9 @@ import { SessionProvider } from '../../admin/SessionProvider'
 import { setLocale } from '../../i18n'
 import type { ColumnarMetrics, MetricsSummary, ModelDetailResponse, ModelsResponse, OverviewResponse } from '../api'
 import { clearInsightsCache, joinInFlightInsights, modelsCacheKey } from '../cache'
+import { KpiSection } from '../sections/KpiSection'
 import { ModelRankingSection } from '../sections/ModelRankingSection'
+import { PeriodShareSection } from '../sections/PeriodShareSection'
 
 const chartMocks = vi.hoisted(() => ({
   barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
@@ -1288,6 +1290,25 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     await user.click(toggleBtn)
     expect(scrollIntoView).toHaveBeenCalledTimes(2)
     expect(scrollIntoView).toHaveBeenLastCalledWith({ behavior: 'auto', block: 'start' })
+  })
+
+  it('shows grouped dollars and cents in daily costs, period totals and donut tooltips', () => {
+    const overview = makeOverviewFixture()
+    overview.days.cost = [null, '800000.00', '1234567.89', '1000000.01']
+    const models = makeModelsFixture('day', 'cost')
+    models.models[0].cost = '1234567.89'
+    const state = { loading: false, error: null, onRetry: vi.fn() }
+    render(<>
+      <KpiSection overview={overview} {...state} />
+      <PeriodShareSection models={models} rankBy="cost" {...state} />
+    </>)
+    expect(screen.getByText('$1,234,567.89')).toHaveAttribute('title', '$1,234,567.89 USD')
+    expect(screen.getByText('Today (in progress): $1,000,000.01')).toBeVisible()
+    expect(screen.getByText('$1,234,597.89')).toBeVisible()
+    const { tooltip } = chartMocks.doughnutCalls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
+    }
+    expect(tooltip.callbacks.label({ dataIndex: 0 })).toContain('$1,234,567.89')
   })
 
   it('displays <0.1% for tiny positive shares in period share legend and donut tooltip', async () => {

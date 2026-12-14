@@ -492,6 +492,31 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(costCallbacks.footer([costAlpha, costBeta])).toBe('Total: 100.0% ($0.01)')
     await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
     expect(costCallbacks.footer([costBeta])).toBe('Total: 50.0% ($0.01)')
+
+    const largeCost = {
+      ...costData,
+      series: costData.series.map((ds) => ({ ...ds, rawValues: ['1234567.89'] })),
+      bucketTotalsRaw: ['2469135.78'],
+      bucketTotalsNumeric: [2469135.78],
+    }
+    rerender(<StackedBar
+      chartData={largeCost} granularity="day" rankBy="cost" valueMode="percent" scaleMode="linear"
+      animationKey="day:cost:t2" visualKey="percent:linear:en" inProgressLabel="Today"
+      totalLabel="Total" ariaLabel="Top models" legendAriaLabel="Toggle model series"
+    />)
+    const { tooltip } = captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: {
+        label: (item: TooltipItem<'bar'>) => string | string[]
+        footer: (items: TooltipItem<'bar'>[]) => string
+      } }
+    }
+    const ctx = createStubCanvas().getContext('2d')!
+    const item = (width: number) => ({ ...costBeta, dataset: { label: 'model-beta' }, chart: { ctx, width } }) as TooltipItem<'bar'>
+    expect(tooltip.callbacks.label(item(640))).toBe(' model-beta: 50.0% ($1,234,567.89)')
+    expect(tooltip.callbacks.label(item(180))).toEqual([' model-beta:', ' 50.0% ($1,234,567.89)'])
+    expect(tooltip.callbacks.footer([costAlpha, costBeta])).toBe('Total: 100.0% ($2,469,135.78)')
+    await user.click(within(legendGroup).getByRole('button', { name: 'model-alpha' }))
+    expect(tooltip.callbacks.footer([costBeta])).toBe('Total: 50.0% ($1,234,567.89)')
   })
 
   it('labels tiny positive percent-mode segments as <0.1% in the tooltip', async () => {
