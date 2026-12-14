@@ -751,6 +751,11 @@ export interface CacheSavingsSummary {
   totalRaw: string | null
   /** 按花费格式舍入并格式化后的展示文本；全部算不了或无任何节省时为 '—'。 */
   formatted: string
+  comparison: {
+    beforeSavings: string
+    estimatedCost: string
+    ratePercent: number
+  } | null
   pricedCount: number
   missingCount: number
   topSavers: TopCacheSaver[]
@@ -1089,6 +1094,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     return {
       totalRaw: null,
       formatted: '—',
+      comparison: null,
       pricedCount: 0,
       missingCount: 0,
       topSavers: [],
@@ -1105,13 +1111,17 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
   }> = []
   let missingCount = 0
   let totalPricedCents = 0n
+  let costCents = 0n
 
+  // 节省与花费必须覆盖同一批模型，包括节省为零或负数的模型，不能用全站花费或仅取前五名。
   for (const item of models.models) {
     const parsed = parseSignedDecimal(item.cache_savings)
-    if (parsed === null) {
+    const cost = parseCurrencyCents(item.cost)
+    if (parsed === null || cost === null) {
       missingCount += 1
       continue
     }
+    costCents += cost
     parsedSavings.push(parsed)
     const cents = exactDecimalToSignedCents(parsed)
     totalPricedCents += cents
@@ -1128,6 +1138,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     return {
       totalRaw: null,
       formatted: '—',
+      comparison: null,
       pricedCount: 0,
       missingCount,
       topSavers: [],
@@ -1151,6 +1162,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     return {
       totalRaw: null,
       formatted: '—',
+      comparison: null,
       pricedCount: parsedSavings.length,
       missingCount,
       topSavers: [],
@@ -1165,6 +1177,9 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     frac = frac.slice(0, -1)
   }
   const totalRaw = `${whole.toString()}.${frac}`
+  // 将缓存读取还原为普通输入计价。先对齐精度再相加，只在展示美元时舍入到美分。
+  const beforeSavings = costCents * (factor / 100n) + sum
+  const beforeCents = exactDecimalToSignedCents({ value: beforeSavings, scale: maxScale })
 
   positiveCandidates.sort((a, b) => {
     if (a.cents !== b.cents) return b.cents > a.cents ? 1 : -1
@@ -1185,6 +1200,11 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
   return {
     totalRaw,
     formatted: formatSignedCurrency(totalRaw),
+    comparison: {
+      beforeSavings: formatCurrency(formatCentsToDecimal(beforeCents)),
+      estimatedCost: formatCurrency(formatCentsToDecimal(costCents)),
+      ratePercent: computeExactRatioPercent(sum, beforeSavings),
+    },
     pricedCount: parsedSavings.length,
     missingCount,
     topSavers,

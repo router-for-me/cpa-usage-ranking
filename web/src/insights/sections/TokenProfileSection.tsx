@@ -27,6 +27,11 @@ function exactSignedCurrency(raw: string, locale: 'en' | 'zh'): string {
   return exactMetric(raw, 'currency', locale)
 }
 
+// 窄屏优先在千分位后换行，不拆开三位数字或美分，也不改变复制出的金额。
+function wrappableAmount(value: string) {
+  return value.split(',').flatMap((group, i) => i === 0 ? [group] : [',', <wbr key={i} />, group])
+}
+
 function SavingsMissingHint({ note }: { note: string }) {
   const [pinned, setPinned] = useState(false)
   const [hovered, setHovered] = useState(false)
@@ -132,6 +137,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
 
   const profileData = useMemo(() => deriveTokenProfile(models), [models])
   const savings = useMemo(() => deriveCacheSavingsSummary(models), [models])
+  const { comparison } = savings
 
   const dataGranularity = models?.granularity ?? granularity
   const inProgressLabel = dataGranularity === 'week'
@@ -232,21 +238,41 @@ export const TokenProfileSection = memo(function TokenProfileSection({
         ) : models ? (
           <div className="insights-panel-body insights-savings-body">
             <div className="insights-savings-hero">
-              <div className="insights-savings-value-row">
-                <strong
-                  className={`insights-savings-value${savings.totalRaw === null ? ' is-empty' : ''}`}
-                  title={savings.totalRaw !== null ? exactSignedCurrency(savings.totalRaw, locale) : undefined}
-                >
-                  {savings.formatted}
-                </strong>
-
-                {missingNote !== null && <SavingsMissingHint note={missingNote} />}
+              <div className="insights-savings-summary">
+                <div className="insights-savings-value-row">
+                  <strong
+                    className={`insights-savings-value${savings.totalRaw === null ? ' is-empty' : ''}`}
+                    title={savings.totalRaw !== null ? exactSignedCurrency(savings.totalRaw, locale) : undefined}
+                  >
+                    {wrappableAmount(savings.formatted)}
+                  </strong>
+                  {missingNote !== null && <SavingsMissingHint note={missingNote} />}
+                </div>
+                {comparison ? (
+                  <dl className="insights-savings-costs">
+                    <dt>{m.insights.savingsBefore}</dt>
+                    <dd>{wrappableAmount(comparison.beforeSavings)}</dd>
+                    <dt>{m.insights.savingsCost}</dt>
+                    <dd>{wrappableAmount(comparison.estimatedCost)}</dd>
+                  </dl>
+                ) : (
+                  <p className="insights-savings-empty-detail">{m.insights.savingsEmptyDetail}</p>
+                )}
               </div>
-
-              {savings.totalRaw === null && (
-                <p className="insights-savings-empty-detail">
-                  {m.insights.savingsEmptyDetail}
-                </p>
+              {comparison && (
+                <dl className="insights-savings-rate">
+                  <dt>{m.insights.savingsRate}</dt>
+                  <dd>
+                    <svg viewBox="0 0 72 72" fill="none" strokeWidth="5.5" aria-hidden="true">
+                      <circle cx="36" cy="36" r="32" stroke="var(--surface-soft)" />
+                      <circle
+                        cx="36" cy="36" r="32" stroke="var(--success)"
+                        pathLength="100" strokeDasharray={`${comparison.ratePercent} 100`}
+                      />
+                    </svg>
+                    {formatSharePercent(comparison.ratePercent)}
+                  </dd>
+                </dl>
               )}
             </div>
 

@@ -852,8 +852,8 @@ describe('insights derive calculations', () => {
     expect(large.periodExactRaw).toBe('129258')
   })
 
-  it('aggregates cache savings without intermediate rounding, tracks missing cache pricing, and renders dash when none are priced', () => {
-    const baseModels: ModelsResponse = {
+  function makeSavingsModels(): ModelsResponse {
+    return {
       generated_at: '2026-12-02T12:00:00Z',
       today: '2026-12-02',
       data_since: '2026-11-30',
@@ -902,12 +902,55 @@ describe('insights derive calculations', () => {
         },
       ],
     }
+  }
 
+  it('compares net savings with the cost before savings for the same priced models', () => {
+    const fixture = makeSavingsModels()
+    const [alpha, beta, gamma, delta] = fixture.models
+    const summary = deriveCacheSavingsSummary({
+      ...fixture,
+      models: [
+        { ...alpha, cost: '1.00', cache_savings: '35.00' },
+        { ...beta, cost: '12.00', cache_savings: '-5.00' },
+        { ...gamma, cost: '7.00', cache_savings: '0.00' },
+        { ...delta, cost: '999.00', cache_savings: null },
+      ],
+    })
+    expect(summary.formatted).toBe('$30.00')
+    expect(summary.comparison).toEqual({ beforeSavings: '$50.00', estimatedCost: '$20.00', ratePercent: 60 })
+    expect(summary.missingCount).toBe(1)
+    expect(summary.topSavers.map((item) => item.model)).toEqual(['model-alpha'])
+
+    const huge = deriveCacheSavingsSummary({
+      ...fixture,
+      models: [
+        { ...alpha, cost: '9007199254740993.01', cache_savings: '0.01' },
+        { ...beta, cost: null, cache_savings: '999.00' },
+      ],
+    })
+    expect(huge.comparison?.estimatedCost).toBe('$9,007,199,254,740,993.01')
+    expect(huge.comparison?.beforeSavings).toBe('$9,007,199,254,740,993.02')
+    expect(formatSharePercent(huge.comparison?.ratePercent ?? null)).toBe('<0.1%')
+
+    const fullySaved = deriveCacheSavingsSummary({
+      ...fixture, models: [{ ...alpha, cost: '0.00', cache_savings: '1.00' }],
+    })
+    expect(fullySaved.comparison?.ratePercent).toBe(100)
+    const negative = deriveCacheSavingsSummary({
+      ...fixture, models: [{ ...alpha, cost: '1.00', cache_savings: '-1.00' }],
+    })
+    expect(negative.comparison).toBeNull()
+  })
+
+  it('aggregates cache savings without intermediate rounding, tracks missing cache pricing, and renders dash when none are priced', () => {
+    const baseModels = makeSavingsModels()
     // 0.004 + 0.004 + 0.004 = 0.012 -> 未舍入累加后格式化为 $0.01（若先各自舍入则会误得 $0.00）。
     const unrounded = deriveCacheSavingsSummary(baseModels)
     expect(unrounded.hasModels).toBe(true)
     expect(unrounded.totalRaw).toBe('0.012')
     expect(unrounded.formatted).toBe('$0.01')
+    expect(unrounded.comparison?.beforeSavings).toBe('$17.01')
+    expect(unrounded.comparison?.ratePercent).toBeCloseTo(0.012 / 17.012 * 100, 6)
     expect(unrounded.pricedCount).toBe(3)
     expect(unrounded.missingCount).toBe(1)
 
@@ -934,6 +977,9 @@ describe('insights derive calculations', () => {
     // 全部可算节省合计：80 + 50 + 40 + 15 + 10 + 5 + 0 = 200.00（不含 null，但分母包含排第 6 的 5.00）。
     expect(topFive.totalRaw).toBe('200.00')
     expect(topFive.formatted).toBe('$200.00')
+    expect(topFive.comparison?.estimatedCost).toBe('$218.00')
+    expect(topFive.comparison?.beforeSavings).toBe('$418.00')
+    expect(topFive.comparison?.ratePercent).toBeCloseTo(200 / 418 * 100)
     expect(topFive.missingCount).toBe(1)
     expect(topFive.topSavers).toHaveLength(5)
     expect(topFive.topSavers.map((item) => [item.model, item.formatted, item.sharePercent])).toEqual([
@@ -985,6 +1031,7 @@ describe('insights derive calculations', () => {
     expect(allZero.totalRaw).toBeNull()
     expect(allZero.formatted).toBe('—')
     expect(allZero.topSavers).toEqual([])
+    expect(allZero.comparison).toBeNull()
 
     // 全部缺少缓存价格时显示「—」，同时保留缺价计数且列表为空。
     const allMissing = deriveCacheSavingsSummary({
@@ -997,6 +1044,7 @@ describe('insights derive calculations', () => {
     expect(allMissing.pricedCount).toBe(0)
     expect(allMissing.missingCount).toBe(2)
     expect(allMissing.topSavers).toEqual([])
+    expect(allMissing.comparison).toBeNull()
 
     // 空模型列表时显示「—」。
     const empty = deriveCacheSavingsSummary({ ...baseModels, models: [] })
@@ -1004,6 +1052,7 @@ describe('insights derive calculations', () => {
     expect(empty.formatted).toBe('—')
     expect(empty.missingCount).toBe(0)
     expect(empty.topSavers).toEqual([])
+    expect(empty.comparison).toBeNull()
 
     // 大数 BigInt 与负值格式化验证。
     const huge = deriveCacheSavingsSummary({
