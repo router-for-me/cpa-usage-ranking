@@ -316,9 +316,9 @@ export const ModelRankingSection = memo(function ModelRankingSection({
                       >
                         {identity ? (
                           <div className="insights-identity-sort">
-                            {sortButton(col)}
-                            <span aria-hidden="true">/</span>
                             {sortButton({ key: 'vendor', label: m.insights.colVendor, numeric: false, defaultDir: 'asc' })}
+                            <span aria-hidden="true">/</span>
+                            {sortButton(col)}
                           </div>
                         ) : sortButton(col)}
                       </th>

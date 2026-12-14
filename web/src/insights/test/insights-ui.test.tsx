@@ -333,7 +333,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(saver.querySelector('.insights-top-saver-fill')).toHaveStyle({ backgroundColor: '#7c3aed' })
   })
 
-  it('keeps model and vendor sorts independent in the shared ranking column', async () => {
+  it('puts Vendor before Model in the shared ranking header and sorts them independently', async () => {
     const fixture = makeModelsFixture('day')
     fixture.models[0].model = 'gpt-5.4'
     fixture.models[1].model = 'claude-opus'
@@ -342,10 +342,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const onSelectModel = vi.fn()
     render(<ModelRankingSection models={fixture} loading={false} error={null} onRetry={vi.fn()} onSelectModel={onSelectModel} />)
 
-    const model = screen.getByRole('button', { name: 'Model' })
-    const vendor = screen.getByRole('button', { name: 'Vendor' })
-    const header = vendor.closest('th')
-    expect(header).toBe(model.closest('th'))
+    const header = screen.getAllByRole('columnheader')[0]
+    const vendor = within(header).getByRole('button', { name: 'Vendor' })
+    const model = within(header).getByRole('button', { name: 'Model' })
+    expect(within(header).getAllByRole('button')).toEqual([vendor, model])
     const names = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getByRole('button').textContent)
     const firstCell = screen.getByRole('button', { name: 'Inspect gpt-5.4 details' }).closest('td')!
     expect(within(firstCell).getByText('OpenAI')).toBeVisible()
