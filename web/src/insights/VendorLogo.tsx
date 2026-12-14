@@ -1,4 +1,5 @@
-import type { VendorMeta } from './vendors'
+import type { Locale } from '../i18n'
+import { classifyModelVendor, formatVendorLabel, type VendorMeta } from './vendors'
 
 interface VendorLogoProps {
   vendor: VendorMeta
@@ -19,4 +20,9 @@ export function VendorLogo({ vendor, size = 16, label }: VendorLogoProps) {
       title={label}
     />
   )
+}
+
+export function ModelLogo({ model, locale }: { model: string; locale: Locale }) {
+  const vendor = classifyModelVendor(model)
+  return <VendorLogo vendor={vendor} label={formatVendorLabel(vendor, locale)} />
 }

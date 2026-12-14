@@ -5,6 +5,7 @@ import type { InsightsRankBy, ModelsResponse } from '../api'
 import { DonutChart } from '../charts/DonutChart'
 import { formatMetricValue } from '../charts/theme'
 import { derivePeriodShare, formatSharePercent } from '../derive'
+import { ModelLogo } from '../VendorLogo'
 
 export interface PeriodShareSectionProps {
   models: ModelsResponse | null
@@ -74,6 +75,7 @@ export const PeriodShareSection = memo(function PeriodShareSection({
                     style={{ backgroundColor: slice.color }}
                     aria-hidden="true"
                   />
+                  {!slice.isOther && <ModelLogo model={slice.key} locale={locale} />}
                   <span className="insights-share-legend-name" title={slice.label}>
                     {slice.label}
                   </span>
