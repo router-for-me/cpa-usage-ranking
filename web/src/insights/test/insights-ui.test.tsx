@@ -452,7 +452,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     ))).toEqual(['large', 'large', 'compact', 'compact', 'compact'])
 
     // 等待数据加载并验证顶部更新时间戳与无最外层 data-board。
-    expect(await screen.findByText('Updated 2026-12-02 12:30:00 UTC')).toBeVisible()
+    expect(screen.queryByText(/^Updated /)).not.toBeInTheDocument()
+    const update = (await screen.findByText('Updated Dec 2 at 12:30 UTC')).closest('time')!
+    expect(update).toHaveAttribute('datetime', '2026-12-02T12:30:00Z')
+    expect(update).toHaveAttribute('title', '2026-12-02 12:30:00 UTC')
+    expect(within(update).getByText('Updated 2026-12-02 at 12:30:00 UTC')).toHaveClass('sr-only')
     const shell = container.querySelector('.insights-shell')
     expect(shell).not.toHaveAttribute('data-board')
 
@@ -727,7 +731,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         if (rankBy === 'cost' && failCost) {
           return Promise.resolve(jsonResponse({ error: { code: 'insights_busy', message: 'busy' } }, 503))
         }
-        return Promise.resolve(jsonResponse(makeModelsFixture('day', rankBy)))
+        const generated_at = rankBy === 'cost' ? '2026-12-02T12:34:31Z' : '2026-12-02T12:32:01Z'
+        return Promise.resolve(jsonResponse({ ...makeModelsFixture('day', rankBy), generated_at }))
       }
       return Promise.resolve(jsonResponse({}, 404))
     }))
@@ -735,6 +740,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const user = userEvent.setup()
     renderInsights()
     await screen.findByTestId('insights-bar-canvas')
+    expect(screen.getByText('Updated Dec 2 at 12:32 UTC')).toBeVisible()
 
     const metricGroup = screen.getByRole('group', { name: 'Metric' })
     const tokensBtn = within(metricGroup).getByRole('button', { name: 'Tokens' })
@@ -746,6 +752,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 失败后按钮高亮回退到当前仍展示的 Tokens。
     expect(tokensBtn).toHaveAttribute('aria-pressed', 'true')
     expect(costBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByTitle('2026-12-02 12:32:01 UTC')).toBeVisible()
 
     failCost = false
     await user.click(screen.getByRole('button', { name: 'Retry' }))
@@ -753,6 +760,26 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
     expect(costBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTitle('2026-12-02 12:34:31 UTC')).toBeVisible()
+  })
+
+  it('falls back to the overview timestamp and includes the year across the UTC year boundary', async () => {
+    const overview = makeOverviewFixture()
+    overview.starts = ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']
+    overview.today = '2027-01-01'
+    overview.generated_at = '2027-01-01T00:03:07.123Z'
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      if (url.includes('/overview')) return Promise.resolve(jsonResponse(overview))
+      return Promise.resolve(jsonResponse({ error: { code: 'insights_busy' } }, 503))
+    }))
+    renderInsights()
+    const update = (await screen.findByText('Updated Jan 1, 2027 at 00:03 UTC')).closest('time')!
+    expect(update).toHaveAttribute('datetime', overview.generated_at)
+    expect(update).toHaveAttribute('title', '2027-01-01 00:03:07 UTC')
+    act(() => setLocale('zh'))
+    expect(screen.getByText('更新于 2027 年 1 月 1 日 00:03 UTC')).toBeVisible()
   })
 
   it('includes the comparison year across January 1 and omits comparisons with no usable baseline', () => {
@@ -760,14 +787,14 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     overview.starts = ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']
     overview.today = '2027-01-02'
     const state = { loading: false, error: null, onRetry: vi.fn() }
-    const { rerender } = render(<KpiSection overview={overview} {...state} />)
+    const { rerender } = render(<KpiSection overview={overview} generatedAt={null} {...state} />)
     expect(screen.getByText('Jan 1, 2027 (UTC)')).toBeVisible()
     expect(screen.getByText('Change from Dec 31, 2026')).toBeVisible()
     act(() => setLocale('zh'))
     expect(screen.getByText('与 2026 年 12 月 31 日相比')).toBeVisible()
 
     const days = { ...makeColumnar(4, { total_tokens: [null, '0', '100', '5'] }), model_count: [null, '0', '1', '1'] }
-    rerender(<KpiSection overview={{ ...overview, days }} {...state} />)
+    rerender(<KpiSection overview={{ ...overview, days }} generatedAt={null} {...state} />)
     expect(screen.getByText('2027 年 1 月 1 日（UTC）')).toBeVisible()
     expect(screen.queryByText(/相比/)).not.toBeInTheDocument()
   })
@@ -897,6 +924,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
     await screen.findByRole('table')
     const zhKpiSection = screen.getByRole('region', { name: '全站每日概览指标' })
+    expect(within(zhKpiSection).getByText('更新于 12 月 2 日 12:30 UTC')).toBeVisible()
     expect(within(zhKpiSection).getByText('2026 年 12 月 1 日（UTC）')).toBeVisible()
     expect(within(zhKpiSection).getByText('与 11 月 30 日相比')).toBeVisible()
     expect(
@@ -1323,7 +1351,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     models.models[0].cost = '1234567.89'
     const state = { loading: false, error: null, onRetry: vi.fn() }
     render(<>
-      <KpiSection overview={overview} {...state} />
+      <KpiSection overview={overview} generatedAt={overview.generated_at} {...state} />
       <PeriodShareSection models={models} rankBy="cost" {...state} />
     </>)
     expect(screen.getByText('$1,234,567.89')).toHaveAttribute('title', '$1,234,567.89 USD')

@@ -210,7 +210,7 @@
 @layer base {
   * { box-sizing: border-box; }
   html { scrollbar-gutter: stable; scroll-behavior: smooth; scroll-padding-top: 24px; }
-  body { margin: 0; min-width: 320px; background: var(--surface); color: var(--ink); }
+  body { margin: 0; background: var(--surface); color: var(--ink); }
   button, input { font: inherit; }
   button, a { -webkit-tap-highlight-color: transparent; }
   button:not(:disabled), a { cursor: pointer; }
