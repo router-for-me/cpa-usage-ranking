@@ -458,7 +458,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     // ① KPI 5 张卡：按 Tokens → 估算花费 → 活跃模型 → 请求数 → 成功率 顺序渲染，含昨日值、涨跌、今日进行中、14 天小折线与 BigInt 精确数值。
     const kpiSection = screen.getByRole('region', { name: 'Daily overview KPIs' })
-    expect(within(kpiSection).getByText('Yesterday (2026-12-01 UTC) vs. prior day')).toBeVisible()
+    expect(within(kpiSection).getByText('Dec 1, 2026 (UTC)')).toHaveAttribute('datetime', '2026-12-01')
+    expect(within(kpiSection).getByText('Change from Nov 30')).toBeVisible()
     const kpiCards = Array.from(kpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card'))
     expect(kpiCards.map((card) => card.dataset.kpi)).toEqual([
       'tokens',
@@ -693,7 +694,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         expect(rankingCell(row, 'PoP')).toHaveTextContent('—')
       }
     })
-    // ⑥ 切换到「全部」后 4 张比例小图均使用周桶横轴。
+    expect(screen.getByText('Dec 1, 2026 (UTC)')).toBeVisible()
+    expect(screen.getByText('Change from Nov 30')).toBeVisible()
+    // ⑥ 切换到周视图后 4 张比例小图均使用周桶横轴。
     const recentProfileCalls = chartMocks.lineCalls.filter((c) => c.ariaLabel?.endsWith('trend chart')).slice(-4)
     expect(recentProfileCalls).toHaveLength(4)
     for (const call of recentProfileCalls) {
@@ -752,6 +755,23 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(costBtn).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('includes the comparison year across January 1 and omits comparisons with no usable baseline', () => {
+    const overview = makeOverviewFixture()
+    overview.starts = ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']
+    overview.today = '2027-01-02'
+    const state = { loading: false, error: null, onRetry: vi.fn() }
+    const { rerender } = render(<KpiSection overview={overview} {...state} />)
+    expect(screen.getByText('Jan 1, 2027 (UTC)')).toBeVisible()
+    expect(screen.getByText('Change from Dec 31, 2026')).toBeVisible()
+    act(() => setLocale('zh'))
+    expect(screen.getByText('与 2026 年 12 月 31 日相比')).toBeVisible()
+
+    const days = { ...makeColumnar(4, { total_tokens: [null, '0', '100', '5'] }), model_count: [null, '0', '1', '1'] }
+    rerender(<KpiSection overview={{ ...overview, days }} {...state} />)
+    expect(screen.getByText('2027 年 1 月 1 日（UTC）')).toBeVisible()
+    expect(screen.queryByText(/相比/)).not.toBeInTheDocument()
+  })
+
   it('shows card-level empty states independently when only today has data or no data exists', async () => {
     const onlyTodayOverview: OverviewResponse = {
       generated_at: '2026-12-02T12:00:00Z',
@@ -803,6 +823,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     // KPI 显示今日进行中；Top Models 展示今日半透明柱；④ 本期份额与 ⑤ 排行表各自显示完整日空态。
     expect(await screen.findByText('Today (in progress): 50.00 K')).toBeVisible()
+    expect(screen.getByText('Complete UTC days')).toBeVisible()
+    expect(screen.queryByText(/Change from/)).not.toBeInTheDocument()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
     expect(screen.getByText('Stacked bar chart of Tokens showing usage grouped under Other.')).toBeInTheDocument()
     expect(screen.queryByText(/with no recorded usage/i)).not.toBeInTheDocument()
@@ -875,6 +897,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
     await screen.findByRole('table')
     const zhKpiSection = screen.getByRole('region', { name: '全站每日概览指标' })
+    expect(within(zhKpiSection).getByText('2026 年 12 月 1 日（UTC）')).toBeVisible()
+    expect(within(zhKpiSection).getByText('与 11 月 30 日相比')).toBeVisible()
     expect(
       Array.from(zhKpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card .insights-kpi-label'))
         .map((node) => node.textContent),

@@ -47,6 +47,7 @@ export interface KpiMetric {
 
 export interface OverviewKpis {
   yesterdayDate: string | null
+  dayBeforeDate: string | null
   todayDate: string | null
   sparklineDates: string[]
   tokens: KpiMetric
@@ -250,6 +251,7 @@ export function deriveOverviewKpis(overview: OverviewResponse | null): OverviewK
     })
     return {
       yesterdayDate: null,
+      dayBeforeDate: null,
       todayDate: null,
       sparklineDates: [],
       tokens: emptyMetric(),
@@ -309,7 +311,8 @@ export function deriveOverviewKpis(overview: OverviewResponse | null): OverviewK
     || days.request_count.some((v) => v !== null && v !== '0')
 
   return {
-    yesterdayDate: yesterdayIdx >= 0 ? overview.starts[yesterdayIdx] : null,
+    yesterdayDate: at(overview.starts, yesterdayIdx),
+    dayBeforeDate: at(overview.starts, dayBeforeIdx),
     todayDate: todayIdx >= 0 ? overview.starts[todayIdx] : null,
     sparklineDates: sparkIndices.map((i) => overview.starts[i]),
     tokens: {
