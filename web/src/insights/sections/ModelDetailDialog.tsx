@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CloseIcon } from '../../components/BoardIcons'
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount } from '../../formatMetrics'
@@ -19,6 +19,7 @@ import {
 } from '../derive'
 import type { TokenSegmentKey } from '../palette'
 import { useInsightsModelDetail } from '../useInsightsData'
+import { VendorLogo } from '../VendorLogo'
 import { classifyModelVendor, formatVendorLabel } from '../vendors'
 
 const GRANULARITY_ORDER: readonly InsightsGranularity[] = ['day', 'week']
@@ -135,11 +136,6 @@ export function ModelDetailDialog({
   const displayModel = detail?.model ?? model
   const vendor = useMemo(() => classifyModelVendor(displayModel), [displayModel])
   const vendorLabel = formatVendorLabel(vendor, locale)
-  const vendorStyle = {
-    '--vendor-color': vendor.color,
-    '--vendor-soft': vendor.soft,
-    '--vendor-border': vendor.border,
-  } as CSSProperties
 
   const granularityLabels: Record<InsightsGranularity, string> = {
     day: m.insights.range30d,
@@ -187,13 +183,12 @@ export function ModelDetailDialog({
       <SpotlightCard className="insights-model-dialog-panel">
         <div className="insights-model-dialog-header">
           <div className="insights-model-dialog-identity">
+            <VendorLogo vendor={vendor} size={24} />
             <div className="insights-model-dialog-title-row">
-              <span className="insights-vendor-pill" style={vendorStyle}>
-                {vendorLabel}
-              </span>
               <h2 id="insights-model-dialog-title" className="insights-model-dialog-title" title={displayModel}>
                 {displayModel}
               </h2>
+              <span className="insights-vendor-label">{vendorLabel}</span>
             </div>
           </div>
 
