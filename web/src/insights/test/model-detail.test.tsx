@@ -263,6 +263,16 @@ afterEach(() => {
 })
 
 describe('Insights ModelDetailDialog', () => {
+  it('names the dialog after the model and shows its vendor once beside the logo', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(makeModelDetailFixture('gpt-5.4', 'day')))))
+    render(<ModelDetailDialog model="gpt-5.4" initialGranularity="day" onClose={vi.fn()} />)
+
+    const dialog = screen.getByRole('dialog', { name: 'gpt-5.4' })
+    await within(dialog).findByRole('region', { name: 'Model period KPIs' })
+    expect(within(dialog).getByText('OpenAI')).toBeVisible()
+    expect(within(dialog).getByAltText('')).toHaveAttribute('src', expect.stringContaining('/openai.svg'))
+  })
+
   it('opens from a ranking row, moves focus into dialog, displays 6 KPIs with PoP deltas and 4 charts, and restores focus on Esc and close button', async () => {
     const detailRequests: string[] = []
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
@@ -451,6 +461,8 @@ describe('Insights ModelDetailDialog', () => {
 
     const dialog = screen.getByRole('dialog')
     expect(await within(dialog).findByRole('heading', { name: 'Model not found' })).toBeVisible()
+    expect(within(dialog).getByText('Other')).toBeVisible()
+    expect(within(dialog).getByAltText('')).toHaveAttribute('src', expect.stringContaining('/other.svg'))
     expect(within(dialog).getByText('No Insights records exist for “model-missing”.')).toBeVisible()
     // 404 作为明确空态而非报错弹窗。
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
@@ -458,6 +470,7 @@ describe('Insights ModelDetailDialog', () => {
     // 中文文案同样正确展示。
     setLocale('zh')
     expect(await within(dialog).findByRole('heading', { name: '未找到该模型' })).toBeVisible()
+    expect(within(dialog).getByText('其他厂商')).toBeVisible()
     expect(within(dialog).getByText('洞察数据中未找到模型“model-missing”。')).toBeVisible()
   })
 

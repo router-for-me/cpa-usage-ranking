@@ -14,6 +14,7 @@ import {
   type RankingSortKey,
   type SortDirection,
 } from '../derive'
+import { VendorLogo } from '../VendorLogo'
 
 export interface ModelRankingSectionProps {
   models: ModelsResponse | null
@@ -92,11 +93,6 @@ const RankingTableRow = memo(function RankingTableRow({
   const ttft = formatMsCell(row.ttftMs)
   const latency = formatMsCell(row.latencyMs)
   const shareRatio = row.sharePercent !== null ? Math.max(0, Math.min(1, row.sharePercent / 100)) : 0
-  const vendorStyle = {
-    '--vendor-color': row.vendor.color,
-    '--vendor-soft': row.vendor.soft,
-    '--vendor-border': row.vendor.border,
-  } as CSSProperties
 
   return (
     <tr
@@ -106,36 +102,30 @@ const RankingTableRow = memo(function RankingTableRow({
     >
       <td role="cell" className="insights-col-model">
         <div className="insights-model-cell">
-          <span
-            className="insights-color-dot"
-            style={{ backgroundColor: row.rankColor ?? '#cbd5e1' }}
-            aria-hidden="true"
-          />
-          {onSelectModel ? (
-            <button
-              type="button"
-              className="insights-model-btn"
-              data-ranking-model={row.model}
-              aria-label={inspectAria}
-              title={row.model}
-              onClick={(event) => {
-                event.stopPropagation()
-                onSelectModel(row.model)
-              }}
-            >
-              {row.model}
-            </button>
-          ) : (
-            <span className="insights-model-name" title={row.model}>
-              {row.model}
-            </span>
-          )}
+          <VendorLogo vendor={row.vendor} size={20} />
+          <div className="insights-model-identity">
+            {onSelectModel ? (
+              <button
+                type="button"
+                className="insights-model-btn"
+                data-ranking-model={row.model}
+                aria-label={inspectAria}
+                title={row.model}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onSelectModel(row.model)
+                }}
+              >
+                {row.model}
+              </button>
+            ) : (
+              <span className="insights-model-name" title={row.model}>
+                {row.model}
+              </span>
+            )}
+            <span className="insights-vendor-label">{row.vendorLabel}</span>
+          </div>
         </div>
-      </td>
-      <td role="cell" className="insights-col-vendor">
-        <span className="insights-vendor-pill" style={vendorStyle}>
-          {row.vendorLabel}
-        </span>
       </td>
       <td role="cell" className="insights-col-num" title={exactMetric(row.tokensRaw, 'count', locale)}>
         <span className="insights-num-strong"><MetricText text={formatCount(row.tokensRaw)} /></span>
@@ -240,7 +230,6 @@ export const ModelRankingSection = memo(function ModelRankingSection({
 
   const columns = useMemo<ColumnDef[]>(() => [
     { key: 'model', label: m.insights.colModel, numeric: false, defaultDir: 'asc' },
-    { key: 'vendor', label: m.insights.colVendor, numeric: false, defaultDir: 'asc' },
     { key: 'tokens', label: m.insights.colTokens, numeric: true, defaultDir: 'desc' },
     { key: 'share', label: m.insights.colShare, numeric: true, defaultDir: 'desc' },
     { key: 'delta', label: m.insights.colDelta, numeric: true, defaultDir: 'desc' },
@@ -252,12 +241,24 @@ export const ModelRankingSection = memo(function ModelRankingSection({
     { key: 'cost', label: m.insights.colCost, numeric: true, defaultDir: 'desc' },
   ], [m.insights])
 
-  function handleSort(column: ColumnDef) {
-    setSortState((prev) => (
-      prev.key === column.key
-        ? { key: column.key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
-        : { key: column.key, dir: column.defaultDir }
-    ))
+  function sortButton({ key, label, numeric, defaultDir }: ColumnDef) {
+    const active = sortState.key === key
+    return (
+      <button
+        type="button"
+        className={`insights-sort-btn${numeric ? ' insights-sort-btn--num' : ''}${active ? ' is-sorted' : ''}`}
+        aria-pressed={numeric ? undefined : active}
+        onClick={() => setSortState((prev) => ({
+          key,
+          dir: prev.key === key ? (prev.dir === 'desc' ? 'asc' : 'desc') : defaultDir,
+        }))}
+      >
+        <span>{label}</span>
+        <span className="insights-sort-indicator" aria-hidden="true">
+          {active ? (sortState.dir === 'asc' ? '▲' : '▼') : '↕'}
+        </span>
+      </button>
+    )
   }
 
   function handleToggleExpanded() {
@@ -300,8 +301,9 @@ export const ModelRankingSection = memo(function ModelRankingSection({
               <thead>
                 <tr role="row" className="insights-ranking-head-row">
                   {columns.map((col) => {
-                    const active = sortState.key === col.key
-                    const ariaSort = active ? (sortState.dir === 'asc' ? 'ascending' : 'descending') : 'none'
+                    const identity = col.key === 'model'
+                    const active = sortState.key === col.key || (identity && sortState.key === 'vendor')
+                    const ariaSort = active ? (sortState.dir === 'asc' ? 'ascending' : 'descending') : undefined
                     return (
                       <th
                         key={col.key}
@@ -312,16 +314,13 @@ export const ModelRankingSection = memo(function ModelRankingSection({
                           .filter(Boolean)
                           .join(' ') || undefined}
                       >
-                        <button
-                          type="button"
-                          className={`insights-sort-btn${col.numeric ? ' insights-sort-btn--num' : ''}${active ? ' is-sorted' : ''}`}
-                          onClick={() => handleSort(col)}
-                        >
-                          <span>{col.label}</span>
-                          <span className="insights-sort-indicator" aria-hidden="true">
-                            {active ? (sortState.dir === 'asc' ? '▲' : '▼') : '↕'}
-                          </span>
-                        </button>
+                        {identity ? (
+                          <div className="insights-identity-sort">
+                            {sortButton({ key: 'vendor', label: m.insights.colVendor, numeric: false, defaultDir: 'asc' })}
+                            <span aria-hidden="true">/</span>
+                            {sortButton(col)}
+                          </div>
+                        ) : sortButton(col)}
                       </th>
                     )
                   })}

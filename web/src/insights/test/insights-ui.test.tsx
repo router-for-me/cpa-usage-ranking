@@ -5,6 +5,7 @@ import { SessionProvider } from '../../admin/SessionProvider'
 import { setLocale } from '../../i18n'
 import type { ColumnarMetrics, MetricsSummary, ModelDetailResponse, ModelsResponse, OverviewResponse } from '../api'
 import { clearInsightsCache, joinInFlightInsights, modelsCacheKey } from '../cache'
+import { ModelRankingSection } from '../sections/ModelRankingSection'
 
 const chartMocks = vi.hoisted(() => ({
   barCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown }>,
@@ -274,6 +275,11 @@ function makeRankedModelsFixture(
   }
 }
 
+function rankingCell(row: HTMLElement, heading: string) {
+  const header = within(row.closest('table')!).getByRole('columnheader', { name: heading })
+  return (row as HTMLTableRowElement).cells[(header as HTMLTableCellElement).cellIndex]
+}
+
 function renderInsights(props: { active?: boolean; onSelectModel?: (model: string) => void } = {}) {
   return render(
     <SessionProvider>
@@ -293,6 +299,74 @@ afterEach(() => {
 })
 
 describe('InsightsApp sections, interactions, caching and accessibility', () => {
+  it('shows one vendor across distinct series and top savers without branding the aggregate', async () => {
+    const fixture = makeModelsFixture('day')
+    fixture.models[0].model = fixture.series[0].model = 'gpt-5.4'
+    fixture.models[1].model = fixture.series[1].model = 'codex-mini'
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      return Promise.resolve(jsonResponse(url.includes('/overview') ? makeOverviewFixture() : fixture))
+    }))
+    const user = userEvent.setup()
+    renderInsights()
+
+    const legend = await screen.findByRole('group', { name: 'Toggle model series' })
+    const first = within(legend).getByRole('button', { name: 'gpt-5.4' })
+    const second = within(legend).getByRole('button', { name: 'codex-mini' })
+    for (const item of [first, second]) {
+      expect(item).toHaveAttribute('aria-description', 'OpenAI')
+      expect(within(item).getByAltText('')).toHaveAttribute('src', expect.stringContaining('/openai.svg'))
+    }
+    expect(first.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#7c3aed' })
+    expect(second.querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#f05228' })
+    await user.click(first)
+    expect(first).toHaveAttribute('aria-pressed', 'false')
+    expect(second).toHaveAttribute('aria-pressed', 'true')
+    expect(within(legend).getByRole('button', { name: 'Other' }).querySelector('img')).toBeNull()
+
+    const share = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card')!
+    expect(share.querySelectorAll('img[alt="OpenAI"]')).toHaveLength(2)
+    expect(share.querySelectorAll('img')).toHaveLength(2)
+    const saver = screen.getByRole('heading', { name: 'Top savers' }).closest('.insights-top-savers')!
+    expect(saver.querySelector('img[alt="OpenAI"]')).toBeVisible()
+    expect(saver.querySelector('.insights-top-saver-fill')).toHaveStyle({ backgroundColor: '#7c3aed' })
+  })
+
+  it('puts Vendor before Model in the shared ranking header and sorts them independently', async () => {
+    const fixture = makeModelsFixture('day')
+    fixture.models[0].model = 'gpt-5.4'
+    fixture.models[1].model = 'claude-opus'
+    fixture.models[2].model = 'codex-mini'
+    const user = userEvent.setup()
+    const onSelectModel = vi.fn()
+    render(<ModelRankingSection models={fixture} loading={false} error={null} onRetry={vi.fn()} onSelectModel={onSelectModel} />)
+
+    const header = screen.getAllByRole('columnheader')[0]
+    const vendor = within(header).getByRole('button', { name: 'Vendor' })
+    const model = within(header).getByRole('button', { name: 'Model' })
+    expect(within(header).getAllByRole('button')).toEqual([vendor, model])
+    const names = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getByRole('button').textContent)
+    const firstCell = screen.getByRole('button', { name: 'Inspect gpt-5.4 details' }).closest('td')!
+    expect(within(firstCell).getByText('OpenAI')).toBeVisible()
+    expect(within(firstCell).getByAltText('')).toHaveAttribute('src', expect.stringContaining('/openai.svg'))
+
+    vendor.focus()
+    await user.keyboard('{Enter}')
+    expect(names()).toEqual(['claude-opus', 'gpt-5.4', 'codex-mini'])
+    expect(header).toHaveAttribute('aria-sort', 'ascending')
+    expect(vendor).toHaveAttribute('aria-pressed', 'true')
+    await user.keyboard(' ')
+    expect(names()).toEqual(['gpt-5.4', 'codex-mini', 'claude-opus'])
+    expect(header).toHaveAttribute('aria-sort', 'descending')
+    await user.click(model)
+    expect(names()).toEqual(['claude-opus', 'codex-mini', 'gpt-5.4'])
+    expect(model).toHaveAttribute('aria-pressed', 'true')
+    expect(vendor).toHaveAttribute('aria-pressed', 'false')
+    await user.click(within(firstCell).getByText('OpenAI'))
+    expect(onSelectModel).toHaveBeenCalledExactlyOnceWith('gpt-5.4')
+  })
+
   it('renders KPI cards, Top Models, Period Share, and sortable Model Rankings without headcount or outer data-board', async () => {
     const requestedUrls: string[] = []
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
@@ -500,25 +574,25 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(within(shareCard).getByText('30.0%')).toBeVisible()
     expect(within(shareCard).getByText('10.0%')).toBeVisible()
 
-    // ⑤ 排行表：单个 tbody，11 列，model-beta previous 为 null 显示「—」，预留行点击回调生效。
+    // ⑤ 排行表：单个 tbody，10 列，model-beta previous 为 null 显示「—」，预留行点击回调生效。
     const rankingTable = screen.getByRole('table')
     expect(rankingTable.querySelectorAll('tbody')).toHaveLength(1)
-    expect(within(rankingTable).getAllByRole('columnheader')).toHaveLength(11)
+    expect(within(rankingTable).getAllByRole('columnheader')).toHaveLength(10)
 
     const bodyRows = within(rankingTable).getAllByRole('row').slice(1)
     expect(bodyRows).toHaveLength(3)
     expect(bodyRows[0]).toHaveTextContent('model-alpha')
     expect(bodyRows[0]).toHaveTextContent('+50.0%')
-    expect(within(bodyRows[0]).getAllByRole('cell')[7]).toHaveTextContent('200 ms')
-    expect(within(bodyRows[0]).getAllByRole('cell')[8]).toHaveTextContent('1.00 s')
+    expect(rankingCell(bodyRows[0], 'TTFT')).toHaveTextContent('200 ms')
+    expect(rankingCell(bodyRows[0], 'Latency')).toHaveTextContent('1.00 s')
     expect(bodyRows[1]).toHaveTextContent('model-beta')
     expect(bodyRows[1]).toHaveTextContent('—')
-    expect(within(bodyRows[1]).getAllByRole('cell')[7]).toHaveTextContent('100 ms')
-    expect(within(bodyRows[1]).getAllByRole('cell')[8]).toHaveTextContent('600 ms')
+    expect(rankingCell(bodyRows[1], 'TTFT')).toHaveTextContent('100 ms')
+    expect(rankingCell(bodyRows[1], 'Latency')).toHaveTextContent('600 ms')
     expect(bodyRows[2]).toHaveTextContent('model-gamma')
     expect(bodyRows[2]).toHaveTextContent('-50.0%')
-    expect(within(bodyRows[2]).getAllByRole('cell')[7]).toHaveTextContent('150 ms')
-    expect(within(bodyRows[2]).getAllByRole('cell')[8]).toHaveTextContent('800 ms')
+    expect(rankingCell(bodyRows[2], 'TTFT')).toHaveTextContent('150 ms')
+    expect(rankingCell(bodyRows[2], 'Latency')).toHaveTextContent('800 ms')
 
     // 键盘和点击排序（点击 TTFT 列头按升序排列：model-beta 100ms < model-gamma 150ms < model-alpha 200ms）。
     const ttftHeaderBtn = within(rankingTable).getByRole('button', { name: /TTFT/ })
@@ -614,8 +688,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     await waitFor(() => {
       const weekRows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
       for (const row of weekRows) {
-        const cells = within(row).getAllByRole('cell')
-        expect(cells[4]).toHaveTextContent('—')
+        expect(rankingCell(row, 'PoP')).toHaveTextContent('—')
       }
     })
     // ⑥ 切换到「全部」后 4 张比例小图均使用周桶横轴。
@@ -864,25 +937,23 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     renderInsights()
     const rankingTable = await screen.findByRole('table')
-    const headers = within(rankingTable).getAllByRole('columnheader')
-    expect(headers[6]).toHaveClass('insights-col-group-start')
-    expect(headers[9]).toHaveClass('insights-col-group-start')
+    for (const name of ['Success', 'Cache Hit']) {
+      expect(within(rankingTable).getByRole('columnheader', { name })).toHaveClass('insights-col-group-start')
+    }
 
     const rows = within(rankingTable).getAllByRole('row').slice(1)
-    const alphaCells = within(rows[0]).getAllByRole('cell')
-    const betaCells = within(rows[1]).getAllByRole('cell')
     // 花费完整显示，不缩写为 M。
-    expect(alphaCells[10]).toHaveTextContent('$5,265,432.10')
+    expect(rankingCell(rows[0], 'Cost')).toHaveTextContent('$5,265,432.10')
     // 单位拆成浅色小字，但文本内容与拆分前一致。
-    expect(alphaCells[6]).toHaveTextContent('98.0%')
-    expect(alphaCells[6].querySelector('.insights-unit')).toHaveTextContent('%')
-    expect(alphaCells[7].querySelector('.insights-unit')).toHaveTextContent('ms')
+    expect(rankingCell(rows[0], 'Success')).toHaveTextContent('98.0%')
+    expect(rankingCell(rows[0], 'Success').querySelector('.insights-unit')).toHaveTextContent('%')
+    expect(rankingCell(rows[0], 'TTFT').querySelector('.insights-unit')).toHaveTextContent('ms')
     // 超过 60 秒的多段时长（如「1 m 05 s」）不拆单位，原样显示。
-    expect(betaCells[8]).toHaveTextContent('1 m 05 s')
-    expect(betaCells[8].querySelector('.insights-unit')).toBeNull()
+    expect(rankingCell(rows[1], 'Latency')).toHaveTextContent('1 m 05 s')
+    expect(rankingCell(rows[1], 'Latency').querySelector('.insights-unit')).toBeNull()
     // 成功率不做颜色提示，与其他次要列一致。
-    expect(betaCells[6]).toHaveTextContent('90.0%')
-    expect(betaCells[6]).toHaveClass('insights-col-secondary')
+    expect(rankingCell(rows[1], 'Success')).toHaveTextContent('90.0%')
+    expect(rankingCell(rows[1], 'Success')).toHaveClass('insights-col-secondary')
   })
 
   it('formats TTFT and Latency columns consistently with integer ms and fixed two-decimal seconds', async () => {
@@ -916,10 +987,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
     const rankingTable = await screen.findByRole('table')
     const rows = within(rankingTable).getAllByRole('row').slice(1)
-    expect(within(rows[0]).getAllByRole('cell')[7]).toHaveTextContent('179 ms')
-    expect(within(rows[0]).getAllByRole('cell')[8]).toHaveTextContent('2.90 s')
-    expect(within(rows[1]).getAllByRole('cell')[7]).toHaveTextContent('1.20 s')
-    expect(within(rows[1]).getAllByRole('cell')[8]).toHaveTextContent('1.39 s')
+    expect(rankingCell(rows[0], 'TTFT')).toHaveTextContent('179 ms')
+    expect(rankingCell(rows[0], 'Latency')).toHaveTextContent('2.90 s')
+    expect(rankingCell(rows[1], 'TTFT')).toHaveTextContent('1.20 s')
+    expect(rankingCell(rows[1], 'Latency')).toHaveTextContent('1.39 s')
   })
 
   it('clears pending hover prefetch timer and aborts unawaited prefetches when leaving Insights', async () => {
@@ -1384,11 +1455,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     ])
     expect(topItems[0]).toHaveTextContent('$80.00')
     expect(topItems[0]).toHaveTextContent('40.0%')
-    expect(topItems[0].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#f05228' })
-    expect(topItems[0].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '40%' })
-    expect(topItems[1].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#7c3aed' })
-    expect(topItems[1].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '25%' })
-    expect(topItems[2].querySelector('.insights-color-dot')).toHaveStyle({ backgroundColor: '#94a3b8' })
+    expect(within(topItems[0]).getByRole('img', { name: 'Other' })).toHaveAttribute('src', expect.stringContaining('/other.svg'))
+    expect(topItems[0].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '40%', backgroundColor: '#f05228' })
+    expect(topItems[1].querySelector('.insights-top-saver-fill')).toHaveStyle({ width: '25%', backgroundColor: '#7c3aed' })
+    expect(topItems[2].querySelector('.insights-top-saver-fill')).toHaveStyle({ backgroundColor: '#94a3b8' })
     expect(within(pricedCard).queryByText('model-s6')).not.toBeInTheDocument()
     expect(within(pricedCard).queryByText('model-zero')).not.toBeInTheDocument()
   })

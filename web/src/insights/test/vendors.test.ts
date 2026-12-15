@@ -31,7 +31,8 @@ describe('insights vendor prefix classification', () => {
     const vendor = classifyModelVendor(modelName)
     expect(vendor.id).toBe(expectedId)
     expect(vendor.label).toBe(expectedLabel)
-    expect(vendor.color).toMatch(/^#[0-9a-f]{6}$/i)
+    const brand = expectedId === 'xiaomi' ? 'xiaomimimo' : expectedId
+    expect(vendor.logo).toMatch(new RegExp(`/${brand}(-color)?\\.svg`))
     expect(formatVendorLabel(vendor, 'en')).toBe(expectedLabel)
     expect(formatVendorLabel(vendor, 'zh')).toBe(expectedLabel)
   })
@@ -40,6 +41,7 @@ describe('insights vendor prefix classification', () => {
     for (const unmatched of ['model-alpha', 'hyper-sample', 'omega-1', 'stepper-1', '']) {
       const vendor = classifyModelVendor(unmatched)
       expect(vendor.id).toBe('other')
+      expect(vendor.logo).toContain('/other.svg')
       expect(formatVendorLabel(vendor, 'en')).toBe('Other')
       expect(formatVendorLabel(vendor, 'zh')).toBe('其他厂商')
     }
