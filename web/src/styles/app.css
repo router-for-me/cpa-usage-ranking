@@ -2726,19 +2726,8 @@
   }
 }
 
-@media (max-width: 374px) {
-  .page-width {
-    width: calc(100% - 24px);
-  }
-
-  .site-footer {
-    padding: 8px 0 8px;
-  }
-
-  .footer-links {
-    margin-left: 0;
-  }
-
+/* 英文导航含管理入口时，为语言切换和滚动条留出空间。 */
+@media (max-width: 420px) {
   .header-actions {
     gap: 6px;
     flex-wrap: wrap;
@@ -2756,6 +2745,20 @@
   .lang-switch button {
     padding: 4px 7px;
     font-size: 11px;
+  }
+}
+
+@media (max-width: 374px) {
+  .page-width {
+    width: calc(100% - 24px);
+  }
+
+  .site-footer {
+    padding: 8px 0 8px;
+  }
+
+  .footer-links {
+    margin-left: 0;
   }
 
   .board-icon-badge {
