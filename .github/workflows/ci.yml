@@ -116,7 +116,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version: '1.26.x'
+          check-latest: true
           cache: true
       - name: Check formatting
         run: make fmt-check
@@ -142,6 +143,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+          check-latest: true
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
