@@ -69,7 +69,7 @@ function makeSummary(overrides: Partial<MetricsSummary> = {}): MetricsSummary {
 }
 
 function profileModel(model: string, current: Partial<MetricsSummary>): ModelsResponse['models'][number] {
-  return { model, current: makeSummary(current), previous: null, first_seen: null, cost: null, cache_savings: null }
+  return { model, current: makeSummary(current), current_complete: null, previous: null, first_seen: null, cost: null, cache_savings: null }
 }
 
 describe('insights derive calculations', () => {
@@ -281,7 +281,7 @@ describe('insights derive calculations', () => {
     expect(pct.bucketTotalsRaw).toEqual(['0.01', '0.02'])
   })
 
-  it('derives complete-day Period Share and sortable Ranking Rows', () => {
+  it('includes today in period share and rankings but compares only complete days', () => {
     const models: ModelsResponse = {
       generated_at: '2026-12-02T12:00:00Z',
       today: '2026-12-02',
@@ -313,6 +313,7 @@ describe('insights derive calculations', () => {
             latency_sum_ms: '12000.000',
             latency_samples: '10',
           }),
+          current_complete: makeSummary({ total_tokens: '4500' }),
           previous: makeSummary({ total_tokens: '3000' }),
           first_seen: '2026-10-01',
           cost: '12.50',
@@ -326,6 +327,7 @@ describe('insights derive calculations', () => {
             request_count: '0',
             success_count: '0',
           }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-01',
           cost: null,
@@ -344,6 +346,7 @@ describe('insights derive calculations', () => {
             latency_sum_ms: '4000.000',
             latency_samples: '10',
           }),
+          current_complete: makeSummary({ total_tokens: '1000' }),
           previous: makeSummary({ total_tokens: '2000' }),
           first_seen: '2026-10-15',
           cost: '2.50',
@@ -366,7 +369,7 @@ describe('insights derive calculations', () => {
     const alpha = rows.find((r) => r.model === 'model-alpha')!
     const beta = rows.find((r) => r.model === 'model-beta')!
     expect(alpha.sharePercent).toBe(60)
-    expect(alpha.deltaPercent).toBe(100)
+    expect(alpha.deltaPercent).toBe(50)
     expect(alpha.successRate).toBe(95)
     expect(alpha.ttftMs).toBe(300)
     expect(alpha.latencyMs).toBe(1200)
@@ -445,6 +448,7 @@ describe('insights derive calculations', () => {
         {
           model: 'model-giant',
           current: makeSummary({ total_tokens: '100000000000', request_count: '10000' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-01',
           cost: null,
@@ -456,6 +460,7 @@ describe('insights derive calculations', () => {
           return {
             model: `model-tail-${String(rank).padStart(2, '0')}`,
             current: makeSummary({ total_tokens: String(rank * 1000), request_count: '1' }),
+            current_complete: null,
             previous: null,
             first_seen: '2026-11-01',
             cost: null,
@@ -629,7 +634,7 @@ describe('insights derive calculations', () => {
     ])
   })
 
-  it('includes completed days of the current week in all four profile values but keeps today only in the trend', () => {
+  it('includes today in all four weekly profile values and the trend', () => {
     // 统计从本周开始。完整日共 1200 Tokens / 4 次请求，今天另有 3000 Tokens / 2 次请求。
     const profile = deriveTokenProfile({
       generated_at: '2026-12-13T12:00:00Z',
@@ -654,8 +659,8 @@ describe('insights derive calculations', () => {
       other: null,
       models: [
         profileModel('model-alpha', {
-          total_tokens: '900', input_tokens: '800', output_tokens: '100',
-          cache_read_tokens: '400', reasoning_tokens: '30', request_count: '3',
+          total_tokens: '3900', input_tokens: '2800', output_tokens: '1100',
+          cache_read_tokens: '400', reasoning_tokens: '30', request_count: '5',
         }),
         profileModel('model-beta', {
           total_tokens: '300', input_tokens: '200', output_tokens: '100',
@@ -664,11 +669,11 @@ describe('insights derive calculations', () => {
       ],
     })
 
-    expect(profile.metrics.map((m) => m.periodFormatted)).toEqual(['60.0%', '300', '20.0%', '25.0%'])
+    expect(profile.metrics.map((m) => m.periodFormatted)).toEqual(['20.0%', '700', '40.0%', '4.17%'])
     expect(profile.metrics.map((m) => m.bucketFormatted[1])).toEqual(['20.0%', '700', '40.0%', '4.17%'])
   })
 
-  it('sums complete-day model counts before dividing and keeps nulls and zero denominators as gaps', () => {
+  it('sums current model counts before dividing and keeps nulls and zero denominators as gaps', () => {
     const models: ModelsResponse = {
       generated_at: '2026-12-02T12:00:00Z',
       today: '2026-12-02',
@@ -681,7 +686,7 @@ describe('insights derive calculations', () => {
       partial: [false, false, false, false, true],
       final: [true, true, true, false, false],
       total: makeColumnar(5, {
-        // 桶 0：null；桶 1：分母全为 0；桶 2/3：权重悬殊的完整日；桶 4：今日进行中（极端数值不得污染本期值）。
+        // 桶 0：null；桶 1：分母全为 0；桶 2/3：权重悬殊的完整日；桶 4：今日进行中（计入本期值）。
         total_tokens: [null, '0', '1000', '10000', '500000'],
         input_tokens: [null, '0', '600', '9400', '400000'],
         output_tokens: [null, '0', '400', '600', '100000'],
@@ -692,8 +697,8 @@ describe('insights derive calculations', () => {
       series: [],
       other: null,
       models: [profileModel('model-alpha', {
-        total_tokens: '11000', input_tokens: '10000', output_tokens: '1000',
-        cache_read_tokens: '9700', reasoning_tokens: '300', request_count: '40',
+        total_tokens: '511000', input_tokens: '410000', output_tokens: '101000',
+        cache_read_tokens: '9700', reasoning_tokens: '100300', request_count: '41',
       })],
     }
 
@@ -710,13 +715,13 @@ describe('insights derive calculations', () => {
 
     const byKey = new Map(profile.metrics.map((m) => [m.key, m]))
 
-    // 1. 缓存命中率：完整日先求和 (300+9400)/(600+9400) = 97.0%（非日均值 75%），不含进行中桶的 0%。
+    // 1. 缓存命中率：先求和再相除，包含今天的 400000 输入。
     const cacheHit = byKey.get('cacheHitRate')!
     expect(cacheHit.values).toEqual([null, null, 50, 100, 0])
-    expect(cacheHit.periodValue).toBe(97)
-    expect(cacheHit.periodFormatted).toBe('97.0%')
+    expect(cacheHit.periodValue).toBeCloseTo(9700 / 410000 * 100, 4)
+    expect(cacheHit.periodFormatted).toBe('2.37%')
 
-    // 2. 平均每次请求 Tokens：完整日 (1000+10000)/(10+30) = 275（非日均值 216.67），不含进行中桶 500K。
+    // 2. 平均每次请求 Tokens。
     const avgTokens = byKey.get('avgTokensPerRequest')!
     expect(avgTokens.values[0]).toBeNull()
     expect(avgTokens.values[1]).toBeNull()
@@ -724,28 +729,28 @@ describe('insights derive calculations', () => {
     expect(avgTokens.values[3]).toBeCloseTo(333.33, 2)
     expect(avgTokens.values[4]).toBe(500000)
     expect(avgTokens.bucketFormatted[4]).toBe('500.00 K')
-    expect(avgTokens.periodValue).toBe(275)
-    expect(avgTokens.periodFormatted).toBe('275')
+    expect(avgTokens.periodValue).toBeCloseTo(511000 / 41, 2)
+    expect(avgTokens.periodFormatted).toBe('12.46 K')
 
-    // 3. 输出 / 输入：完整日 (400+600)/(600+9400) = 10.0%（非日均值 36.5%），不含进行中桶 25%。
+    // 3. 输出 / 输入。
     const outIn = byKey.get('outputInputRatio')!
     expect(outIn.values[0]).toBeNull()
     expect(outIn.values[1]).toBeNull()
     expect(outIn.values[2]).toBeCloseTo(66.666667, 4)
     expect(outIn.values[3]).toBeCloseTo(6.382979, 4)
     expect(outIn.values[4]).toBe(25)
-    expect(outIn.periodValue).toBe(10)
-    expect(outIn.periodFormatted).toBe('10.0%')
+    expect(outIn.periodValue).toBeCloseTo(101000 / 410000 * 100, 4)
+    expect(outIn.periodFormatted).toBe('24.6%')
 
-    // 4. 推理占输出：完整日 (200+100)/(400+600) = 30.0%（非日均值 33.3%），不含进行中桶 100%。
+    // 4. 推理占输出。
     const reasoningOut = byKey.get('reasoningOutputRatio')!
     expect(reasoningOut.values[0]).toBeNull()
     expect(reasoningOut.values[1]).toBeNull()
     expect(reasoningOut.values[2]).toBe(50)
     expect(reasoningOut.values[3]).toBeCloseTo(16.666667, 4)
     expect(reasoningOut.values[4]).toBe(100)
-    expect(reasoningOut.periodValue).toBe(30)
-    expect(reasoningOut.periodFormatted).toBe('30.0%')
+    expect(reasoningOut.periodValue).toBeCloseTo(100300 / 101000 * 100, 4)
+    expect(reasoningOut.periodFormatted).toBe('99.3%')
 
     // 大整数 BigInt 求和与极小比例（~0.67%）、周桶、以及分母为 0 显示「—」验证。
     const weekModels: ModelsResponse = {
@@ -753,7 +758,7 @@ describe('insights derive calculations', () => {
       data_since: '2026-11-23',
       granularity: 'week',
       models: [profileModel('model-alpha', {
-        total_tokens: '1290000000000000', input_tokens: '1281300000000000', output_tokens: '8700000000000',
+        total_tokens: '1290000000100000', input_tokens: '1281300000090000', output_tokens: '8700000000000',
         cache_read_tokens: '1180000000000000', reasoning_tokens: '3500000000000', request_count: '10000000000',
       })],
       starts: ['2026-11-16', '2026-11-23', '2026-11-30'],
@@ -777,10 +782,12 @@ describe('insights derive calculations', () => {
     expect(weekByKey.get('reasoningOutputRatio')!.values).toEqual([null, 40.229885, null])
     expect(weekByKey.get('reasoningOutputRatio')!.periodFormatted).toBe('40.2%')
 
-    // 只有今天有数据时，本期数值全部显示「—」，且进行中桶仍保留折线点。
+    // 只有今天有数据时，本期数值与进行中桶一致。
     const onlyPartial: ModelsResponse = {
       ...models,
-      models: [],
+      models: [profileModel('model-alpha', {
+        total_tokens: '5000', input_tokens: '4000', cache_read_tokens: '2000', request_count: '5',
+      })],
       starts: ['2026-12-01', '2026-12-02'],
       partial: [false, true],
       final: [false, false],
@@ -795,10 +802,7 @@ describe('insights derive calculations', () => {
     }
     const partialProfile = deriveTokenProfile(onlyPartial)
     expect(partialProfile.hasAnyData).toBe(true)
-    for (const metric of partialProfile.metrics) {
-      expect(metric.periodValue).toBeNull()
-      expect(metric.periodFormatted).toBe('—')
-    }
+    expect(partialProfile.metrics.map((m) => m.periodFormatted)).toEqual(['50.0%', '1.00 K', '0.0%', '—'])
     expect(partialProfile.metrics[0].values).toEqual([null, 50])
     expect(partialProfile.metrics[1].values).toEqual([null, 1000])
     expect(partialProfile.metrics[2].values).toEqual([null, 0])
@@ -873,6 +877,7 @@ describe('insights derive calculations', () => {
         {
           model: 'model-alpha',
           current: makeSummary({ total_tokens: '1200', input_tokens: '1000', output_tokens: '200', cache_read_tokens: '500', cache_write_tokens: '250' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-30',
           cost: '10.00',
@@ -881,6 +886,7 @@ describe('insights derive calculations', () => {
         {
           model: 'model-beta',
           current: makeSummary({ total_tokens: '1200', input_tokens: '1000', output_tokens: '200', cache_read_tokens: '250' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-30',
           cost: '5.00',
@@ -889,6 +895,7 @@ describe('insights derive calculations', () => {
         {
           model: 'model-gamma',
           current: makeSummary({ total_tokens: '2300', input_tokens: '2000', output_tokens: '300', cache_read_tokens: '250' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-30',
           cost: '2.00',
@@ -897,6 +904,7 @@ describe('insights derive calculations', () => {
         {
           model: 'model-delta',
           current: makeSummary({ total_tokens: '1300', input_tokens: '1000', output_tokens: '300', cache_read_tokens: '200' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-30',
           cost: '1.00',
@@ -967,14 +975,14 @@ describe('insights derive calculations', () => {
         { model: 'model-rank3', ...makeColumnar(1) },
       ],
       models: [
-        { model: 'model-zero', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
-        { model: 'model-null', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: null },
-        { model: 'model-sixth', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
-        { model: 'model-rank2', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '50.00', cache_savings: '80.00' },
-        { model: 'model-fifth', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '10.00' },
-        { model: 'model-rank1', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '100.00', cache_savings: '50.00' },
-        { model: 'model-fourth', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '15.00', cache_savings: '15.00' },
-        { model: 'model-rank3', current: makeSummary(), previous: null, first_seen: '2026-11-30', cost: '40.00', cache_savings: '40.00' },
+        { model: 'model-zero', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
+        { model: 'model-null', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: null },
+        { model: 'model-sixth', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
+        { model: 'model-rank2', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '50.00', cache_savings: '80.00' },
+        { model: 'model-fifth', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '10.00' },
+        { model: 'model-rank1', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '100.00', cache_savings: '50.00' },
+        { model: 'model-fourth', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '15.00', cache_savings: '15.00' },
+        { model: 'model-rank3', current: makeSummary(), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '40.00', cache_savings: '40.00' },
       ],
     }
     const topFive = deriveCacheSavingsSummary(rankedModels)
@@ -1109,6 +1117,20 @@ describe('insights derive calculations', () => {
         latency_samples: [null, '10', '10', '2'],
       }),
       current: makeSummary({
+        total_tokens: '11000',
+        input_tokens: '6600',
+        output_tokens: '3850',
+        cache_read_tokens: '2750',
+        cache_write_tokens: '550',
+        reasoning_tokens: '1100',
+        request_count: '22',
+        success_count: '21',
+        ttft_sum_ms: '4000.000',
+        ttft_samples: '22',
+        latency_sum_ms: '20000.000',
+        latency_samples: '22',
+      }),
+      current_complete: makeSummary({
         total_tokens: '10000',
         input_tokens: '6000',
         output_tokens: '3500',
@@ -1140,11 +1162,12 @@ describe('insights derive calculations', () => {
     expect(derived.hasPrevious).toBe(true)
     expect(derived.kpis.map((item) => item.id)).toEqual(['tokens', 'cost', 'requests', 'successRate', 'ttft', 'latency'])
     const byId = new Map(derived.kpis.map((item) => [item.id, item]))
-    expect(byId.get('tokens')).toMatchObject({ formatted: '10.00 K', delta: 100, deltaUnit: '%' })
-    expect(byId.get('requests')).toMatchObject({ formatted: '20', delta: 100, deltaUnit: '%' })
-    expect(byId.get('successRate')).toMatchObject({ formatted: '95.00%', delta: 5, deltaUnit: 'pp' })
-    expect(byId.get('ttft')).toMatchObject({ formatted: '180 ms', delta: -10, deltaUnit: '%', lowerIsBetter: true })
-    expect(byId.get('latency')).toMatchObject({ formatted: '900 ms', delta: -25, deltaUnit: '%', lowerIsBetter: true })
+    // 展示值包含今天，五项环比均只比较完整日。
+    expect(byId.get('tokens')).toMatchObject({ formatted: '11.00 K', delta: 100, deltaUnit: '%' })
+    expect(byId.get('requests')).toMatchObject({ formatted: '22', delta: 100, deltaUnit: '%' })
+    expect(byId.get('successRate')).toMatchObject({ formatted: '95.45%', delta: 5, deltaUnit: 'pp' })
+    expect(byId.get('ttft')).toMatchObject({ formatted: '182 ms', delta: -10, deltaUnit: '%', lowerIsBetter: true })
+    expect(byId.get('latency')).toMatchObject({ formatted: '909 ms', delta: -25, deltaUnit: '%', lowerIsBetter: true })
     expect(byId.get('cost')).toMatchObject({ formatted: '$15.25', delta: null })
 
     expect(derived.tokensChart.values).toEqual([null, 4000, 6000, 1000])
@@ -1152,18 +1175,18 @@ describe('insights derive calculations', () => {
     expect(derived.latencyChart.latencyValues).toEqual([null, 1000, 800, 1000])
     expect(derived.successRateChart.values).toEqual([null, 90, 100, 100])
 
-    // 环形图口径与 ⑥ 完全一致（含推理不重复计入非推理输出，含 other=500）。
+    // 环形图口径与 ⑥ 完全一致（含推理不重复计入非推理输出，含 other=550）。
     expect(derived.compositionDonut.slices.map((s) => [s.key, s.rawValue, s.sharePercent])).toEqual([
-      ['uncachedInput', '3000', 30],
-      ['cacheRead', '2500', 25],
-      ['cacheWrite', '500', 5],
-      ['nonReasoningOutput', '2500', 25],
-      ['reasoning', '1000', 10],
-      ['other', '500', 5],
+      ['uncachedInput', '3300', 30],
+      ['cacheRead', '2750', 25],
+      ['cacheWrite', '550', 5],
+      ['nonReasoningOutput', '2750', 25],
+      ['reasoning', '1100', 10],
+      ['other', '550', 5],
     ])
 
     // previous 为 null 时（如 week 粒度），所有 KPI 不显示环比。
-    const weekDerived = deriveModelDetailData({ ...detail, granularity: 'week', previous: null }, labels)!
+    const weekDerived = deriveModelDetailData({ ...detail, granularity: 'week', current_complete: null, previous: null }, labels)!
     expect(weekDerived.hasPrevious).toBe(false)
     expect(weekDerived.kpis.every((k) => k.delta === null)).toBe(true)
   })

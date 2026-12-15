@@ -176,6 +176,7 @@ function makeModelsFixture(
         latency_sum_ms: idx === 0 ? '50000.000' : '25000.000',
         latency_samples: idx === 0 ? '50' : '25',
       }),
+      current_complete: isWeek ? null : makeSummary({ total_tokens: idx === 0 ? '550000' : '250000' }),
       previous: isWeek ? null : makeSummary({ total_tokens: '400000', request_count: '40' }),
       first_seen: '2026-11-30',
       cost: idx === 0 ? '60.00' : '30.00',
@@ -222,6 +223,20 @@ function makeModelDetailFixture(
       cost: isWeek ? [null, '60.00', '10.00'] : [null, '24.00', '36.00', '6.00'],
     }),
     current: makeSummary({
+      total_tokens: isWeek ? '700000' : '660000',
+      input_tokens: isWeek ? '460000' : '440000',
+      output_tokens: isWeek ? '220000' : '200000',
+      cache_read_tokens: isWeek ? '200000' : '210000',
+      cache_write_tokens: isWeek ? '25000' : '35000',
+      reasoning_tokens: isWeek ? '70000' : '65000',
+      request_count: isWeek ? '58' : '56',
+      success_count: isWeek ? '57' : '55',
+      ttft_sum_ms: isWeek ? '11200.000' : '10600.000',
+      ttft_samples: isWeek ? '58' : '56',
+      latency_sum_ms: isWeek ? '52200.000' : '53000.000',
+      latency_samples: isWeek ? '58' : '56',
+    }),
+    current_complete: isWeek ? null : makeSummary({
       total_tokens: '600000',
       input_tokens: '400000',
       output_tokens: '180000',
@@ -247,7 +262,7 @@ function makeModelDetailFixture(
         latency_samples: '40',
       }),
     first_seen: '2026-11-30',
-    cost: '60.00',
+    cost: isWeek ? '70.00' : '66.00',
     cache_savings: '1.50',
   }
 }
@@ -317,39 +332,39 @@ describe('Insights ModelDetailDialog', () => {
     const closeBtn = within(dialog).getByRole('button', { name: 'Close model details' })
     expect(closeBtn).toHaveFocus()
 
-    // 6 张 KPI 卡（含 previous 环比）。
+    // 6 张 KPI 卡的数值含今天，环比仅比较完整日。
     const kpiRegion = await within(dialog).findByRole('region', { name: 'Model period KPIs' })
-    expect(await within(kpiRegion).findByText('600.00 K')).toBeVisible()
+    expect(await within(kpiRegion).findByText('660.00 K')).toBeVisible()
     // 弹窗不再显示副标题与「首次出现」标签。
     expect(within(dialog).queryByText(/First seen/)).not.toBeInTheDocument()
     expect(dialog.querySelector('.insights-panel-sub')).toBeNull()
-    expect(within(kpiRegion.querySelector('[data-detail-kpi="tokens"]') as HTMLElement).getByText('600.00 K')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="tokens"]') as HTMLElement).getByText('660.00 K')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="tokens"]') as HTMLElement).getByText('+50.0%')).toBeVisible()
-    expect(within(kpiRegion.querySelector('[data-detail-kpi="requests"]') as HTMLElement).getByText('50')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="requests"]') as HTMLElement).getByText('56')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="requests"]') as HTMLElement).getByText('+25.0%')).toBeVisible()
-    expect(within(kpiRegion.querySelector('[data-detail-kpi="successRate"]') as HTMLElement).getByText('98.00%')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="successRate"]') as HTMLElement).getByText('98.21%')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="successRate"]') as HTMLElement).getByText('+3.00 pp')).toBeVisible()
-    expect(within(kpiRegion.querySelector('[data-detail-kpi="ttft"]') as HTMLElement).getByText('188 ms')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="ttft"]') as HTMLElement).getByText('189 ms')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="ttft"]') as HTMLElement).getByText('-6.0%')).toBeVisible()
-    expect(within(kpiRegion.querySelector('[data-detail-kpi="latency"]') as HTMLElement).getByText('940 ms')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="latency"]') as HTMLElement).getByText('946 ms')).toBeVisible()
     expect(within(kpiRegion.querySelector('[data-detail-kpi="latency"]') as HTMLElement).getByText('-6.0%')).toBeVisible()
-    expect(within(kpiRegion.querySelector('[data-detail-kpi="cost"]') as HTMLElement).getByText('$60.00')).toBeVisible()
+    expect(within(kpiRegion.querySelector('[data-detail-kpi="cost"]') as HTMLElement).getByText('$66.00')).toBeVisible()
     // 与页面顶部 KPI 一致：Tokens、估算花费在最前。
     expect(
       Array.from(kpiRegion.querySelectorAll('[data-detail-kpi]')).map((el) => el.getAttribute('data-detail-kpi')),
     ).toEqual(['tokens', 'cost', 'requests', 'successRate', 'ttft', 'latency'])
     // 读屏摘要按指标 id 取值，不受 KPI 展示顺序影响。
     const srTexts = Array.from(dialog.querySelectorAll('.sr-only')).map((el) => el.textContent ?? '')
-    expect(srTexts.some((text) => text.includes('188 ms') && text.includes('940 ms'))).toBe(true)
-    expect(srTexts.some((text) => text.includes('98.00%'))).toBe(true)
+    expect(srTexts.some((text) => text.includes('189 ms') && text.includes('946 ms'))).toBe(true)
+    expect(srTexts.some((text) => text.includes('98.21%'))).toBe(true)
 
     // 4 张图表 + 读屏摘要全部渲染。
     expect(within(dialog).getByLabelText('model-alpha tokens bar chart')).toBeVisible()
     expect(within(dialog).getByLabelText('model-alpha token composition doughnut chart')).toBeVisible()
     expect(within(dialog).getByLabelText('model-alpha TTFT and latency line chart')).toBeVisible()
     expect(within(dialog).getByLabelText('model-alpha success rate line chart')).toBeVisible()
-    expect(within(dialog).getByText('Token trend bar chart for model-alpha. Complete-day total 600.00 K.')).toBeInTheDocument()
-    expect(within(dialog).getByText('Success rate line chart for model-alpha. Period success rate 98.00%.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Token trend bar chart for model-alpha. Period total 660.00 K.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Success rate line chart for model-alpha. Period success rate 98.21%.')).toBeInTheDocument()
 
     // 验证 Tokens 柱状图最后一桶半透明。
     const detailBarCall = chartMocks.barCalls.find((c) => c.ariaLabel === 'model-alpha tokens bar chart')!

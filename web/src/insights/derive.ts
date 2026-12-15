@@ -595,11 +595,10 @@ export function deriveRankingRows(
 
   const rows: ModelRankingRow[] = []
   for (const item of models.models) {
-    // 接口 models[] 只返回本期完整日有用量的模型，这里直接按原样展示。
+    // 本期用量和份额含今天，环比仅比较完整日。
     const tokensBigInt = parseBigInt(item.current.total_tokens) ?? 0n
     const requestsBigInt = parseBigInt(item.current.request_count) ?? 0n
     const vendor = classifyModelVendor(item.model)
-    const prevTokens = item.previous ? parseBigInt(item.previous.total_tokens) : null
     rows.push({
       model: item.model,
       vendor,
@@ -608,7 +607,9 @@ export function deriveRankingRows(
       tokensRaw: item.current.total_tokens,
       tokensBigInt,
       sharePercent: totalTokens > 0n ? computeExactRatioPercent(tokensBigInt, totalTokens) : null,
-      deltaPercent: item.previous ? computeBigIntDeltaPercent(tokensBigInt, prevTokens) : null,
+      deltaPercent: item.current_complete && item.previous
+        ? computeBigIntDeltaPercent(parseBigInt(item.current_complete.total_tokens), parseBigInt(item.previous.total_tokens))
+        : null,
       requestsRaw: item.current.request_count,
       requestsBigInt,
       successRate: computeSuccessRate(item.current.success_count, item.current.request_count),
@@ -715,7 +716,7 @@ export interface TokenProfileMetric {
   color: string
   /** 是否属于部分占整体型比例（受限于 [0, 100%] 纵轴上限）。 */
   boundedPercent: boolean
-  /** 本期完整 UTC 日的计数先求和再相除；分母为 0 或无完整日数据时为 null。 */
+  /** 本期（含今天）的计数先求和再相除；分母为 0 或无数据时为 null。 */
   periodValue: number | null
   /** 仅用于 avgTokensPerRequest 悬停展示的数值串（大数缩写时为整数，未缩写时与卡片展示一致）。 */
   periodExactRaw: string | null
@@ -754,7 +755,7 @@ export interface CacheSavingsSummary {
   totalRaw: string | null
   /** 按花费格式舍入并格式化后的展示文本；全部算不了或无任何节省时为 '—'。 */
   formatted: string
-  /** 本期完整日的全部模型用量，不按缓存定价筛选。 */
+  /** 本期（含今天）的全部模型用量，不按缓存定价筛选。 */
   usage: {
     cacheReadTokens: string
     totalTokens: string
@@ -1119,7 +1120,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
   let totalTokens = 0n
 
   for (const item of models.models) {
-    // 使用完整日汇总而非含今天的时间桶。总量已含缓存写入，读取占比只以缓存读取为分子。
+    // 本期总量已含缓存写入，读取占比只以缓存读取为分子。
     cacheReadTokens += parseBigInt(item.current.cache_read_tokens) ?? 0n
     totalTokens += parseBigInt(item.current.total_tokens) ?? 0n
 
@@ -1271,23 +1272,12 @@ export function deriveModelDetailData(
   segmentLabels: Record<TokenSegmentKey, string>,
 ): ModelDetailDerived | null {
   if (!detail) return null
-  const { current, previous, buckets, starts, partial } = detail
-  const hasPrevious = previous !== null
+  const { current, current_complete: complete, previous, buckets, starts, partial } = detail
+  const hasPrevious = previous !== null && complete !== null
 
-  const curTokens = parseBigInt(current.total_tokens)
-  const prevTokens = previous ? parseBigInt(previous.total_tokens) : null
-  const curRequests = parseBigInt(current.request_count)
-  const prevRequests = previous ? parseBigInt(previous.request_count) : null
   const curSuccessRate = computeSuccessRate(current.success_count, current.request_count)
-  const prevSuccessRate = previous
-    ? computeSuccessRate(previous.success_count, previous.request_count)
-    : null
   const curTtft = computeAverageMs(current.ttft_sum_ms, current.ttft_samples)
-  const prevTtft = previous ? computeAverageMs(previous.ttft_sum_ms, previous.ttft_samples) : null
   const curLatency = computeAverageMs(current.latency_sum_ms, current.latency_samples)
-  const prevLatency = previous
-    ? computeAverageMs(previous.latency_sum_ms, previous.latency_samples)
-    : null
 
   // 顺序与页面顶部 KPI 一致：Tokens、估算花费在前，其余按请求、成功率、TTFT、延迟。
   const kpis: ModelDetailKpiItem[] = [
@@ -1296,7 +1286,9 @@ export function deriveModelDetailData(
       formatted: formatCount(current.total_tokens),
       exactRaw: current.total_tokens,
       exactKind: 'count',
-      delta: hasPrevious ? computeBigIntDeltaPercent(curTokens, prevTokens) : null,
+      delta: hasPrevious
+        ? computeBigIntDeltaPercent(parseBigInt(complete.total_tokens), parseBigInt(previous.total_tokens))
+        : null,
       deltaUnit: '%',
       lowerIsBetter: false,
     },
@@ -1314,7 +1306,9 @@ export function deriveModelDetailData(
       formatted: formatCount(current.request_count),
       exactRaw: current.request_count,
       exactKind: 'count',
-      delta: hasPrevious ? computeBigIntDeltaPercent(curRequests, prevRequests) : null,
+      delta: hasPrevious
+        ? computeBigIntDeltaPercent(parseBigInt(complete.request_count), parseBigInt(previous.request_count))
+        : null,
       deltaUnit: '%',
       lowerIsBetter: false,
     },
@@ -1322,7 +1316,12 @@ export function deriveModelDetailData(
       id: 'successRate',
       formatted: formatPercent(curSuccessRate, 2),
       exactRaw: null,
-      delta: hasPrevious ? computePointsDelta(curSuccessRate, prevSuccessRate) : null,
+      delta: hasPrevious
+        ? computePointsDelta(
+            computeSuccessRate(complete.success_count, complete.request_count),
+            computeSuccessRate(previous.success_count, previous.request_count),
+          )
+        : null,
       deltaUnit: 'pp',
       lowerIsBetter: false,
     },
@@ -1332,7 +1331,12 @@ export function deriveModelDetailData(
       exactRaw: null,
       exactKind: 'durationMs',
       exactMs: curTtft,
-      delta: hasPrevious ? computeNumberDeltaPercent(curTtft, prevTtft) : null,
+      delta: hasPrevious
+        ? computeNumberDeltaPercent(
+            computeAverageMs(complete.ttft_sum_ms, complete.ttft_samples),
+            computeAverageMs(previous.ttft_sum_ms, previous.ttft_samples),
+          )
+        : null,
       deltaUnit: '%',
       lowerIsBetter: true,
     },
@@ -1342,7 +1346,12 @@ export function deriveModelDetailData(
       exactRaw: null,
       exactKind: 'durationMs',
       exactMs: curLatency,
-      delta: hasPrevious ? computeNumberDeltaPercent(curLatency, prevLatency) : null,
+      delta: hasPrevious
+        ? computeNumberDeltaPercent(
+            computeAverageMs(complete.latency_sum_ms, complete.latency_samples),
+            computeAverageMs(previous.latency_sum_ms, previous.latency_samples),
+          )
+        : null,
       deltaUnit: '%',
       lowerIsBetter: true,
     },
