@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-ARG NODE_IMAGE=node:24.22.1-alpine
-ARG GO_IMAGE=golang:1.26.10-bookworm
+ARG NODE_IMAGE=node:24-alpine
+ARG GO_IMAGE=golang:1.26-bookworm
 ARG RUNTIME_IMAGE=alpine:3.24
 
 # All build stages run on the builder's architecture; the final stage has no
