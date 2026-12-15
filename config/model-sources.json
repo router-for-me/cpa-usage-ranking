@@ -3,7 +3,7 @@
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
-      "sha256": "89b583ea6bd3953068057b3aaead97310d0e8c22849b82df6f17de93f5e8a1ba"
+      "sha256": "70b16879d3dc7e9b2bcedc5bbc3d4ba657c4215f865da105cc6ae616db472087"
     },
     {
       "url": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
@@ -11,7 +11,7 @@
     },
     {
       "url": "https://openrouter.ai/api/v1/models",
-      "sha256": "1e12bef9ee825b7f33f09c25e171534153129491d9d1cc24514466485a57e1c5"
+      "sha256": "779e0f81731f934b928c5317bf9ad4acd6e6ce9bfca34cf1b8db8094f0eeddcd"
     }
   ],
   "price_policy": "Always use official first-party vendor standard list USD prices (current or historical official publication when retired on first-party API; never substitute third-party reseller rates or temporary promotional discounts). When cache_write has multiple TTL durations (e.g., 5m vs 1h, 30m vs 12h), select the shorter TTL. Use models.dev or LiteLLM USD reference rates only when the vendor has not published a standard USD pay-as-you-go token price; null means unknown.",
@@ -25,15 +25,16 @@
     "2026-12-08: price GLM-5.4 after Z.ai opened its pay-as-you-go Model API on 2026-12-02. The official Z.ai pricing page lists $1.40 input / $0.26 cached input / $4.40 output per 1M tokens, the same as GLM-5.3; the limited-time free cached-input storage is promotional and stays excluded, so cache_write remains unknown as for the other GLM models. No other shipped model was re-priced in this change.",
     "2026-12-09: add StepFun Step 5 at the official international rate of $1.00 input / $0.10 cached input / $2.70 output per 1M tokens. The uncached input rate includes cache writes, matching the published Step 5 and Step 5 Preview pricing table.",
     "2026-12-11: add muse-ember-1.1 (Meta Muse Ember 1.1, released 2026-12-08) at the first-party Meta Model API Standard mode list rate of $0.07 input / $0.35 output / $0.002 cached input per 1M tokens at any context length (no long-context premium, no cache_write rate). The launch promotional $0 rate through 2026-12-15 PT (reflected in LiteLLM's temporary 0 rate and OpenRouter's :free listing) is excluded per the catalog price policy; models.dev meta provider and LiteLLM scheduled_pricing agree with the vendor page. No other shipped model was re-priced in this change.",
-    "2026-12-15: add gpt-6.3-astra (OpenAI GPT-6.3 Astra, released 2026-12-11) at the first-party OpenAI standard short-context (<=272K) list rate of $8 input / $40 output / $0.40 cached input / $10 cache write (30m TTL) per 1M tokens, with Fast mode mapped to priority at $16 / $80 / $0.80 / $20 per 1M tokens (same rate card as gpt-6.2-astra). OpenAI pricing docs, models.dev openai provider, LiteLLM, and OpenRouter agree on the rates; restricted industry SKU gpt-6.3-astra-healthcare remains excluded per the catalog policy. No other shipped model was re-priced in this change."
+    "2026-12-15: add gpt-6.3-astra (OpenAI GPT-6.3 Astra, released 2026-12-11) at the first-party OpenAI standard short-context (<=272K) list rate of $8 input / $40 output / $0.40 cached input / $10 cache write (30m TTL) per 1M tokens, with Fast mode mapped to priority at $16 / $80 / $0.80 / $20 per 1M tokens (same rate card as gpt-6.2-astra). OpenAI pricing docs, models.dev openai provider, LiteLLM, and OpenRouter agree on the rates; restricted industry SKU gpt-6.3-astra-healthcare remains excluded per the catalog policy. No other shipped model was re-priced in this change.",
+    "2026-12-15: add MiniMax-M4-Highspeed and Qwen4-35B-A3B at official standard USD rates. Map us.openai.gpt-6.3-astra to gpt-6.3-astra and the DeepSeek-V4.1-Flash-1214 snapshot to deepseek-v4.1-flash. DeepSeek's December 14 update keeps the same API route and prices."
   ],
   "counts": {
-    "models": 144,
-    "aliases": 419,
-    "models_with_official_prices": 140,
+    "models": 146,
+    "aliases": 427,
+    "models_with_official_prices": 142,
     "models_with_reference_fallback_prices": 4,
     "models_with_all_prices_unknown": 0,
-    "non_null_price_fields": 701,
+    "non_null_price_fields": 708,
     "groups": {
       "anthropic": 15,
       "cohere": 1,
@@ -44,10 +45,10 @@
       "hunyuan": 2,
       "kimi": 7,
       "meta": 6,
-      "minimax": 5,
+      "minimax": 6,
       "mistral": 8,
       "openai": 22,
-      "qwen": 27,
+      "qwen": 28,
       "stepfun": 3,
       "xai": 8,
       "xiaomi": 2
@@ -748,6 +749,10 @@
       "source_keys": [
         "deepseek-v4.1-flash",
         "deepseek-flash",
+        "DeepSeek-V4.1-Flash-1214",
+        "deepseek-v4.1-flash-1214",
+        "deepseek-v4-1-flash-1214",
+        "deepseek-v4.1-flash:1214",
         "deepseek-v4-1-flash-1017",
         "DeepSeek-V4.1-Flash",
         "DeepSeek-V4.1-flash",
@@ -766,7 +771,8 @@
       "reference_url": null,
       "official_id_urls": [
         "https://api-docs.deepseek.com/quick_start/pricing",
-        "https://api-docs.deepseek.com/news/news260424"
+        "https://api-docs.deepseek.com/news/news260424",
+        "https://api-docs.deepseek.com/updates"
       ],
       "source_prices": {
         "default": {
@@ -3333,12 +3339,14 @@
         "gpt-6-3-astra",
         "gpt-6.3-astra-pro",
         "openai.gpt-6.3-astra",
-        "global.openai.gpt-6.3-astra"
+        "global.openai.gpt-6.3-astra",
+        "us.openai.gpt-6.3-astra"
       ],
       "official_url": "https://developers.openai.com/api/docs/pricing",
       "reference_url": null,
       "official_id_urls": [
         "https://developers.openai.com/api/docs/models",
+        "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
         "https://models.dev/api.json",
         "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
         "https://openrouter.ai/api/v1/models"
@@ -3357,7 +3365,7 @@
           "cache_write": "20"
         }
       },
-      "detail": "Short context (<=272K); 30m cache write; Fast mode mapped to priority.",
+      "detail": "Short context (<=272K); 30m cache write; Fast mode mapped to priority. The Batch rate does not apply to Flex processing.",
       "source_group": "openai",
       "accepted_prices": {
         "default": {
@@ -4168,6 +4176,37 @@
           "input": "0.8",
           "output": "3.1",
           "cache_read": "0.05",
+          "cache_write": null
+        }
+      }
+    },
+    "MiniMax-M4-Highspeed": {
+      "price_source_key": "official:https://platform.minimax.io/docs/pricing/overview",
+      "source_keys": [
+        "MiniMax-M4-Highspeed",
+        "minimax-m4-highspeed"
+      ],
+      "official_url": "https://platform.minimax.io/docs/pricing/overview",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://platform.minimax.io/docs/pricing/overview",
+        "https://platform.minimax.io/docs/guides/text-generation"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "1.6",
+          "output": "6.2",
+          "cache_read": "0.1",
+          "cache_write": null
+        }
+      },
+      "detail": "Official MiniMax pay-as-you-go Highspeed rate, distinct from MiniMax-M4. No cache write price is published.",
+      "source_group": "minimax",
+      "accepted_prices": {
+        "default": {
+          "input": "1.6",
+          "output": "6.2",
+          "cache_read": "0.1",
           "cache_write": null
         }
       }
@@ -5417,6 +5456,38 @@
           "output": "0.47",
           "cache_read": "0.016",
           "cache_write": null
+        }
+      }
+    },
+    "qwen4-35b-a3b": {
+      "price_source_key": "official:https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen4-35b-a3b",
+      "source_keys": [
+        "qwen4-35b-a3b",
+        "Qwen4-35B-A3B",
+        "qwen-4-35b-a3b"
+      ],
+      "official_url": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen4-35b-a3b",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+        "https://huggingface.co/Qwen/Qwen4-35B-A3B"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.06",
+          "output": "0.36",
+          "cache_read": "0.003",
+          "cache_write": "0.075"
+        }
+      },
+      "detail": "Official Alibaba Model Studio International USD rate (Singapore); 5m explicit cache creation rather than 1h.",
+      "source_group": "qwen",
+      "accepted_prices": {
+        "default": {
+          "input": "0.06",
+          "output": "0.36",
+          "cache_read": "0.003",
+          "cache_write": "0.075"
         }
       }
     },
