@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
-import { exactMetric } from '../../formatMetrics'
+import { exactMetric, formatCount } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { InsightsGranularity, ModelsResponse } from '../api'
 import { TokenProfileChart } from '../charts/TokenProfileChart'
@@ -25,6 +25,11 @@ function exactSignedCurrency(raw: string, locale: 'en' | 'zh'): string {
     return `-${exactMetric(raw.slice(1), 'currency', locale)}`
   }
   return exactMetric(raw, 'currency', locale)
+}
+
+// 窄屏优先在千分位后换行，不拆开三位数字或美分，也不改变复制出的金额。
+function wrappableAmount(value: string) {
+  return value.split(',').flatMap((group, i) => i === 0 ? [group] : [',', <wbr key={i} />, group])
 }
 
 function SavingsMissingHint({ note }: { note: string }) {
@@ -132,6 +137,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
 
   const profileData = useMemo(() => deriveTokenProfile(models), [models])
   const savings = useMemo(() => deriveCacheSavingsSummary(models), [models])
+  const { usage } = savings
 
   const dataGranularity = models?.granularity ?? granularity
   const inProgressLabel = dataGranularity === 'week'
@@ -218,7 +224,9 @@ export const TokenProfileSection = memo(function TokenProfileSection({
       >
         <div className="insights-panel-head insights-panel-head--compact">
           <div className="insights-panel-copy">
-            <h2 id="insights-savings-title">{m.insights.savingsTitle}</h2>
+            <h2 id="insights-savings-title">
+              {m.insights.savingsTitle} <small>{m.insights.savingsEstimate}</small>
+            </h2>
           </div>
         </div>
 
@@ -232,23 +240,48 @@ export const TokenProfileSection = memo(function TokenProfileSection({
         ) : models ? (
           <div className="insights-panel-body insights-savings-body">
             <div className="insights-savings-hero">
-              <div className="insights-savings-value-row">
-                <strong
-                  className={`insights-savings-value${savings.totalRaw === null ? ' is-empty' : ''}`}
-                  title={savings.totalRaw !== null ? exactSignedCurrency(savings.totalRaw, locale) : undefined}
-                >
-                  {savings.formatted}
-                </strong>
-
-                {missingNote !== null && <SavingsMissingHint note={missingNote} />}
+              <div className="insights-savings-summary">
+                <div className="insights-savings-value-row">
+                  <strong
+                    className={`insights-savings-value${savings.totalRaw === null ? ' is-empty' : ''}`}
+                    title={savings.totalRaw !== null ? exactSignedCurrency(savings.totalRaw, locale) : undefined}
+                  >
+                    {wrappableAmount(savings.formatted)}
+                  </strong>
+                  {missingNote !== null && <SavingsMissingHint note={missingNote} />}
+                </div>
+                {usage && (
+                  <dl className="insights-savings-tokens">
+                    <dt>{m.insights.savingsReadTokens}</dt>
+                    <dd title={exactMetric(usage.cacheReadTokens, 'count', locale)}>
+                      {formatCount(usage.cacheReadTokens)}
+                    </dd>
+                    <dt>{m.insights.savingsTotalTokens}</dt>
+                    <dd title={exactMetric(usage.totalTokens, 'count', locale)}>
+                      {formatCount(usage.totalTokens)}
+                    </dd>
+                  </dl>
+                )}
               </div>
-
-              {savings.totalRaw === null && (
-                <p className="insights-savings-empty-detail">
-                  {m.insights.savingsEmptyDetail}
-                </p>
+              {usage && (
+                <dl className="insights-savings-share">
+                  <dt>{m.insights.savingsReadShare}</dt>
+                  <dd>
+                    <svg viewBox="0 0 72 72" fill="none" strokeWidth="5.5" aria-hidden="true">
+                      <circle cx="36" cy="36" r="32" stroke="var(--surface-soft)" />
+                      <circle
+                        cx="36" cy="36" r="32" stroke="var(--success)"
+                        pathLength="100" strokeDasharray={`${usage.readSharePercent} 100`}
+                      />
+                    </svg>
+                    {formatSharePercent(usage.readSharePercent)}
+                  </dd>
+                </dl>
               )}
             </div>
+            {savings.totalRaw === null && (
+              <p className="insights-savings-empty-detail">{m.insights.savingsEmptyDetail}</p>
+            )}
 
             {savings.topSavers.length > 0 && (
               <div className="insights-top-savers">

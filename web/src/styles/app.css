@@ -800,8 +800,9 @@
 
 .rail-pulse-leader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   padding: 9px 10px;
   border-radius: 13px;
   background: var(--surface-subtle);
@@ -818,7 +819,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 72px;
 }
 
 .rail-pulse-leader-tag {
@@ -837,11 +838,12 @@
 }
 
 .rail-pulse-leader-score {
+  margin-left: auto;
   font-size: 13px;
   font-weight: 760;
   color: var(--board-accent);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .rail-pulse-empty {
@@ -1085,6 +1087,16 @@
 
 .podium-card--slot-1 .podium-score-value {
   font-size: 28px;
+}
+
+.podium-bento[data-board="cost"] .podium-score-block {
+  container-type: inline-size;
+}
+
+.podium-bento[data-board="cost"] .podium-score-value {
+  font-size: clamp(16px, 11cqi, 24px);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .podium-chips {
@@ -1690,7 +1702,7 @@
 
 .metric-number {
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .metric-unit {
@@ -1956,6 +1968,7 @@
 }
 
 .inspector-primary-value {
+  overflow-wrap: anywhere;
   font-size: 24px;
   font-weight: 820;
   color: var(--board-accent);
@@ -2083,8 +2096,9 @@
 
 .inspector-stat-body {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 5px 10px;
 }
 
 .inspector-stat-value {
@@ -2092,11 +2106,11 @@
   font-weight: 760;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .inspector-stat-bar {
-  flex: 1;
+  flex: 1 1 32px;
   display: block;
   height: 4px;
   border-radius: 999px;
@@ -2144,7 +2158,9 @@
 
 .benchmark-row-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;

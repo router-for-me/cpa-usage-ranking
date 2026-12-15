@@ -852,8 +852,8 @@ describe('insights derive calculations', () => {
     expect(large.periodExactRaw).toBe('129258')
   })
 
-  it('aggregates cache savings without intermediate rounding, tracks missing cache pricing, and renders dash when none are priced', () => {
-    const baseModels: ModelsResponse = {
+  function makeSavingsModels(): ModelsResponse {
+    return {
       generated_at: '2026-12-02T12:00:00Z',
       today: '2026-12-02',
       data_since: '2026-11-30',
@@ -870,7 +870,7 @@ describe('insights derive calculations', () => {
       models: [
         {
           model: 'model-alpha',
-          current: makeSummary({ input_tokens: '1000', cache_read_tokens: '500' }),
+          current: makeSummary({ total_tokens: '1200', input_tokens: '1000', output_tokens: '200', cache_read_tokens: '500', cache_write_tokens: '250' }),
           previous: null,
           first_seen: '2026-11-30',
           cost: '10.00',
@@ -878,7 +878,7 @@ describe('insights derive calculations', () => {
         },
         {
           model: 'model-beta',
-          current: makeSummary({ input_tokens: '1000', cache_read_tokens: '250' }),
+          current: makeSummary({ total_tokens: '1200', input_tokens: '1000', output_tokens: '200', cache_read_tokens: '250' }),
           previous: null,
           first_seen: '2026-11-30',
           cost: '5.00',
@@ -886,7 +886,7 @@ describe('insights derive calculations', () => {
         },
         {
           model: 'model-gamma',
-          current: makeSummary({ input_tokens: '2000', cache_read_tokens: '250' }),
+          current: makeSummary({ total_tokens: '2300', input_tokens: '2000', output_tokens: '300', cache_read_tokens: '250' }),
           previous: null,
           first_seen: '2026-11-30',
           cost: '2.00',
@@ -894,7 +894,7 @@ describe('insights derive calculations', () => {
         },
         {
           model: 'model-delta',
-          current: makeSummary({ input_tokens: '1000', cache_read_tokens: '0' }),
+          current: makeSummary({ total_tokens: '1300', input_tokens: '1000', output_tokens: '300', cache_read_tokens: '200' }),
           previous: null,
           first_seen: '2026-11-30',
           cost: '1.00',
@@ -902,7 +902,52 @@ describe('insights derive calculations', () => {
         },
       ],
     }
+  }
 
+  it('uses all current models for cache read share, independently of prices and cache writes', () => {
+    const fixture = makeSavingsModels()
+    const [alpha, beta, gamma, delta] = fixture.models
+    const summary = deriveCacheSavingsSummary({
+      ...fixture,
+      models: [
+        { ...alpha, cost: '1.00', cache_savings: '35.00' },
+        { ...beta, cost: '12.00', cache_savings: '-5.00' },
+        { ...gamma, cost: '7.00', cache_savings: '0.00' },
+        { ...delta, cost: null, cache_savings: null },
+      ],
+    })
+    expect(summary.formatted).toBe('$30.00')
+    // 1,200 / 6,000，总量含输出；不能用输入量 5,000 作分母，也不把写入量 250 计为读取。
+    expect(summary.usage).toEqual({ cacheReadTokens: '1200', totalTokens: '6000', readSharePercent: 20 })
+    expect(summary.missingCount).toBe(1)
+    expect(summary.topSavers.map((item) => item.model)).toEqual(['model-alpha'])
+
+    const negative = deriveCacheSavingsSummary({ ...fixture, models: [{ ...alpha, cache_savings: '-1.00' }] })
+    expect(negative.totalRaw).toBeNull()
+    expect(negative.usage?.cacheReadTokens).toBe('500')
+  })
+
+  it('preserves exact token counts above 2^53 and distinguishes zero reads from no tokens', () => {
+    const fixture = makeSavingsModels()
+    const huge = deriveCacheSavingsSummary({
+      ...fixture,
+      models: [
+        profileModel('large', { total_tokens: '18014398509481984', input_tokens: '9007199254740992', cache_read_tokens: '9007199254740992' }),
+        profileModel('small', { total_tokens: '2', input_tokens: '1', cache_read_tokens: '1' }),
+      ],
+    })
+    expect(huge.usage).toEqual({
+      cacheReadTokens: '9007199254740993', totalTokens: '18014398509481986', readSharePercent: 50,
+    })
+    const writes = profileModel('writes', { total_tokens: '120', input_tokens: '120', cache_write_tokens: '120' })
+    expect(deriveCacheSavingsSummary({ ...fixture, models: [writes] }).usage).toEqual({
+      cacheReadTokens: '0', totalTokens: '120', readSharePercent: 0,
+    })
+    expect(deriveCacheSavingsSummary({ ...fixture, models: [profileModel('none', {})] }).usage).toBeNull()
+  })
+
+  it('aggregates cache savings without intermediate rounding, tracks missing cache pricing, and renders dash when none are priced', () => {
+    const baseModels = makeSavingsModels()
     // 0.004 + 0.004 + 0.004 = 0.012 -> 未舍入累加后格式化为 $0.01（若先各自舍入则会误得 $0.00）。
     const unrounded = deriveCacheSavingsSummary(baseModels)
     expect(unrounded.hasModels).toBe(true)
@@ -985,6 +1030,7 @@ describe('insights derive calculations', () => {
     expect(allZero.totalRaw).toBeNull()
     expect(allZero.formatted).toBe('—')
     expect(allZero.topSavers).toEqual([])
+    expect(allZero.usage?.readSharePercent).toBe(31.25)
 
     // 全部缺少缓存价格时显示「—」，同时保留缺价计数且列表为空。
     const allMissing = deriveCacheSavingsSummary({
@@ -997,6 +1043,7 @@ describe('insights derive calculations', () => {
     expect(allMissing.pricedCount).toBe(0)
     expect(allMissing.missingCount).toBe(2)
     expect(allMissing.topSavers).toEqual([])
+    expect(allMissing.usage).toEqual(allZero.usage)
 
     // 空模型列表时显示「—」。
     const empty = deriveCacheSavingsSummary({ ...baseModels, models: [] })
@@ -1004,6 +1051,7 @@ describe('insights derive calculations', () => {
     expect(empty.formatted).toBe('—')
     expect(empty.missingCount).toBe(0)
     expect(empty.topSavers).toEqual([])
+    expect(empty.usage).toBeNull()
 
     // 大数 BigInt 与负值格式化验证。
     const huge = deriveCacheSavingsSummary({
@@ -1014,10 +1062,12 @@ describe('insights derive calculations', () => {
       ],
     })
     expect(huge.totalRaw).toBe('1000000000.00')
-    expect(huge.formatted).toBe('$1.00 B')
+    expect(huge.formatted).toBe('$1,000,000,000.00')
+    expect(huge.topSavers[0].formatted).toBe('$999,999,999.99')
     expect(formatSharePercent(huge.topSavers[0].sharePercent)).toBe('100.0%')
     expect(formatSharePercent(huge.topSavers[1].sharePercent)).toBe('<0.1%')
 
+    expect(formatSignedCurrency('-1234567.89')).toBe('-$1,234,567.89')
     expect(formatSignedCurrency('-0.15')).toBe('-$0.15')
     expect(formatSignedCurrency('-0.001')).toBe('$0.00')
   })

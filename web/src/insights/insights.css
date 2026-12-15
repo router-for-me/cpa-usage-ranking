@@ -327,8 +327,31 @@
   position: relative;
 }
 
+/* 金额保留美分。宽度不足时折线独占下一行，各卡片的今日数据仍沿底部对齐。 */
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-value-row {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.insights-kpi-card[data-kpi="cost"] .insights-sparkline-wrap {
+  flex: 1 0 48px;
+  min-width: 0;
+  max-width: 192px;
+}
+
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-today {
+  font-size: 11px;
+}
+
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-value,
+.insights-kpi-card[data-kpi="cost"] .insights-kpi-today {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .insights-kpi-today {
   position: relative;
+  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -478,6 +501,21 @@
   pointer-events: none;
   text-align: center;
   padding: 24px;
+}
+
+.insights-donut-stage[data-metric="cost"] {
+  height: auto;
+  max-width: none;
+}
+
+.insights-donut-stage[data-metric="cost"] .insights-chart-canvas--donut {
+  height: 214px;
+}
+
+.insights-donut-stage[data-metric="cost"] .insights-donut-center {
+  position: static;
+  padding: 6px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .insights-donut-center-label {
@@ -944,7 +982,7 @@
   min-height: 180px;
 }
 
-/* ⑥ Token Profile + Cache Savings */
+/* ⑥ Token Profile + Cache Read Savings */
 .insights-composition-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
@@ -1037,43 +1075,114 @@
   flex-shrink: 0;
 }
 
+.insights-savings-card h2 small {
+  font-size: 12px;
+  font-weight: 540;
+  letter-spacing: normal;
+  color: var(--muted);
+}
+
 .insights-savings-body {
-  justify-content: flex-start;
+  container-type: inline-size;
   gap: 14px;
 }
 
 .insights-savings-hero {
-  position: relative;
-  z-index: 1;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 3cqi, 16px);
+  font-variant-numeric: tabular-nums;
+}
+
+.insights-savings-summary {
+  display: grid;
+  flex: 1;
+  min-width: 0;
   gap: 6px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: radial-gradient(ellipse 68% 120% at 0% 0%, var(--prism-teal-soft), transparent 72%), var(--surface-subtle);
-  border: 1px solid var(--line);
 }
 
 .insights-savings-value-row {
   position: relative;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
 }
 
 .insights-savings-value {
-  font-size: clamp(20px, 1.7vw, 24px);
-  font-weight: 780;
-  letter-spacing: -0.6px;
-  line-height: 1.15;
-  color: var(--prism-teal);
-  font-variant-numeric: tabular-nums;
-  word-break: break-word;
+  font-size: clamp(20px, 6.8cqi, 29px);
+  font-weight: 740;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  color: var(--ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .insights-savings-value.is-empty {
   color: var(--subtle);
+}
+
+.insights-savings-tokens {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  font-size: clamp(11px, 3.8cqi, 12px);
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.insights-savings-tokens dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 580;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 400px) {
+  .insights-savings-tokens {
+    grid-template-columns: repeat(2, max-content minmax(0, auto));
+    column-gap: 5px;
+  }
+
+  .insights-savings-tokens dt:nth-of-type(2) {
+    margin-left: 10px;
+  }
+}
+
+.insights-savings-share {
+  display: flex;
+  flex: none;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: var(--muted);
+}
+
+.insights-savings-share dd {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(62px, 18cqi, 68px);
+  aspect-ratio: 1;
+  margin: 0;
+  font-size: clamp(13px, 3.6cqi, 14px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+
+.insights-savings-share svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  transform: rotate(-90deg);
 }
 
 .insights-savings-hint {
@@ -1146,12 +1255,17 @@
 }
 
 .insights-savings-empty-detail {
+  /* 没有下方榜单时，仍为可换行的缺价提示保留空间，避免卡片裁切。 */
+  min-height: 3lh;
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--muted);
 }
 
 .insights-top-savers {
+  container-type: inline-size;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-subtle);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1224,6 +1338,24 @@
   text-align: right;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+@container (max-width: 320px) {
+  .insights-top-saver-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 3px;
+  }
+
+  .insights-top-saver-name {
+    grid-column: 2 / -1;
+  }
+
+  .insights-top-saver-amount {
+    grid-column: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .insights-top-saver-track {
@@ -1391,6 +1523,14 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.insights-model-kpi-card[data-detail-kpi="cost"] {
+  container-type: inline-size;
+}
+
+.insights-model-kpi-card[data-detail-kpi="cost"] .insights-model-kpi-value {
+  font-size: clamp(12px, 12cqi, 21px);
 }
 
 .insights-model-charts-grid {

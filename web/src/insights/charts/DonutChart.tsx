@@ -63,7 +63,9 @@ export function DonutChart({
           label(item) {
             const slice = slices[item.dataIndex]
             if (!slice) return ''
-            return ` ${slice.label}: ${formatMetricValue(slice.rawValue, rankBy)} (${formatSharePercent(slice.sharePercent)})`
+            const value = `${formatMetricValue(slice.rawValue, rankBy)} (${formatSharePercent(slice.sharePercent)})`
+            // 提示框标题已有模型名，金额单独占一行，避免在窄画布上截断。
+            return rankBy === 'cost' ? ` ${value}` : ` ${slice.label}: ${value}`
           },
         },
       },
@@ -71,7 +73,7 @@ export function DonutChart({
   }), [rankBy, slices, theme])
 
   return (
-    <div className="insights-donut-stage">
+    <div className="insights-donut-stage" data-metric={rankBy}>
       <div className="insights-chart-canvas insights-chart-canvas--donut">
         <InsightsDoughnut
           data={data}
