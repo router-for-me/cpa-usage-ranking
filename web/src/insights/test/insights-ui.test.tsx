@@ -453,13 +453,18 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     ))).toEqual(['large', 'large', 'compact', 'compact', 'compact'])
 
     // 等待数据加载并验证顶部更新时间戳与无最外层 data-board。
-    expect(await screen.findByText('Updated 2026-12-02 12:30:00 UTC')).toBeVisible()
+    expect(screen.queryByText(/^Updated /)).not.toBeInTheDocument()
+    const update = (await screen.findByText('Updated Dec 2 at 12:30 UTC')).closest('time')!
+    expect(update).toHaveAttribute('datetime', '2026-12-02T12:30:00Z')
+    expect(update).toHaveAttribute('title', '2026-12-02 12:30:00 UTC')
+    expect(within(update).getByText('Updated 2026-12-02 at 12:30:00 UTC')).toHaveClass('sr-only')
     const shell = container.querySelector('.insights-shell')
     expect(shell).not.toHaveAttribute('data-board')
 
     // ① KPI 5 张卡：按 Tokens → 估算花费 → 活跃模型 → 请求数 → 成功率 顺序渲染，含昨日值、涨跌、今日进行中、14 天小折线与 BigInt 精确数值。
     const kpiSection = screen.getByRole('region', { name: 'Daily overview KPIs' })
-    expect(within(kpiSection).getByText('Yesterday (2026-12-01 UTC) vs. prior day')).toBeVisible()
+    expect(within(kpiSection).getByText('Dec 1, 2026 (UTC)')).toHaveAttribute('datetime', '2026-12-01')
+    expect(within(kpiSection).getByText('Change from Nov 30')).toBeVisible()
     const kpiCards = Array.from(kpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card'))
     expect(kpiCards.map((card) => card.dataset.kpi)).toEqual([
       'tokens',
@@ -689,8 +694,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       ])
     })
 
-    // 切换到「全部」（granularity=week）：重新请求，⑥ 切换周桶副标题，且排行表环比恒为「—」。
-    await user.click(screen.getByRole('button', { name: 'All' }))
+    // 切换到「52 周」（granularity=week）：重新请求，排行表环比恒为「—」。
+    await user.click(screen.getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=requests')
     })
@@ -700,7 +705,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         expect(rankingCell(row, 'PoP')).toHaveTextContent('—')
       }
     })
-    // ⑥ 切换到「全部」后 4 张比例小图均使用周桶横轴。
+    expect(screen.getByText('Dec 1, 2026 (UTC)')).toBeVisible()
+    expect(screen.getByText('Change from Nov 30')).toBeVisible()
+    // ⑥ 切换到周视图后 4 张比例小图均使用周桶横轴。
     const recentProfileCalls = chartMocks.lineCalls.filter((c) => c.ariaLabel?.endsWith('trend chart')).slice(-4)
     expect(recentProfileCalls).toHaveLength(4)
     for (const call of recentProfileCalls) {
@@ -731,7 +738,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         if (rankBy === 'cost' && failCost) {
           return Promise.resolve(jsonResponse({ error: { code: 'insights_busy', message: 'busy' } }, 503))
         }
-        return Promise.resolve(jsonResponse(makeModelsFixture('day', rankBy)))
+        const generated_at = rankBy === 'cost' ? '2026-12-02T12:34:31Z' : '2026-12-02T12:32:01Z'
+        return Promise.resolve(jsonResponse({ ...makeModelsFixture('day', rankBy), generated_at }))
       }
       return Promise.resolve(jsonResponse({}, 404))
     }))
@@ -739,6 +747,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const user = userEvent.setup()
     renderInsights()
     await screen.findByTestId('insights-bar-canvas')
+    expect(screen.getByText('Updated Dec 2 at 12:32 UTC')).toBeVisible()
 
     const metricGroup = screen.getByRole('group', { name: 'Metric' })
     const tokensBtn = within(metricGroup).getByRole('button', { name: 'Tokens' })
@@ -750,6 +759,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 失败后按钮高亮回退到当前仍展示的 Tokens。
     expect(tokensBtn).toHaveAttribute('aria-pressed', 'true')
     expect(costBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByTitle('2026-12-02 12:32:01 UTC')).toBeVisible()
 
     failCost = false
     await user.click(screen.getByRole('button', { name: 'Retry' }))
@@ -757,6 +767,43 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
     expect(costBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTitle('2026-12-02 12:34:31 UTC')).toBeVisible()
+  })
+
+  it('falls back to the overview timestamp and includes the year across the UTC year boundary', async () => {
+    const overview = makeOverviewFixture()
+    overview.starts = ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']
+    overview.today = '2027-01-01'
+    overview.generated_at = '2027-01-01T00:03:07.123Z'
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/admin/session')) return Promise.resolve(jsonResponse({ enabled: false, authenticated: false }))
+      if (url.includes('/overview')) return Promise.resolve(jsonResponse(overview))
+      return Promise.resolve(jsonResponse({ error: { code: 'insights_busy' } }, 503))
+    }))
+    renderInsights()
+    const update = (await screen.findByText('Updated Jan 1, 2027 at 00:03 UTC')).closest('time')!
+    expect(update).toHaveAttribute('datetime', overview.generated_at)
+    expect(update).toHaveAttribute('title', '2027-01-01 00:03:07 UTC')
+    act(() => setLocale('zh'))
+    expect(screen.getByText('更新于 2027 年 1 月 1 日 00:03 UTC')).toBeVisible()
+  })
+
+  it('includes the comparison year across January 1 and omits comparisons with no usable baseline', () => {
+    const overview = makeOverviewFixture()
+    overview.starts = ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']
+    overview.today = '2027-01-02'
+    const state = { loading: false, error: null, onRetry: vi.fn() }
+    const { rerender } = render(<KpiSection overview={overview} generatedAt={null} {...state} />)
+    expect(screen.getByText('Jan 1, 2027 (UTC)')).toBeVisible()
+    expect(screen.getByText('Change from Dec 31, 2026')).toBeVisible()
+    act(() => setLocale('zh'))
+    expect(screen.getByText('与 2026 年 12 月 31 日相比')).toBeVisible()
+
+    const days = { ...makeColumnar(4, { total_tokens: [null, '0', '100', '5'] }), model_count: [null, '0', '1', '1'] }
+    rerender(<KpiSection overview={{ ...overview, days }} generatedAt={null} {...state} />)
+    expect(screen.getByText('2027 年 1 月 1 日（UTC）')).toBeVisible()
+    expect(screen.queryByText(/相比/)).not.toBeInTheDocument()
   })
 
   it('shows card-level empty states independently when only today has data or no data exists', async () => {
@@ -810,6 +857,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     // KPI 显示今日进行中；Top Models 展示今日半透明柱；④ 本期份额与 ⑤ 排行表各自显示完整日空态。
     expect(await screen.findByText('Today (in progress): 50.00 K')).toBeVisible()
+    expect(screen.getByText('Complete UTC days')).toBeVisible()
+    expect(screen.queryByText(/Change from/)).not.toBeInTheDocument()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
     expect(screen.getByText('Stacked bar chart of Tokens showing usage grouped under Other.')).toBeInTheDocument()
     expect(screen.queryByText(/with no recorded usage/i)).not.toBeInTheDocument()
@@ -844,11 +893,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
     expect(await within(await screen.findByRole('table')).findByText('+50.0%')).toBeVisible()
 
-    const allButton = screen.getByRole('button', { name: 'All' })
-    await user.click(allButton)
+    const weekButton = screen.getByRole('button', { name: '52 Weeks' })
+    await user.click(weekButton)
 
     // 按钮立即高亮，但在周粒度响应返回前，表格仍展示已渲染的日粒度数据（含环比）。
-    expect(allButton).toHaveAttribute('aria-pressed', 'true')
+    expect(weekButton).toHaveAttribute('aria-pressed', 'true')
     expect(within(screen.getByRole('table')).getByText('+50.0%')).toBeVisible()
 
     await act(async () => {
@@ -882,6 +931,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
     await screen.findByRole('table')
     const zhKpiSection = screen.getByRole('region', { name: '全站每日概览指标' })
+    expect(within(zhKpiSection).getByText('更新于 12 月 2 日 12:30 UTC')).toBeVisible()
+    expect(within(zhKpiSection).getByText('2026 年 12 月 1 日（UTC）')).toBeVisible()
+    expect(within(zhKpiSection).getByText('与 11 月 30 日相比')).toBeVisible()
     expect(
       Array.from(zhKpiSection.querySelectorAll<HTMLElement>('.insights-kpi-card .insights-kpi-label'))
         .map((node) => node.textContent),
@@ -920,8 +972,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getByRole('button', { name: '节省金额不含 2 个缺少缓存价格的模型' })).toBeVisible()
     expect(screen.getByRole('tooltip')).toHaveTextContent('节省金额不含 2 个缺少缓存价格的模型')
 
-    const allButton = screen.getByRole('button', { name: '全部' })
-    fireEvent.pointerEnter(allButton)
+    const weekButton = screen.getByRole('button', { name: '52 周' })
+    fireEvent.pointerEnter(weekButton)
     await waitFor(() => {
       expect(modelRequests).toContain('/v1/insights/models?granularity=week&top=10&rank_by=tokens')
     })
@@ -1037,8 +1089,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     )
     await screen.findByTestId('insights-bar-canvas')
 
-    // 1. 悬停「All」后立刻切离 Insights（active=false），45ms 悬停定时器被清除，不会发起 week 请求。
-    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    // 1. 悬停「52 Weeks」后立刻切离 Insights（active=false），45ms 悬停定时器被清除，不会发起 week 请求。
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '52 Weeks' }))
     rerender(
       <SessionProvider>
         <InsightsApp active={false} />
@@ -1053,7 +1105,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         <InsightsApp active={true} />
       </SessionProvider>,
     )
-    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => expect(weekSignals).toHaveLength(1))
     expect(weekSignals[0].aborted).toBe(false)
 
@@ -1070,7 +1122,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         <InsightsApp active={true} />
       </SessionProvider>,
     )
-    fireEvent.pointerEnter(screen.getByRole('button', { name: 'All' }))
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => expect(weekSignals).toHaveLength(2))
     const externalWaiter = new AbortController()
     const joined = joinInFlightInsights(modelsCacheKey('week', 'tokens', 10), externalWaiter.signal)
@@ -1198,12 +1250,12 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(bodyRows).toHaveLength(15)
     expect(bodyRows[14]).toHaveTextContent('model-01')
 
-    // 展开状态在切换排序及切换「30 Days / All」时保持，不重置。
+    // 展开状态在切换排序及切换「30 Days / 52 Weeks」时保持，不重置。
     await user.click(within(rankingTable).getByRole('button', { name: /Tokens/ }))
     expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(15)
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
 
-    await user.click(screen.getByRole('button', { name: 'All' }))
+    await user.click(screen.getByRole('button', { name: '52 Weeks' }))
     expect(await within(rankingCard).findByText('12 models')).toBeVisible()
     expect(within(rankingTable).getAllByRole('row').slice(1)).toHaveLength(12)
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
@@ -1310,7 +1362,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     models.models[0].cost = '1234567.89'
     const state = { loading: false, error: null, onRetry: vi.fn() }
     render(<>
-      <KpiSection overview={overview} {...state} />
+      <KpiSection overview={overview} generatedAt={overview.generated_at} {...state} />
       <PeriodShareSection models={models} rankBy="cost" {...state} />
     </>)
     expect(screen.getByText('$1,234,567.89')).toHaveAttribute('title', '$1,234,567.89 USD')

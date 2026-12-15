@@ -139,7 +139,7 @@ export function ModelDetailDialog({
 
   const granularityLabels: Record<InsightsGranularity, string> = {
     day: m.insights.range30d,
-    week: m.insights.rangeAll,
+    week: m.insights.range52w,
   }
 
   const kpiLabels: Record<ModelDetailKpiItem['id'], string> = {

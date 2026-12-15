@@ -414,7 +414,7 @@ describe('Insights ModelDetailDialog', () => {
     expect(detailRequests).toEqual(['/v1/insights/models/model-alpha?granularity=day'])
 
     // 弹窗打开期间切换粒度（day -> week）只重新请求单模型详情，week 不显示 previous 环比。
-    await user.click(within(dialog).getByRole('button', { name: 'All' }))
+    await user.click(within(dialog).getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => {
       expect(detailRequests).toEqual([
         '/v1/insights/models/model-alpha?granularity=day',
@@ -427,7 +427,7 @@ describe('Insights ModelDetailDialog', () => {
     // 弹窗粒度独立于页面：页面仍停留在「30 Days」。
     const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
     expect(within(pageGranularityGroup).getByRole('button', { name: '30 Days' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(pageGranularityGroup).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(pageGranularityGroup).getByRole('button', { name: '52 Weeks' })).toHaveAttribute('aria-pressed', 'false')
 
     // 60s 内切回 30 Days 命中内存缓存，零新增请求。
     await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
@@ -438,9 +438,9 @@ describe('Insights ModelDetailDialog', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'All' }))
+    await user.click(screen.getByRole('button', { name: '52 Weeks' }))
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: '52 Weeks' })).toHaveAttribute('aria-pressed', 'true')
     })
     expect(detailRequests).toHaveLength(2)
   })
@@ -537,7 +537,7 @@ describe('Insights ModelDetailDialog', () => {
       if (url.includes('/v1/insights/models')) {
         const parsed = new URL(url, 'http://localhost')
         const gran = (parsed.searchParams.get('granularity') ?? 'day') as 'day' | 'week'
-        // model-legacy 仅出现在「全部」视图中，切回「30 天」后排行表不再有该行。
+        // model-legacy 仅出现在「52 周」视图中，切回「30 天」后排行表不再有该行。
         const names = gran === 'week' ? ['model-alpha', 'model-legacy'] : ['model-alpha']
         return Promise.resolve(jsonResponse(makeModelsFixture(gran, names)))
       }
@@ -551,19 +551,19 @@ describe('Insights ModelDetailDialog', () => {
       </SessionProvider>,
     )
 
-    // 先切到「All」，打开仅在全部视图存在的 model-legacy 弹窗。
+    // 先切到「52 Weeks」，打开仅在周视图存在的 model-legacy 弹窗。
     await screen.findByRole('table')
-    await user.click(screen.getByRole('button', { name: 'All' }))
+    await user.click(screen.getByRole('button', { name: '52 Weeks' }))
     const legacyBtn = await screen.findByRole('button', { name: 'Inspect model-legacy details' })
     await user.click(legacyBtn)
 
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByRole('region', { name: 'Model period KPIs' })).toBeVisible()
 
-    // 在弹窗内切到「30 Days」：页面仍是「All」，model-legacy 行仍在排行表中。
+    // 在弹窗内切到「30 Days」：页面仍是「52 Weeks」，model-legacy 行仍在排行表中。
     await user.click(within(dialog).getByRole('button', { name: '30 Days' }))
     const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
-    expect(within(pageGranularityGroup).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(pageGranularityGroup).getByRole('button', { name: '52 Weeks' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Inspect model-legacy details' })).toBe(legacyBtn)
 
     // 按 Esc 关闭弹窗，焦点回到 model-legacy 行。
@@ -616,23 +616,23 @@ describe('Insights ModelDetailDialog', () => {
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('+50.0%')).toBeVisible()
 
-    // 在弹窗内从 30 Days 切到 All：详情接口首次返回 503。
-    const dialogAllBtn = within(dialog).getByRole('button', { name: 'All' })
+    // 在弹窗内从 30 Days 切到 52 Weeks：详情接口首次返回 503。
+    const dialog52wBtn = within(dialog).getByRole('button', { name: '52 Weeks' })
     const dialog30dBtn = within(dialog).getByRole('button', { name: '30 Days' })
-    await user.click(dialogAllBtn)
+    await user.click(dialog52wBtn)
 
     expect(await within(dialog).findByRole('alert')).toBeVisible()
     expect(weekDetailAttempts).toBe(1)
 
-    // 弹窗保持高亮「All」；页面不受弹窗切换影响，仍停留在「30 Days」。
+    // 弹窗保持高亮「52 Weeks」；页面不受弹窗切换影响，仍停留在「30 Days」。
     const pageGranularityGroup = document.querySelector('.insights-granularity-control') as HTMLElement
     expect(within(pageGranularityGroup).getByRole('button', { name: '30 Days' })).toHaveAttribute('aria-pressed', 'true')
-    expect(dialogAllBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(dialog52wBtn).toHaveAttribute('aria-pressed', 'true')
     expect(dialog30dBtn).toHaveAttribute('aria-pressed', 'false')
 
-    // 再次点击弹窗内失败的「All」按钮，直接重试详情请求并恢复成功状态。
+    // 再次点击弹窗内失败的「52 Weeks」按钮，直接重试详情请求并恢复成功状态。
     const modelsCallsBeforeRetry = weekModelsCalls
-    await user.click(dialogAllBtn)
+    await user.click(dialog52wBtn)
     await waitFor(() => {
       expect(weekDetailAttempts).toBe(2)
     })

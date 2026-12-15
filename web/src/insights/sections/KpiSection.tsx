@@ -1,13 +1,14 @@
 import { memo, useMemo } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
-import { useI18n } from '../../i18n'
+import { useI18n, type Locale } from '../../i18n'
 import type { OverviewResponse } from '../api'
 import { Sparkline } from '../charts/LineChart'
 import { deriveOverviewKpis, formatDelta, type KpiMetric } from '../derive'
 
 export interface KpiSectionProps {
   overview: OverviewResponse | null
+  generatedAt: string | null
   loading: boolean
   error: string | null
   onRetry: () => void
@@ -20,6 +21,38 @@ interface KpiCardSpec {
   kind: 'count' | 'currency' | 'percent'
   color: string
   size: 'large' | 'compact'
+}
+
+function formatUtcDay(day: string, locale: Locale, relativeTo?: string | null): string {
+  const date = new Date(`${day}T00:00:00Z`)
+  if (!Number.isFinite(date.getTime())) return day
+  const includeYear = day.slice(0, 4) !== relativeTo?.slice(0, 4)
+  if (locale === 'zh') {
+    const year = includeYear ? `${date.getUTCFullYear()} 年 ` : ''
+    return `${year}${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日`
+  }
+  return date.toLocaleDateString('en-US', {
+    timeZone: 'UTC', year: includeYear ? 'numeric' : undefined, month: 'short', day: 'numeric',
+  })
+}
+
+function UpdatedTime({ generatedAt, basisDate }: { generatedAt: string; basisDate: string | null }) {
+  const { locale, m } = useI18n()
+  const instant = new Date(generatedAt)
+  if (!Number.isFinite(instant.getTime())) return null
+  const iso = instant.toISOString()
+  const day = iso.slice(0, 10)
+  const time = iso.slice(11, 19)
+  return (
+    <time className="insights-updated-time" dateTime={generatedAt} title={`${day} ${time} UTC`}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+      <span aria-hidden="true">{m.insights.updatedAt(formatUtcDay(day, locale, basisDate), time.slice(0, 5))}</span>
+      <span className="sr-only">{m.insights.updatedAt(day, time)}</span>
+    </time>
+  )
 }
 
 function formatKpiValue(raw: string | null, kind: KpiCardSpec['kind']): string {
@@ -36,6 +69,7 @@ function deltaTone(delta: number | null): 'up' | 'down' | 'flat' {
 
 export const KpiSection = memo(function KpiSection({
   overview,
+  generatedAt,
   loading,
   error,
   onRetry,
@@ -52,14 +86,21 @@ export const KpiSection = memo(function KpiSection({
   ], [kpis, m.insights])
 
   const animationKey = overview ? `overview:${overview.generated_at}` : 'overview:empty'
-  const basisLabel = kpis.yesterdayDate
-    ? m.insights.kpiBasisYesterday(kpis.yesterdayDate)
-    : m.insights.kpiBasisEmpty
+  const basisDate = cards.some(({ metric }) => metric.yesterdayRaw !== null) ? kpis.yesterdayDate : null
+  const comparisonDate = cards.some(({ metric }) => metric.delta !== null) ? kpis.dayBeforeDate : null
 
   return (
     <section className="insights-kpi-section" aria-label={m.insights.kpiSectionAria}>
       <div className="insights-kpi-meta">
-        <span className="insights-kpi-basis">{basisLabel}</span>
+        <div className="insights-kpi-basis">
+          {basisDate ? (
+            <time dateTime={basisDate}>{m.insights.kpiDate(formatUtcDay(basisDate, locale))}</time>
+          ) : m.insights.kpiBasisEmpty}
+          {comparisonDate && (
+            <span>{m.insights.kpiComparison(formatUtcDay(comparisonDate, locale, basisDate))}</span>
+          )}
+        </div>
+        {generatedAt && <UpdatedTime generatedAt={generatedAt} basisDate={basisDate} />}
       </div>
 
       {error && !overview ? (

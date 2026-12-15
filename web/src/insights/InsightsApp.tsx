@@ -189,8 +189,6 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
     setSelectedModel(null)
   }, [])
 
-  const latestGeneratedAt = modelsResult.data?.generated_at ?? overviewResult.data?.generated_at ?? null
-  const updatedTime = latestGeneratedAt ? latestGeneratedAt.slice(0, 19).replace('T', ' ') : null
   const isSwitching = Boolean(
     modelsResult.loading
     && modelsResult.data
@@ -202,7 +200,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
 
   const granularityLabels: Record<InsightsGranularity, string> = {
     day: m.insights.range30d,
-    week: m.insights.rangeAll,
+    week: m.insights.range52w,
   }
 
   return (
@@ -262,15 +260,12 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
                 </button>
               ))}
             </fieldset>
-
-            {updatedTime && (
-              <span className="insights-updated-chip">{m.insights.updatedAt(updatedTime)}</span>
-            )}
           </div>
         </section>
 
         <KpiSection
           overview={overviewResult.data}
+          generatedAt={modelsResult.data?.generated_at ?? overviewResult.data?.generated_at ?? null}
           loading={overviewResult.loading}
           error={overviewResult.error}
           onRetry={overviewResult.retry}
