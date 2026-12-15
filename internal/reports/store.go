@@ -22,6 +22,9 @@ type Store struct {
 	writer   *sql.DB
 	registry func() *models.Registry
 	now      func() time.Time
+
+	// OnUnmatched 在新快照提交后接收未命中的名称。写队列内仅做内存收集，不做文件 I/O。
+	OnUnmatched func([]string)
 }
 
 func NewStore(writer *sql.DB, registry *models.Registry, now func() time.Time) *Store {
@@ -123,7 +126,7 @@ func (s *Store) applyOnce(ctx context.Context, conn *sql.Conn, writerID int64, d
 	if registry == nil {
 		return 0, errors.New("model registry unavailable")
 	}
-	rows, err := prepared.Aggregate(registry)
+	rows, unmatched, err := prepared.aggregate(registry)
 	if err != nil {
 		return 0, err
 	}
@@ -166,6 +169,9 @@ func (s *Store) applyOnce(ctx context.Context, conn *sql.Conn, writerID int64, d
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit report: %w", err)
+	}
+	if len(unmatched) > 0 && s.OnUnmatched != nil {
+		s.OnUnmatched(unmatched)
 	}
 	return prepared.revision, nil
 }

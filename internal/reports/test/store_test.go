@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -115,6 +116,45 @@ func TestAtomicReplacementDiffsAndEmptySnapshots(t *testing.T) {
 	}
 	if scalar(t, db.Reader, `SELECT COUNT(*) FROM daily_stats WHERE day=? AND client_id=?`, day, client) != 0 {
 		t.Fatal("empty items created total")
+	}
+}
+
+func TestReportCollectsOnlyCommittedUnmatchedNames(t *testing.T) {
+	db := reportDB(t)
+	registry := reportRegistry(t, db, `{"model_name":"alpha","alias":["alias"]}`)
+	client := createReportClient(t, db)
+	store := reports.NewStore(db.Writer, registry, func() time.Time { return instant("2026-11-01T12:00:00Z") })
+	var batches [][]string
+	store.OnUnmatched = func(names []string) { batches = append(batches, names) }
+	apply := func(snapshot reports.Prepared) error {
+		_, err := store.Apply(t.Context(), client, "2026-11-01", snapshot)
+		return err
+	}
+	first := prepared(t, 1, usage("vendor/ALIAS-high", 10, 1, 2), usage("route/beta-1214", 5, 1, 1),
+		usage("bad\nname", 1, 1, 1), usage("vendor/", 1, 1, 1))
+	if err := apply(first); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, db.Reader, `SELECT total_tokens FROM daily_stats WHERE model_id=0`); got != 10 {
+		t.Fatalf("unmatched usage affected total: %d", got)
+	}
+	if err := apply(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(prepared(t, 1, usage("conflict", 2, 1, 1))); err == nil {
+		t.Fatal("expected revision conflict")
+	}
+	if err := apply(prepared(t, 2, usage("unknown-only", 2, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`CREATE TRIGGER fail BEFORE UPDATE ON daily_reports BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(prepared(t, 3, usage("rolled-back", 2, 1, 1))); err == nil {
+		t.Fatal("expected injected failure")
+	}
+	if len(batches) != 2 || !slices.Equal(batches[0], []string{"beta-1214"}) || !slices.Equal(batches[1], []string{"unknown-only"}) {
+		t.Fatalf("unexpected unmatched batches: %q", batches)
 	}
 }
 

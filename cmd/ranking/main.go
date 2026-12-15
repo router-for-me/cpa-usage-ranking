@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -122,7 +123,8 @@ func run(logger *slog.Logger) (err error) {
 		modelManager.Close()
 		return err
 	}
-	reportWriter, err = reports.NewWriter(reports.NewStoreWithRegistry(db.Writer, modelManager.Registry, nil), cfg.ReportWriter)
+	reportStore := reports.NewStoreWithRegistry(db.Writer, modelManager.Registry, nil)
+	reportWriter, err = reports.NewWriter(reportStore, cfg.ReportWriter)
 	if err != nil {
 		modelManager.Close()
 		return err
@@ -278,19 +280,23 @@ func run(logger *slog.Logger) (err error) {
 		return fmt.Errorf("listen HTTP: %w", err)
 	}
 	modelsCtx, stopModels := context.WithCancel(context.Background())
+	var modelWorkers sync.WaitGroup
 	// 初始化和监听均成功后才清理上次记录；清理失败不影响接收上报。
 	if err := models.CleanupTempFiles(cfg.SQLitePath, cfg.ModelsPath, cfg.AdminConfigFile); err != nil {
 		logger.Warn("clean up model temporary files", "error", err)
 	}
-	modelsDone := make(chan struct{})
-	go func() {
-		defer close(modelsDone)
-		modelManager.Run(modelsCtx)
-	}()
+	unmatched, initErr := models.NewUnmatched(cfg.SQLitePath, cfg.ModelsPath, cfg.AdminConfigFile)
+	if initErr != nil {
+		logger.Warn("unmatched model collection disabled", "error", initErr)
+	} else {
+		reportStore.OnUnmatched = unmatched.Record
+		modelWorkers.Go(func() { unmatched.Run(modelsCtx, modelManager.Registry, logger) })
+	}
+	modelWorkers.Go(func() { modelManager.Run(modelsCtx) })
 	// 后台模型刷新与单飞拉取必须在关闭 reportWriter 之前取消并等待退出。
 	defer func() {
 		stopModels()
-		<-modelsDone
+		modelWorkers.Wait()
 		modelManager.Close()
 	}()
 	logger.Info("http listener opened", "address", listener.Addr().String())
