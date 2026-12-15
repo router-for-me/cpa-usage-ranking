@@ -278,6 +278,10 @@ func run(logger *slog.Logger) (err error) {
 		return fmt.Errorf("listen HTTP: %w", err)
 	}
 	modelsCtx, stopModels := context.WithCancel(context.Background())
+	// 初始化和监听均成功后才清理上次记录；清理失败不影响接收上报。
+	if err := models.CleanupTempFiles(cfg.SQLitePath, cfg.ModelsPath, cfg.AdminConfigFile); err != nil {
+		logger.Warn("clean up model temporary files", "error", err)
+	}
 	modelsDone := make(chan struct{})
 	go func() {
 		defer close(modelsDone)

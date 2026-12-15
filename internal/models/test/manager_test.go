@@ -32,6 +32,36 @@ func writeCatalogFile(t *testing.T, path, content string) {
 	}
 }
 
+func TestCleanupTempFilesOnlyRemovesModelWriteLeftovers(t *testing.T) {
+	dir := t.TempDir()
+	path := func(name string) string { return filepath.Join(dir, name) }
+	db, config := path(".models-1.tmp"), path(".models-2.tmp")
+	keep := []string{db, config, path("models.json"), path(".models-backup.tmp"), path("other.tmp")}
+	for _, file := range keep {
+		writeCatalogFile(t, file, "keep")
+	}
+	if err := os.Mkdir(path(".models-3.tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("models.json", path(".models-4.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	writeCatalogFile(t, path(".models-123456789.tmp"), "partial")
+	for range 2 {
+		if err := models.CleanupTempFiles(db, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Lstat(path(".models-123456789.tmp")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("leftover not removed: %v", err)
+	}
+	for _, file := range append(keep, path(".models-3.tmp"), path(".models-4.tmp")) {
+		if _, err := os.Lstat(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestValidateRemoteURLAndPersistPath(t *testing.T) {
 	for _, valid := range []string{
 		"https://raw.githubusercontent.com/router-for-me/cpa-usage-ranking/main/config/models.json",

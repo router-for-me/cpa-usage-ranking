@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -686,6 +688,33 @@ func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
 		return nil, fmt.Errorf("file exceeds %d bytes", maxBytes)
 	}
 	return data, nil
+}
+
+// 只匹配下方 os.CreateTemp 生成的数字后缀，不清理用户的 .models-backup.tmp 等文件。
+var modelTempName = regexp.MustCompile(`^\.models-[0-9]+\.tmp$`)
+
+// CleanupTempFiles 在模型目录刷新和清单写入任务启动前，清理上一次运行意外中断的临时文件。
+func CleanupTempFiles(sqlitePath string, configPaths ...string) error {
+	dir := filepath.Dir(sqlitePath)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	protected := append([]string{sqlitePath, PersistPath(sqlitePath)}, configPaths...)
+	var failures error
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !modelTempName.MatchString(entry.Name()) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if slices.ContainsFunc(protected, func(other string) bool { return sameOrIdenticalFile(path, other) }) {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = errors.Join(failures, err)
+		}
+	}
+	return failures
 }
 
 func writeFileAtomic(path string, data []byte) error {
