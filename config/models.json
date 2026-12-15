@@ -1634,6 +1634,7 @@
       "model_name": "gpt-6.3-astra",
       "alias": [
         "gpt-6-3-astra",
+        "gpt-6.3-astra-pro",
         "openai.gpt-6.3-astra",
         "global.openai.gpt-6.3-astra",
         "us.openai.gpt-6.3-astra"

@@ -25,11 +25,12 @@
     "2026-12-08: price GLM-5.4 after Z.ai opened its pay-as-you-go Model API on 2026-12-02. The official Z.ai pricing page lists $1.40 input / $0.26 cached input / $4.40 output per 1M tokens, the same as GLM-5.3; the limited-time free cached-input storage is promotional and stays excluded, so cache_write remains unknown as for the other GLM models. No other shipped model was re-priced in this change.",
     "2026-12-09: add StepFun Step 5 at the official international rate of $1.00 input / $0.10 cached input / $2.70 output per 1M tokens. The uncached input rate includes cache writes, matching the published Step 5 and Step 5 Preview pricing table.",
     "2026-12-11: add muse-ember-1.1 (Meta Muse Ember 1.1, released 2026-12-08) at the first-party Meta Model API Standard mode list rate of $0.07 input / $0.35 output / $0.002 cached input per 1M tokens at any context length (no long-context premium, no cache_write rate). The launch promotional $0 rate through 2026-12-15 PT (reflected in LiteLLM's temporary 0 rate and OpenRouter's :free listing) is excluded per the catalog price policy; models.dev meta provider and LiteLLM scheduled_pricing agree with the vendor page. No other shipped model was re-priced in this change.",
-    "2026-12-15: add GPT-6.3 Astra, MiniMax-M4-Highspeed and Qwen4-35B-A3B at official standard USD rates. Add the DeepSeek-V4.1-Flash-1214 snapshot as aliases of deepseek-v4.1-flash; DeepSeek's December 14 update keeps the same API route and prices."
+    "2026-12-15: add gpt-6.3-astra (OpenAI GPT-6.3 Astra, released 2026-12-11) at the first-party OpenAI standard short-context (<=272K) list rate of $8 input / $40 output / $0.40 cached input / $10 cache write (30m TTL) per 1M tokens, with Fast mode mapped to priority at $16 / $80 / $0.80 / $20 per 1M tokens (same rate card as gpt-6.2-astra). OpenAI pricing docs, models.dev openai provider, LiteLLM, and OpenRouter agree on the rates; restricted industry SKU gpt-6.3-astra-healthcare remains excluded per the catalog policy. No other shipped model was re-priced in this change.",
+    "2026-12-15: add MiniMax-M4-Highspeed and Qwen4-35B-A3B at official standard USD rates. Map us.openai.gpt-6.3-astra to gpt-6.3-astra and the DeepSeek-V4.1-Flash-1214 snapshot to deepseek-v4.1-flash. DeepSeek's December 14 update keeps the same API route and prices."
   ],
   "counts": {
     "models": 146,
-    "aliases": 426,
+    "aliases": 427,
     "models_with_official_prices": 142,
     "models_with_reference_fallback_prices": 4,
     "models_with_all_prices_unknown": 0,
@@ -3336,6 +3337,7 @@
       "source_keys": [
         "gpt-6.3-astra",
         "gpt-6-3-astra",
+        "gpt-6.3-astra-pro",
         "openai.gpt-6.3-astra",
         "global.openai.gpt-6.3-astra",
         "us.openai.gpt-6.3-astra"
@@ -3343,8 +3345,11 @@
       "official_url": "https://developers.openai.com/api/docs/pricing",
       "reference_url": null,
       "official_id_urls": [
+        "https://developers.openai.com/api/docs/models",
         "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-        "https://models.dev/api.json"
+        "https://models.dev/api.json",
+        "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
+        "https://openrouter.ai/api/v1/models"
       ],
       "source_prices": {
         "default": {
