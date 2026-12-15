@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { SpotlightCard } from '../../components/KineticPrimitives'
-import { exactMetric } from '../../formatMetrics'
+import { exactMetric, formatCount } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { InsightsGranularity, ModelsResponse } from '../api'
 import { TokenProfileChart } from '../charts/TokenProfileChart'
@@ -137,7 +137,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
 
   const profileData = useMemo(() => deriveTokenProfile(models), [models])
   const savings = useMemo(() => deriveCacheSavingsSummary(models), [models])
-  const { comparison } = savings
+  const { usage } = savings
 
   const dataGranularity = models?.granularity ?? granularity
   const inProgressLabel = dataGranularity === 'week'
@@ -224,7 +224,9 @@ export const TokenProfileSection = memo(function TokenProfileSection({
       >
         <div className="insights-panel-head insights-panel-head--compact">
           <div className="insights-panel-copy">
-            <h2 id="insights-savings-title">{m.insights.savingsTitle}</h2>
+            <h2 id="insights-savings-title">
+              {m.insights.savingsTitle} <small>{m.insights.savingsEstimate}</small>
+            </h2>
           </div>
         </div>
 
@@ -248,33 +250,38 @@ export const TokenProfileSection = memo(function TokenProfileSection({
                   </strong>
                   {missingNote !== null && <SavingsMissingHint note={missingNote} />}
                 </div>
-                {comparison ? (
-                  <dl className="insights-savings-costs">
-                    <dt>{m.insights.savingsBefore}</dt>
-                    <dd>{wrappableAmount(comparison.beforeSavings)}</dd>
-                    <dt>{m.insights.savingsCost}</dt>
-                    <dd>{wrappableAmount(comparison.estimatedCost)}</dd>
+                {usage && (
+                  <dl className="insights-savings-tokens">
+                    <dt>{m.insights.savingsReadTokens}</dt>
+                    <dd title={exactMetric(usage.cacheReadTokens, 'count', locale)}>
+                      {formatCount(usage.cacheReadTokens)}
+                    </dd>
+                    <dt>{m.insights.savingsTotalTokens}</dt>
+                    <dd title={exactMetric(usage.totalTokens, 'count', locale)}>
+                      {formatCount(usage.totalTokens)}
+                    </dd>
                   </dl>
-                ) : (
-                  <p className="insights-savings-empty-detail">{m.insights.savingsEmptyDetail}</p>
                 )}
               </div>
-              {comparison && (
-                <dl className="insights-savings-rate">
-                  <dt>{m.insights.savingsRate}</dt>
+              {usage && (
+                <dl className="insights-savings-share">
+                  <dt>{m.insights.savingsReadShare}</dt>
                   <dd>
                     <svg viewBox="0 0 72 72" fill="none" strokeWidth="5.5" aria-hidden="true">
                       <circle cx="36" cy="36" r="32" stroke="var(--surface-soft)" />
                       <circle
                         cx="36" cy="36" r="32" stroke="var(--success)"
-                        pathLength="100" strokeDasharray={`${comparison.ratePercent} 100`}
+                        pathLength="100" strokeDasharray={`${usage.readSharePercent} 100`}
                       />
                     </svg>
-                    {formatSharePercent(comparison.ratePercent)}
+                    {formatSharePercent(usage.readSharePercent)}
                   </dd>
                 </dl>
               )}
             </div>
+            {savings.totalRaw === null && (
+              <p className="insights-savings-empty-detail">{m.insights.savingsEmptyDetail}</p>
+            )}
 
             {savings.topSavers.length > 0 && (
               <div className="insights-top-savers">

@@ -544,20 +544,19 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     const savingsCard = profileSection.querySelector('.insights-savings-card') as HTMLElement
     expect(within(savingsCard).getByText('Top savers')).toBeVisible()
-    // 只有 alpha 同时具有花费和缓存价格：节省率为 1.50 / 61.50，与它贡献的 100% 份额无关。
-    expect(within(savingsCard).getByText('Before savings')).toBeVisible()
-    expect(within(savingsCard).getByText('$61.50')).toBeVisible()
-    expect(within(savingsCard).getByText('Est. cost')).toBeVisible()
-    expect(within(savingsCard).getByText('$60.00')).toBeVisible()
-    expect(within(savingsCard).getByText('Savings rate')).toBeVisible()
-    expect(within(savingsCard).getByText('2.4%')).toBeVisible()
+    // 含缺价模型的本期完整日：读取占比 280 K / 1 M，不是输入命中率 40% 或 alpha 的节省贡献率 100%。
+    expect(within(savingsCard).getByText('Cache Read Tokens')).toBeVisible()
+    expect(within(savingsCard).getByText('280.00 K')).toHaveAttribute('title', '280,000')
+    expect(within(savingsCard).getByText('Total Tokens')).toBeVisible()
+    expect(within(savingsCard).getByText('1.00 M')).toHaveAttribute('title', '1,000,000')
+    expect(within(savingsCard).getByText('Read / Total')).toBeVisible()
+    expect(within(savingsCard).getByText('28.0%')).toBeVisible()
+    expect(within(savingsCard).queryByText(/Before savings|Est\. cost|Savings rate/)).not.toBeInTheDocument()
     // 条目较少时保持紧凑，不拉开行间距。
     expect(savingsCard.querySelector('.insights-top-savers-list')).not.toHaveClass('insights-top-savers-list--spread')
     // 「花费按当前目录估算」只在排行表右上角保留一处。
     expect(within(savingsCard).queryByText('Costs estimated from current catalog')).not.toBeInTheDocument()
-    // 底部三行已删除。
     expect(within(savingsCard).queryByText('Period cache hit rate')).not.toBeInTheDocument()
-    expect(within(savingsCard).queryByText('Cache read tokens')).not.toBeInTheDocument()
     expect(within(savingsCard).queryByText(/models priced/)).not.toBeInTheDocument()
     // 仅有 1 个模型有正向节省，展示 1 行且无点击按钮。
     const saverItems = within(savingsCard).getAllByRole('listitem')
@@ -570,11 +569,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     expect(savingsCard.querySelector('.insights-savings-note')).toBeNull()
     const missingHintBtn = within(savingsCard).getByRole('button', {
-      name: 'Excludes 2 models missing cache pricing',
+      name: 'Savings exclude 2 models missing cache pricing',
     })
     expect(missingHintBtn).toHaveAttribute('aria-expanded', 'false')
     expect(within(savingsCard).getByRole('tooltip')).toHaveTextContent(
-      'Excludes 2 models missing cache pricing',
+      'Savings exclude 2 models missing cache pricing',
     )
 
     // ④ 本期份额：中心显示完整日总量（1.00 M，不含今日的 100 K）。
@@ -909,17 +908,17 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getByText('平均每次请求 Tokens：10.00 K')).toBeInTheDocument()
     expect(screen.getByText('输出 / 输入：42.9%')).toBeInTheDocument()
     expect(screen.getByText('推理占输出：33.3%')).toBeInTheDocument()
-    const zhSavings = screen.getByRole('heading', { name: '缓存节省' }).closest('.insights-savings-card') as HTMLElement
-    expect(within(zhSavings).getByText('折扣前')).toBeVisible()
-    expect(within(zhSavings).getByText('估算花费')).toBeVisible()
-    expect(within(zhSavings).getByText('节省率')).toBeVisible()
-    expect(within(zhSavings).getByText('2.4%')).toBeVisible()
+    const zhSavings = screen.getByRole('heading', { name: /缓存读取节省\s*（估算）/ }).closest('.insights-savings-card') as HTMLElement
+    expect(within(zhSavings).getByText('缓存读取 Tokens')).toBeVisible()
+    expect(within(zhSavings).getByText('总 Tokens')).toBeVisible()
+    expect(within(zhSavings).getByText('读取占总量')).toBeVisible()
+    expect(within(zhSavings).getByText('28.0%')).toBeVisible()
+    expect(within(zhSavings).queryByText(/折扣前|估算花费|节省率/)).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '省得最多的模型' })).toBeVisible()
     expect(screen.queryByText('本期缓存命中率')).not.toBeInTheDocument()
-    expect(screen.queryByText('缓存读 Tokens')).not.toBeInTheDocument()
     expect(screen.queryByText(/已计价/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '不含 2 个缺少缓存价格的模型' })).toBeVisible()
-    expect(screen.getByRole('tooltip')).toHaveTextContent('不含 2 个缺少缓存价格的模型')
+    expect(screen.getByRole('button', { name: '节省金额不含 2 个缺少缓存价格的模型' })).toBeVisible()
+    expect(screen.getByRole('tooltip')).toHaveTextContent('节省金额不含 2 个缺少缓存价格的模型')
 
     const allButton = screen.getByRole('button', { name: '全部' })
     fireEvent.pointerEnter(allButton)
@@ -1403,25 +1402,24 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(labelCb({ dataIndex: 2 })).toContain('(<0.1%)')
   })
 
-  it('keeps grouped savings amounts intact and updates the comparison when the period changes', () => {
+  it('keeps grouped savings amounts intact and updates the read share when the period changes', () => {
     const day = makeModelsFixture('day')
-    day.models[0].cost = '400000.00'
     day.models[0].cache_savings = '1000000.00'
-    day.models[1].cost = '0.01'
     day.models[1].cache_savings = '200000.03'
     const state = { loading: false, error: null, onRetry: vi.fn() }
     const { rerender } = render(<TokenProfileSection models={day} granularity="day" {...state} />)
     expect(screen.getByText('$1,200,000.03')).toHaveAttribute('title', '$1,200,000.03 USD')
-    expect(screen.getByText('$1,600,000.04')).toBeVisible()
-    expect(screen.getByText('$400,000.01')).toBeVisible()
-    expect(screen.getByText('75.0%')).toBeVisible()
+    expect(screen.getByText('28.0%')).toBeVisible()
 
     const week = makeModelsFixture('week')
-    week.models[0].cache_savings = '0.01'
+    week.models = [{
+      ...week.models[0],
+      current: makeSummary({ total_tokens: '100000', input_tokens: '60000', cache_read_tokens: '1', cache_write_tokens: '20000' }),
+    }]
     rerender(<TokenProfileSection models={week} granularity="week" {...state} />)
-    expect(screen.getByText('$60.01')).toBeVisible()
+    expect(screen.getByText('100.00 K')).toHaveAttribute('title', '100,000')
     expect(screen.getByText('<0.1%')).toBeVisible()
-    expect(screen.queryByText('75.0%')).not.toBeInTheDocument()
+    expect(screen.queryByText('28.0%')).not.toBeInTheDocument()
   })
 
   it('shows dash with hint dot when all models lack cache pricing, and omits the dot when all models are priced', async () => {
@@ -1441,18 +1439,19 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     }))
 
     const { unmount } = renderInsights()
-    const savingsCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
+    const savingsCard = screen.getByRole('heading', { name: 'Cache Read Savings (est.)' }).closest('.insights-savings-card') as HTMLElement
     expect(await within(savingsCard).findByText('—')).toBeVisible()
-    expect(within(savingsCard).getByText('No cache savings recorded in this window.')).toBeVisible()
-    expect(within(savingsCard).queryByText('Savings rate')).not.toBeInTheDocument()
-    expect(within(savingsCard).queryByText('Before savings')).not.toBeInTheDocument()
+    expect(within(savingsCard).getByText('No savings estimate to show for this period.')).toBeVisible()
+    expect(within(savingsCard).getByText('280.00 K')).toBeVisible()
+    expect(within(savingsCard).getByText('1.00 M')).toBeVisible()
+    expect(within(savingsCard).getByText('28.0%')).toBeVisible()
     expect(within(savingsCard).queryByRole('heading', { name: 'Top savers' })).not.toBeInTheDocument()
     expect(within(savingsCard).queryByRole('listitem')).not.toBeInTheDocument()
     const hintBtn = within(savingsCard).getByRole('button', {
-      name: 'Excludes 3 models missing cache pricing',
+      name: 'Savings exclude 3 models missing cache pricing',
     })
     const tooltip = within(savingsCard).getByRole('tooltip')
-    expect(tooltip).toHaveTextContent('Excludes 3 models missing cache pricing')
+    expect(tooltip).toHaveTextContent('Savings exclude 3 models missing cache pricing')
     expect(tooltip).not.toHaveClass('is-open')
 
     // 点击/触屏轻点小圆点展开说明，按 Esc 收起。
@@ -1472,14 +1471,16 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       { model: 'model-s1', ...makeColumnar(4) },
       { model: 'model-s2', ...makeColumnar(4) },
     ]
+    const usage = (total: string, read: string) =>
+      makeSummary({ total_tokens: total, input_tokens: total, cache_read_tokens: read })
     manyPricedFixture.models = [
-      { model: 'model-s2', current: makeSummary({ total_tokens: '100' }), previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '80.00' },
-      { model: 'model-s1', current: makeSummary({ total_tokens: '200' }), previous: null, first_seen: '2026-11-30', cost: '20.00', cache_savings: '50.00' },
-      { model: 'model-s3', current: makeSummary({ total_tokens: '80' }), previous: null, first_seen: '2026-11-30', cost: '8.00', cache_savings: '40.00' },
-      { model: 'model-s4', current: makeSummary({ total_tokens: '60' }), previous: null, first_seen: '2026-11-30', cost: '6.00', cache_savings: '15.00' },
-      { model: 'model-s5', current: makeSummary({ total_tokens: '40' }), previous: null, first_seen: '2026-11-30', cost: '4.00', cache_savings: '10.00' },
-      { model: 'model-s6', current: makeSummary({ total_tokens: '20' }), previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
-      { model: 'model-zero', current: makeSummary({ total_tokens: '10' }), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
+      { model: 'model-s2', current: usage('100', '60'), previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '80.00' },
+      { model: 'model-s1', current: usage('200', '120'), previous: null, first_seen: '2026-11-30', cost: '20.00', cache_savings: '50.00' },
+      { model: 'model-s3', current: usage('80', '40'), previous: null, first_seen: '2026-11-30', cost: '8.00', cache_savings: '40.00' },
+      { model: 'model-s4', current: usage('60', '30'), previous: null, first_seen: '2026-11-30', cost: '6.00', cache_savings: '15.00' },
+      { model: 'model-s5', current: usage('40', '20'), previous: null, first_seen: '2026-11-30', cost: '4.00', cache_savings: '10.00' },
+      { model: 'model-s6', current: usage('20', '10'), previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
+      { model: 'model-zero', current: usage('10', '0'), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
     ]
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)
@@ -1493,11 +1494,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     }))
 
     renderInsights()
-    const pricedCard = screen.getByRole('heading', { name: 'Cache Savings' }).closest('.insights-savings-card') as HTMLElement
+    const pricedCard = screen.getByRole('heading', { name: 'Cache Read Savings (est.)' }).closest('.insights-savings-card') as HTMLElement
     expect(await within(pricedCard).findByText('$200.00')).toHaveAttribute('title', '$200.00 USD')
-    expect(within(pricedCard).getByText('$251.00')).toBeVisible()
-    expect(within(pricedCard).getByText('$51.00')).toBeVisible()
-    expect(within(pricedCard).getByText('79.7%')).toBeVisible()
+    expect(within(pricedCard).getByText('280')).toBeVisible()
+    expect(within(pricedCard).getByText('510')).toBeVisible()
+    expect(within(pricedCard).getByText('54.9%')).toBeVisible()
     expect(within(pricedCard).queryByRole('tooltip')).not.toBeInTheDocument()
     expect(pricedCard.querySelector('.insights-savings-hint-btn')).toBeNull()
 
@@ -1548,7 +1549,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const rankingSection = screen.getByRole('heading', { name: 'Model Rankings' }).closest('.insights-ranking-card') as HTMLElement
 
     expect(within(chartsGrid).getByRole('heading', { name: 'Period Share' })).toBeVisible()
-    expect(within(profileSection).getByRole('heading', { name: 'Cache Savings' })).toBeVisible()
+    expect(within(profileSection).getByRole('heading', { name: 'Cache Read Savings (est.)' })).toBeVisible()
     expect(Array.from(main.children)).toEqual([
       masthead,
       kpiSection,
@@ -1561,7 +1562,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     ).toBeTruthy()
 
     const hintBtn = within(profileSection).getByRole('button', {
-      name: 'Excludes 2 models missing cache pricing',
+      name: 'Savings exclude 2 models missing cache pricing',
     })
     expect(
       hintBtn.compareDocumentPosition(rankingTable) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -1585,10 +1586,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     }))
 
     renderInsights()
-    const savingsHeading = await screen.findByRole('heading', { name: 'Cache Savings' })
+    const savingsHeading = await screen.findByRole('heading', { name: 'Cache Read Savings (est.)' })
     const savingsCard = savingsHeading.closest('.insights-savings-card') as HTMLElement
     const hintBtn = await within(savingsCard).findByRole('button', {
-      name: 'Excludes 2 models missing cache pricing',
+      name: 'Savings exclude 2 models missing cache pricing',
     })
     const tooltip = within(savingsCard).getByRole('tooltip')
 

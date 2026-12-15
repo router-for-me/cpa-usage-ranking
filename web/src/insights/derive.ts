@@ -751,10 +751,11 @@ export interface CacheSavingsSummary {
   totalRaw: string | null
   /** 按花费格式舍入并格式化后的展示文本；全部算不了或无任何节省时为 '—'。 */
   formatted: string
-  comparison: {
-    beforeSavings: string
-    estimatedCost: string
-    ratePercent: number
+  /** 本期完整日的全部模型用量，不按缓存定价筛选。 */
+  usage: {
+    cacheReadTokens: string
+    totalTokens: string
+    readSharePercent: number
   } | null
   pricedCount: number
   missingCount: number
@@ -1094,7 +1095,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     return {
       totalRaw: null,
       formatted: '—',
-      comparison: null,
+      usage: null,
       pricedCount: 0,
       missingCount: 0,
       topSavers: [],
@@ -1111,17 +1112,19 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
   }> = []
   let missingCount = 0
   let totalPricedCents = 0n
-  let costCents = 0n
+  let cacheReadTokens = 0n
+  let totalTokens = 0n
 
-  // 节省与花费必须覆盖同一批模型，包括节省为零或负数的模型，不能用全站花费或仅取前五名。
   for (const item of models.models) {
+    // 使用完整日汇总而非含今天的时间桶。总量已含缓存写入，读取占比只以缓存读取为分子。
+    cacheReadTokens += parseBigInt(item.current.cache_read_tokens) ?? 0n
+    totalTokens += parseBigInt(item.current.total_tokens) ?? 0n
+
     const parsed = parseSignedDecimal(item.cache_savings)
-    const cost = parseCurrencyCents(item.cost)
-    if (parsed === null || cost === null) {
+    if (parsed === null) {
       missingCount += 1
       continue
     }
-    costCents += cost
     parsedSavings.push(parsed)
     const cents = exactDecimalToSignedCents(parsed)
     totalPricedCents += cents
@@ -1134,17 +1137,11 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     }
   }
 
-  if (parsedSavings.length === 0) {
-    return {
-      totalRaw: null,
-      formatted: '—',
-      comparison: null,
-      pricedCount: 0,
-      missingCount,
-      topSavers: [],
-      hasModels: true,
-    }
-  }
+  const usage = totalTokens > 0n ? {
+    cacheReadTokens: cacheReadTokens.toString(),
+    totalTokens: totalTokens.toString(),
+    readSharePercent: computeExactRatioPercent(cacheReadTokens, totalTokens),
+  } : null
 
   let maxScale = 2
   for (const dec of parsedSavings) {
@@ -1157,12 +1154,12 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     sum += shift === 0 ? dec.value : dec.value * (10n ** BigInt(shift))
   }
 
-  // 全部可计价模型没有任何正向节省时，走空态（显示「—」，不展示列表）。
+  // 缺价或没有正向节省时，金额和榜单走空态，但仍展示上报的用量。
   if (sum <= 0n) {
     return {
       totalRaw: null,
       formatted: '—',
-      comparison: null,
+      usage,
       pricedCount: parsedSavings.length,
       missingCount,
       topSavers: [],
@@ -1177,9 +1174,6 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
     frac = frac.slice(0, -1)
   }
   const totalRaw = `${whole.toString()}.${frac}`
-  // 将缓存读取还原为普通输入计价。先对齐精度再相加，只在展示美元时舍入到美分。
-  const beforeSavings = costCents * (factor / 100n) + sum
-  const beforeCents = exactDecimalToSignedCents({ value: beforeSavings, scale: maxScale })
 
   positiveCandidates.sort((a, b) => {
     if (a.cents !== b.cents) return b.cents > a.cents ? 1 : -1
@@ -1200,11 +1194,7 @@ export function deriveCacheSavingsSummary(models: ModelsResponse | null): CacheS
   return {
     totalRaw,
     formatted: formatSignedCurrency(totalRaw),
-    comparison: {
-      beforeSavings: formatCurrency(formatCentsToDecimal(beforeCents)),
-      estimatedCost: formatCurrency(formatCentsToDecimal(costCents)),
-      ratePercent: computeExactRatioPercent(sum, beforeSavings),
-    },
+    usage,
     pricedCount: parsedSavings.length,
     missingCount,
     topSavers,

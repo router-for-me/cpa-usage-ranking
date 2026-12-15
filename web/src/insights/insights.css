@@ -982,7 +982,7 @@
   min-height: 180px;
 }
 
-/* ⑥ Token Profile + Cache Savings */
+/* ⑥ Token Profile + Cache Read Savings */
 .insights-composition-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
@@ -1075,6 +1075,13 @@
   flex-shrink: 0;
 }
 
+.insights-savings-card h2 small {
+  font-size: 12px;
+  font-weight: 540;
+  letter-spacing: normal;
+  color: var(--muted);
+}
+
 .insights-savings-body {
   container-type: inline-size;
   gap: 14px;
@@ -1115,7 +1122,7 @@
   color: var(--subtle);
 }
 
-.insights-savings-costs {
+.insights-savings-tokens {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 2px 10px;
@@ -1127,27 +1134,26 @@
   color: var(--muted);
 }
 
-.insights-savings-costs dd {
+.insights-savings-tokens dd {
   margin: 0;
   color: var(--ink);
   font-weight: 580;
   text-align: right;
-  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
-@container (min-width: 440px) {
-  .insights-savings-costs {
+@container (min-width: 400px) {
+  .insights-savings-tokens {
     grid-template-columns: repeat(2, max-content minmax(0, auto));
     column-gap: 5px;
   }
 
-  .insights-savings-costs dt:nth-of-type(2) {
+  .insights-savings-tokens dt:nth-of-type(2) {
     margin-left: 10px;
   }
 }
 
-.insights-savings-rate {
+.insights-savings-share {
   display: flex;
   flex: none;
   flex-direction: column-reverse;
@@ -1159,7 +1165,7 @@
   color: var(--muted);
 }
 
-.insights-savings-rate dd {
+.insights-savings-share dd {
   position: relative;
   display: grid;
   place-items: center;
@@ -1172,7 +1178,7 @@
   color: var(--ink);
 }
 
-.insights-savings-rate svg {
+.insights-savings-share svg {
   position: absolute;
   inset: 0;
   width: 100%;
