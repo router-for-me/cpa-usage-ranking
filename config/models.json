@@ -338,6 +338,10 @@
       "model_name": "deepseek-v4.1-flash",
       "alias": [
         "deepseek-flash",
+        "DeepSeek-V4.1-Flash-1214",
+        "deepseek-v4.1-flash-1214",
+        "deepseek-v4-1-flash-1214",
+        "deepseek-v4.1-flash:1214",
         "deepseek-v4-1-flash-1017",
         "DeepSeek-V4.1-Flash",
         "DeepSeek-V4.1-flash",
@@ -1627,6 +1631,29 @@
       }
     },
     {
+      "model_name": "gpt-6.3-astra",
+      "alias": [
+        "gpt-6-3-astra",
+        "openai.gpt-6.3-astra",
+        "global.openai.gpt-6.3-astra",
+        "us.openai.gpt-6.3-astra"
+      ],
+      "prices": {
+        "default": {
+          "input": "8",
+          "output": "40",
+          "cache_read": "0.4",
+          "cache_write": "10"
+        },
+        "priority": {
+          "input": "16",
+          "output": "80",
+          "cache_read": "0.8",
+          "cache_write": "20"
+        }
+      }
+    },
+    {
       "model_name": "grok-4.20-multi-agent",
       "alias": [
         "grok-4.20-multi-agent-0309",
@@ -2015,6 +2042,20 @@
           "input": "0.8",
           "output": "3.1",
           "cache_read": "0.05",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "MiniMax-M4-Highspeed",
+      "alias": [
+        "minimax-m4-highspeed"
+      ],
+      "prices": {
+        "default": {
+          "input": "1.6",
+          "output": "6.2",
+          "cache_read": "0.1",
           "cache_write": null
         }
       }
@@ -2613,6 +2654,21 @@
           "output": "0.47",
           "cache_read": "0.016",
           "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "qwen4-35b-a3b",
+      "alias": [
+        "Qwen4-35B-A3B",
+        "qwen-4-35b-a3b"
+      ],
+      "prices": {
+        "default": {
+          "input": "0.06",
+          "output": "0.36",
+          "cache_read": "0.003",
+          "cache_write": "0.075"
         }
       }
     },
