@@ -200,7 +200,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
 
   const granularityLabels: Record<InsightsGranularity, string> = {
     day: m.insights.range30d,
-    week: m.insights.rangeAll,
+    week: m.insights.range52w,
   }
 
   return (
