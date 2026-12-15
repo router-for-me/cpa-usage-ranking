@@ -1627,6 +1627,29 @@
       }
     },
     {
+      "model_name": "gpt-6.3-astra",
+      "alias": [
+        "gpt-6-3-astra",
+        "gpt-6.3-astra-pro",
+        "openai.gpt-6.3-astra",
+        "global.openai.gpt-6.3-astra"
+      ],
+      "prices": {
+        "default": {
+          "input": "8",
+          "output": "40",
+          "cache_read": "0.4",
+          "cache_write": "10"
+        },
+        "priority": {
+          "input": "16",
+          "output": "80",
+          "cache_read": "0.8",
+          "cache_write": "20"
+        }
+      }
+    },
+    {
       "model_name": "grok-4.20-multi-agent",
       "alias": [
         "grok-4.20-multi-agent-0309",
