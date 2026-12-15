@@ -2,6 +2,8 @@ package test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -97,16 +99,16 @@ func TestBucketingDayAndWeekMondayStartCrossYearAndLeapYear(t *testing.T) {
 	if got := strVal(resWeek.Total.TotalTokens[52]); got != "900" || !resWeek.Partial[52] || resWeek.Final[52] {
 		t.Fatalf("last week bucket = tokens:%s partial:%v final:%v", got, resWeek.Partial[52], resWeek.Final[52])
 	}
-	// 完整日汇总：50 + 100 + 200 + 300 + 400 = 1050（不含今天的 500），且 week 粒度下 previous 恒为 null。
-	if len(resWeek.Models) != 1 || resWeek.Models[0].Current.TotalTokens != "1050" || resWeek.Models[0].Previous != nil {
-		t.Fatalf("week models summary = %+v, want current=1050 previous=nil", resWeek.Models)
+	// 本期汇总含今天的 500，week 粒度不提供环比。
+	if len(resWeek.Models) != 1 || resWeek.Models[0].Current.TotalTokens != "1550" || resWeek.Models[0].CurrentComplete != nil || resWeek.Models[0].Previous != nil {
+		t.Fatalf("week models summary = %+v, want current=1550 current_complete=previous=nil", resWeek.Models)
 	}
 	dqWeek, _ := insights.ParseModelDetailQuery(url.Values{"granularity": {"week"}})
 	detailWeek, err := snap.BuildModelDetail(alphaID, "model-alpha", dqWeek)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(detailWeek.Starts) != 53 || detailWeek.Current.TotalTokens != "1050" || detailWeek.Previous != nil {
+	if len(detailWeek.Starts) != 53 || detailWeek.Current.TotalTokens != "1550" || detailWeek.CurrentComplete != nil || detailWeek.Previous != nil {
 		t.Fatalf("week model detail = starts:%d current:%s previous:%+v", len(detailWeek.Starts), detailWeek.Current.TotalTokens, detailWeek.Previous)
 	}
 
@@ -131,9 +133,19 @@ func TestBucketingDayAndWeekMondayStartCrossYearAndLeapYear(t *testing.T) {
 	if !resDay.Partial[30] || resDay.Final[30] {
 		t.Fatalf("today must be partial=true final=false, got partial=%v final=%v", resDay.Partial[30], resDay.Final[30])
 	}
-	// 完整日汇总：100 + 200 + 300 + 400 = 1000（不含今天的 500）；data_since=2024-01-01 完整覆盖上一期，previous 非空。
-	if len(resDay.Models) != 1 || resDay.Models[0].Current.TotalTokens != "1000" || resDay.Models[0].Previous == nil || resDay.Models[0].Previous.TotalTokens != "0" {
-		t.Fatalf("complete-day summary = %+v, want current=1000 previous=0", resDay.Models)
+	// data_since 完整覆盖上期，环比仅用本期完整日的 1000，不含今天的 500。
+	if len(resDay.Models) != 1 || resDay.Models[0].Current.TotalTokens != "1500" ||
+		resDay.Models[0].CurrentComplete == nil || resDay.Models[0].CurrentComplete.TotalTokens != "1000" ||
+		resDay.Models[0].Previous == nil || resDay.Models[0].Previous.TotalTokens != "0" {
+		t.Fatalf("day summary = %+v, want current=1500 current_complete=1000 previous=0", resDay.Models)
+	}
+	detailDay, err := snap.BuildModelDetail(alphaID, "model-alpha", insights.ModelDetailQuery{Granularity: insights.GranularityDay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detailDay.Current != resDay.Models[0].Current || detailDay.CurrentComplete == nil || *detailDay.CurrentComplete != *resDay.Models[0].CurrentComplete ||
+		detailDay.Previous == nil || *detailDay.Previous != *resDay.Models[0].Previous {
+		t.Fatalf("day detail mismatch: current=%+v current_complete=%+v previous=%+v", detailDay.Current, detailDay.CurrentComplete, detailDay.Previous)
 	}
 
 	// 3. 周日场景（today = 2026-01-18，本周 7 天，跨度达最大 371 天）：
@@ -195,7 +207,7 @@ func TestBucketingDayAndWeekMondayStartCrossYearAndLeapYear(t *testing.T) {
 	}
 }
 
-func TestTopNConservationRankByAndTopAll(t *testing.T) {
+func TestTopNIncludesTodayAndConservesTotalsAcrossRankings(t *testing.T) {
 	ctx := context.Background()
 	db := openInsightsDB(t, "2026-10-01", "2026-12-01")
 	reg := registerCatalog(t, db, `{
@@ -234,11 +246,11 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 			RequestCount: 50, SuccessCount: 50, TTFTSumMS: 300.125, TTFTSamples: 50, LatencySumMS: 1500.0, LatencySamples: 50,
 		},
 	})
-	// 今天 2026-12-02：m-today-only 突然产生巨量 tokens，但不应影响按完整日排出的前 N。
+	// 今天 2026-12-02：m-today-only 仅今天有用量，三种排序均应排第一。
 	insertSeat(t, db, 1, 1001)
 	insertUnsummarizedSeatDay(t, db, "2026-12-02", 1, map[int64]reports.Metrics{
 		todayOnlyID: {
-			TotalTokens: 99_000_000, InputTokens: 90_000_000, OutputTokens: 9_000_000,
+			TotalTokens: 99_000_000, InputTokens: 90_000_000, OutputTokens: 9_000_000, CacheReadTokens: 1_000_000,
 			RequestCount: 9999, SuccessCount: 9999, TTFTSumMS: 1000, TTFTSamples: 100, LatencySumMS: 2000, LatencySamples: 100,
 		},
 	})
@@ -248,10 +260,10 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 验证三种 rank_by 各自的第一名，且 top=2 时 series + other 在每个桶上严格守恒。
+	// 第一名相同，第二名随 rank_by 变化；top=2 时 series + other 在每个桶上严格守恒。
 	for _, tc := range []struct {
 		rankBy string
-		want1  string
+		want2  string
 	}{
 		{"tokens", "m-tokens"},
 		{"requests", "m-requests"},
@@ -265,8 +277,8 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(res.Series) != 2 || res.Series[0].Model != tc.want1 {
-			t.Fatalf("rank_by=%s: top series = %v, want first=%s", tc.rankBy, []string{res.Series[0].Model, res.Series[1].Model}, tc.want1)
+		if len(res.Series) != 2 || res.Series[0].Model != "m-today-only" || res.Series[1].Model != tc.want2 {
+			t.Fatalf("rank_by=%s: top series = %v, want [m-today-only %s]", tc.rankBy, res.Series, tc.want2)
 		}
 		if res.Other == nil {
 			t.Fatalf("rank_by=%s top=2 must include non-null other", tc.rankBy)
@@ -275,15 +287,28 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 		for i := range res.Starts {
 			assertColumnConservation(t, res, i)
 		}
-		// 今天（最后一桶）m-today-only 的 99_000_000 必须落入 other，且 models[] 仅含完整日有数据的 3 个模型。
 		last := len(res.Starts) - 1
-		if strVal(res.Other.TotalTokens[last]) != "99000000" || strVal(res.Total.TotalTokens[last]) != "99000000" {
-			t.Fatalf("rank_by=%s today spike should land in other: other=%s total=%s", tc.rankBy, strVal(res.Other.TotalTokens[last]), strVal(res.Total.TotalTokens[last]))
+		if strVal(res.Series[0].TotalTokens[last]) != "99000000" || strVal(res.Other.TotalTokens[last]) != "0" {
+			t.Fatalf("rank_by=%s today spike should be in the first series", tc.rankBy)
 		}
-		if len(res.Models) != 3 {
-			t.Fatalf("models[] must exclude today-only model: got %d (%+v)", len(res.Models), res.Models)
+		if len(res.Models) != 4 || res.Models[0].Model != "m-today-only" || res.Models[1].Model != tc.want2 {
+			t.Fatalf("rank_by=%s models[] = %+v", tc.rankBy, res.Models)
+		}
+		m := res.Models[0]
+		if m.Current.TotalTokens != "99000000" || m.CurrentComplete == nil || m.CurrentComplete.TotalTokens != "0" ||
+			m.Previous == nil || m.Previous.TotalTokens != "0" || strVal(m.Cost) != "1071.00" || strVal(m.CacheSavings) != "9.00" {
+			t.Fatalf("today-only summary = %+v", m)
 		}
 		assertModelsHaveCurrentUsage(t, res.Models)
+	}
+
+	detail, err := snap.BuildModelDetail(todayOnlyID, "m-today-only", insights.ModelDetailQuery{Granularity: insights.GranularityDay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Current.TotalTokens != "99000000" || detail.CurrentComplete == nil || detail.CurrentComplete.TotalTokens != "0" ||
+		strVal(detail.Cost) != "1071.00" || strVal(detail.CacheSavings) != "9.00" {
+		t.Fatalf("today-only detail = %+v", detail)
 	}
 
 	// top=all：other 必须为 null，且 series 包含 m-today-only，使 sum(series) == total 在今天同样成立。
@@ -306,7 +331,7 @@ func TestTopNConservationRankByAndTopAll(t *testing.T) {
 	}
 }
 
-func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
+func TestNumericTopIncludesTodayOnlyModelsUnderRankByCost(t *testing.T) {
 	ctx := context.Background()
 	db := openInsightsDB(t, "2026-11-01", "2026-12-01")
 	reg := registerCatalog(t, db, sampleCatalogJSON)
@@ -326,8 +351,8 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. rank_by=cost&top=1：仅今天出现的有价模型 model-alpha 不得挤掉完整日有用量的缺价模型 model-unpriced。
-	qTop1, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"1"}})
+	// 1. week 下仅今天出现的有价模型 model-alpha 排在缺价模型 model-unpriced 前面。
+	qTop1, err := insights.ParseModelsQuery(url.Values{"granularity": {"week"}, "rank_by": {"cost"}, "top": {"1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,19 +360,18 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resTop1.Series) != 1 || resTop1.Series[0].Model != "model-unpriced" {
-		t.Fatalf("rank_by=cost&top=1 series = %+v, want [model-unpriced]", resTop1.Series)
+	if len(resTop1.Series) != 1 || resTop1.Series[0].Model != "model-alpha" {
+		t.Fatalf("rank_by=cost&top=1 series = %+v, want [model-alpha]", resTop1.Series)
 	}
-	last := len(resTop1.Starts) - 1
-	if strVal(resTop1.Other.TotalTokens[last]) != "1000000" || strVal(resTop1.Total.TotalTokens[last]) != "1000000" {
-		t.Fatalf("today-only priced model must land in other: other=%s total=%s",
-			strVal(resTop1.Other.TotalTokens[last]), strVal(resTop1.Total.TotalTokens[last]))
+	if len(resTop1.Models) != 2 || resTop1.Models[0].Model != "model-alpha" || resTop1.Models[0].Current.TotalTokens != "1000000" ||
+		resTop1.Models[0].CurrentComplete != nil || resTop1.Models[0].Previous != nil {
+		t.Fatalf("week summaries = %+v", resTop1.Models)
 	}
 	for i := range resTop1.Starts {
 		assertColumnConservation(t, resTop1, i)
 	}
 
-	// 2. 数字 top 大于完整日模型数（top=10）：仍只选完整日有用量的模型，不包含今天才出现的 model-alpha。
+	// 2. 数字 top 大于本期模型数（top=10）：包含全部本期模型。
 	qTop10, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"10"}})
 	if err != nil {
 		t.Fatal(err)
@@ -356,11 +380,11 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resTop10.Series) != 1 || resTop10.Series[0].Model != "model-unpriced" {
-		t.Fatalf("rank_by=cost&top=10 series = %+v, want only complete-day [model-unpriced]", resTop10.Series)
+	if len(resTop10.Series) != 2 || resTop10.Series[0].Model != "model-alpha" || resTop10.Series[1].Model != "model-unpriced" {
+		t.Fatalf("rank_by=cost&top=10 series = %+v, want [model-alpha model-unpriced]", resTop10.Series)
 	}
 
-	// 3. top=all：仍包含今天活跃的 model-alpha，other 为 null，且完整日模型排在前面。
+	// 3. top=all：排序与数字 top 一致，other 为 null。
 	qAll, err := insights.ParseModelsQuery(url.Values{"granularity": {"day"}, "rank_by": {"cost"}, "top": {"all"}})
 	if err != nil {
 		t.Fatal(err)
@@ -369,7 +393,7 @@ func TestNumericTopExcludesTodayOnlyModelsEvenUnderRankByCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resAll.Other != nil || len(resAll.Series) != 2 || resAll.Series[0].Model != "model-unpriced" || resAll.Series[1].Model != "model-alpha" {
+	if resAll.Other != nil || len(resAll.Series) != 2 || resAll.Series[0].Model != "model-alpha" || resAll.Series[1].Model != "model-unpriced" {
 		t.Fatalf("rank_by=cost&top=all series=%+v other=%v", resAll.Series, resAll.Other)
 	}
 	for i := range resAll.Starts {
@@ -458,7 +482,7 @@ func assertModelsHaveCurrentUsage(t *testing.T, summaries []insights.ModelSummar
 
 func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	ctx := context.Background()
-	// today = 2026-12-02, 30d current=[2026-11-02..2026-12-01], previous=[2026-10-03..2026-11-01]。
+	// today = 2026-12-02, current=[2026-11-02..2026-12-02], previous=[2026-10-03..2026-11-01]。
 	// 场景 A：data_since = 2026-11-29（早于 data_since 的日子必须全为 null，且 previous 为 null）。
 	dbA := openInsightsDB(t, "2026-11-29", "2026-12-01")
 	regA := registerCatalog(t, dbA, sampleCatalogJSON)
@@ -498,8 +522,8 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resA.Models) != 1 || resA.Models[0].Previous != nil {
-		t.Fatalf("previous must be null when data_since is after previousStart: %+v", resA.Models)
+	if len(resA.Models) != 1 || resA.Models[0].CurrentComplete != nil || resA.Models[0].Previous != nil {
+		t.Fatalf("current_complete and previous must be null when data_since is after previousStart: %+v", resA.Models)
 	}
 	assertModelsHaveCurrentUsage(t, resA.Models)
 	// 2026-11-28 在 data_since 之前：total、series、other 对应槽位均为 null。
@@ -514,7 +538,7 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	// 场景 B：data_since 仅晚于 previousStart 一天（2026-10-04 vs previousStart=2026-10-03），
 	// 上期覆盖不全时：
 	// - 所有本期模型的 previous 必须为 null（即使 model-unpriced 在上期已覆盖日期 2026-10-10 有用量）；
-	// - 只在上期出现、本期完整日无用量的 model-nocache 不得进入 models[]，也不得进入 series[]。
+	// - 只在上期出现、本期无用量的 model-nocache 不得进入 models[]，也不得进入 series[]。
 	dbB := openInsightsDB(t, "2026-10-04", "2026-12-01")
 	regB := registerCatalog(t, dbB, sampleCatalogJSON)
 	alphaB, _ := regB.CanonicalID("model-alpha")
@@ -556,7 +580,7 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	}
 
 	// 场景 C：data_since == previousStart（2026-10-03）刚好完整覆盖上期：
-	// - models[] 仍只返回本期完整日有用量的模型（model-alpha、model-unpriced），不包含仅在上期活跃的 model-nocache；
+	// - models[] 仍只返回本期有用量的模型（model-alpha、model-unpriced），不包含仅在上期活跃的 model-nocache；
 	// - 本期模型的 previous 均为非空：上期无用量的 model-alpha 为 "0"，上期有用量的 model-unpriced 为 "250"；
 	// - 单模型接口 /v1/insights/models/model-nocache 仍正常返回 current="0"、previous="500"。
 	if _, err := dbB.Writer.Exec(`UPDATE insights_state SET since_day = '2026-10-03' WHERE id = 1`); err != nil {
@@ -588,21 +612,6 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 		}
 	}
 	assertModelsHaveCurrentUsage(t, resC.Models)
-	// 核对 models[].current 之和仍等于本期全站完整日合计（不含今天）。
-	var sumCurrentTokens, siteCompleteTokens int64
-	for _, m := range resC.Models {
-		v, _ := strconv.ParseInt(m.Current.TotalTokens, 10, 64)
-		sumCurrentTokens += v
-	}
-	for i := 0; i < len(resC.Starts)-1; i++ {
-		if resC.Total.TotalTokens[i] != nil {
-			v, _ := strconv.ParseInt(*resC.Total.TotalTokens[i], 10, 64)
-			siteCompleteTokens += v
-		}
-	}
-	if sumCurrentTokens != siteCompleteTokens || sumCurrentTokens != 1400 {
-		t.Fatalf("sum(models[].current.total_tokens)=%d vs site complete-day total=%d, want 1400", sumCurrentTokens, siteCompleteTokens)
-	}
 
 	dqDay, err := insights.ParseModelDetailQuery(url.Values{"granularity": {"day"}})
 	if err != nil {
@@ -621,7 +630,7 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	}
 
 	// 场景 D：model-nocache 在上期（2026-10-10）与今天（2026-12-02）有用量，但本期完整日无用量：
-	// top=all 时 model-nocache 仍应进入 series[] 以保证当天守恒，但不得进入 models[]。
+	// model-nocache 应进入 series[] 和 models[]，环比按完整日 0 对比上期 500。
 	insertSeat(t, dbB, 1, 1001)
 	insertUnsummarizedSeatDay(t, dbB, "2026-12-02", 1, map[int64]reports.Metrics{
 		proB: {TotalTokens: 300, InputTokens: 200, OutputTokens: 100, RequestCount: 1, SuccessCount: 1},
@@ -641,10 +650,27 @@ func TestDataSinceNullsPreviousCoverageAndPreviousOnlyModels(t *testing.T) {
 	for i := range resD.Starts {
 		assertColumnConservation(t, resD, i)
 	}
-	if len(resD.Models) != 2 || resD.Models[0].Model != "model-alpha" || resD.Models[1].Model != "model-unpriced" {
-		t.Fatalf("models[] must exclude model active only in previous+today: %+v", resD.Models)
+	if len(resD.Models) != 3 || resD.Models[0].Model != "model-alpha" || resD.Models[1].Model != "model-unpriced" || resD.Models[2].Model != "model-nocache" {
+		t.Fatalf("models[] with previous+today model: %+v", resD.Models)
+	}
+	m := resD.Models[2]
+	if m.Current.TotalTokens != "300" || m.CurrentComplete == nil || m.CurrentComplete.TotalTokens != "0" || m.Previous == nil || m.Previous.TotalTokens != "500" {
+		t.Fatalf("previous+today summary = %+v", m)
 	}
 	assertModelsHaveCurrentUsage(t, resD.Models)
+	// 核对 models[].current 之和等于全站所有桶合计（含今天）。
+	var sumCurrentTokens, siteTokens int64
+	for _, m := range resD.Models {
+		v, _ := strconv.ParseInt(m.Current.TotalTokens, 10, 64)
+		sumCurrentTokens += v
+	}
+	for _, tokens := range resD.Total.TotalTokens {
+		v, _ := strconv.ParseInt(*tokens, 10, 64)
+		siteTokens += v
+	}
+	if sumCurrentTokens != siteTokens || sumCurrentTokens != 1700 {
+		t.Fatalf("sum(models[].current.total_tokens)=%d vs site total=%d, want 1700", sumCurrentTokens, siteTokens)
+	}
 }
 
 // aliasPricingCatalogJSON 是自包含的测试目录：规范名降级为别名、cache_read 缺价两种情形均在此显式构造，
@@ -917,7 +943,7 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 	alphaID, _ := reg.CanonicalID("model-alpha")
 	proID, _ := reg.CanonicalID("model-nocache")
 
-	// model-alpha 单日 800 input tokens * $5/1M = $0.004 -> 单日格式化 "0.00"，两天未舍入累加为 $0.008 -> 周桶与完整日合计 "0.01"。
+	// model-alpha 单日 800 input tokens * $5/1M = $0.004 -> 单日格式化 "0.00"，两天未舍入累加为 $0.008 -> 周桶与本期合计 "0.01"。
 	insertSummarizedDay(t, db, "2026-12-03", map[int64]reports.Metrics{
 		alphaID: {TotalTokens: 800, InputTokens: 800, RequestCount: 1, SuccessCount: 1},
 	})
@@ -974,6 +1000,17 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 	}
 	if snap.ModelsETag(qWeek) == etag1 {
 		t.Fatalf("week and day ETag must differ: %q", etag1)
+	}
+	// 响应新增 current_complete 后，升级前按旧格式签发的 ETag 不得再命中 304。
+	legacyETag := func(params string) string {
+		sum := sha256.Sum256([]byte(params))
+		return fmt.Sprintf(`W/"%s-%s"`, snap.Tag, hex.EncodeToString(sum[:8]))
+	}
+	if etag1 == legacyETag("models:day:10:tokens") {
+		t.Fatalf("models ETag must not match pre-current_complete format: %q", etag1)
+	}
+	if etag := snap.ModelDetailETag(proID, dq); etag == legacyETag(fmt.Sprintf("model:%d:day", proID)) {
+		t.Fatalf("model detail ETag must not match pre-current_complete format: %q", etag)
 	}
 	regUpdated := registerCatalog(t, db, `{
 		"currency": "USD",

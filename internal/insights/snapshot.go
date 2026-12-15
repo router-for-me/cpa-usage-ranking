@@ -494,14 +494,17 @@ func (s *Snapshot) OverviewETag() string {
 	return weakETag(s.Tag, "overview")
 }
 
+// modelsResponseVersion 在模型列表与详情的响应字段或口径变化时递增，使升级前缓存的 ETag 不再命中 304。
+const modelsResponseVersion = "v2"
+
 // ModelsETag 生成 /v1/insights/models 的弱 ETag，不依赖提前构建响应体。
 func (s *Snapshot) ModelsETag(q ModelsQuery) string {
-	return weakETag(s.Tag, fmt.Sprintf("models:%s:%s:%s", q.Granularity, q.Top.String(), q.RankBy))
+	return weakETag(s.Tag, fmt.Sprintf("models:%s:%s:%s:%s", modelsResponseVersion, q.Granularity, q.Top.String(), q.RankBy))
 }
 
 // ModelDetailETag 生成 /v1/insights/models/{model} 的弱 ETag，不依赖提前构建响应体。
 func (s *Snapshot) ModelDetailETag(modelID int64, q ModelDetailQuery) string {
-	return weakETag(s.Tag, fmt.Sprintf("model:%d:%s", modelID, q.Granularity))
+	return weakETag(s.Tag, fmt.Sprintf("model:%s:%d:%s", modelsResponseVersion, modelID, q.Granularity))
 }
 
 func weakETag(snapTag, params string) string {

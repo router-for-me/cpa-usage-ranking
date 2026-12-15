@@ -31,14 +31,14 @@ All three endpoints use a columnar layout:
 - UTC yesterday is `partial: false, final: false` because the reporting window remains open until `D+2 00:00 UTC`.
 - **What can still change even when `final: true`**:
   - `cost` and `cache_savings` (recomputed from the active model catalog; see below).
-  - Top-N membership in `series[]` vs `other` (ranked across the entire complete-day query window, so rolling dates or open-window reports can move a model between `series` and `other`).
+  - Top-N membership in `series[]` vs `other` (ranked over the entire query window, including today, so rolling dates or open-window reports can move a model between `series` and `other`).
   - Third-party pollers should revalidate whole responses with `ETag` / `If-None-Match`. Only per-model raw usage inside `final: true` buckets (fetched via `top=all` or `/v1/insights/models/{model}`) is immutable for long-term local archiving. A week bucket spanning `data_since` contains only partial days of that week, so when archiving natural UTC weeks, persist only buckets whose `starts[i] >= data_since` and `final[i]` is `true`.
 
 ### Cost and Cache Savings (`cost_basis: "current_catalog"`)
 
 - Every response includes `"cost_basis": "current_catalog"`. Costs are estimated from the active model catalog's `prices.default` rates (`USD` per `1,000,000` tokens) using the exact same token-splitting and fallback rules as the `cost` leaderboard (`uncached_input = input - cache_read - cache_write`, `output` already includes `reasoning`, missing `cache_read` or `cache_write` falls back to `input`, non-USD or non-`per_million_tokens` catalogs yield `null`).
 - Per-`(day, model)` costs are pre-computed as unrounded fixed-point values during snapshot refresh, summed across days and models without intermediate rounding, and rounded half-up to `0.01 USD` only when formatted. Site `total.cost` and `overview.days.cost` are sums of per-model costs (never back-calculated from site totals); unpriced/delisted models have `cost: null` and are omitted from aggregate cost sums (if a day has usage exclusively from unpriced models, the aggregate `cost` is `null`).
-- **`cache_savings`** is computed over complete days in the selected period as:
+- **`cache_savings`** is computed over the selected period, including today, as:
   $$\text{cache\_read\_tokens} \times \frac{\text{default.input} - \text{default.cache\_read}}{1{,}000{,}000}$$
   Unlike total `cost`, `cache_savings` checks the **raw catalog fields** without fallback: if either `default.input` or `default.cache_read` is `null` in the catalog, `cache_savings` is `null`.
 
@@ -87,7 +87,7 @@ Returns the site-wide daily totals for the last `366` UTC days (`today - 365` th
 
 ## `GET /v1/insights/models`
 
-Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`null` when `top=all`), and complete-day period summaries (`models[]`) for all models active on complete days of the current period.
+Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`null` when `top=all`), and summaries (`models[]`) for all models active in the current period, including today.
 
 ### Query Parameters
 
@@ -99,8 +99,9 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
 
 - **Parameter rules**: Unknown parameters are ignored; invalid values, duplicate known parameters, or malformed query strings (such as invalid `%` escapes or `;` separators) return `400 invalid_parameter` without falling back to defaults. Responses echo the effective `granularity`, `top`, and `rank_by`.
 - **Fixed time spans**: `day` always spans the last `30` complete UTC days plus `today` (`31` buckets). `week` always spans the last `52` complete UTC weeks plus the current week (`53` buckets); every bucket starts on a UTC Monday (no clipped first bucket), and `previous` is always `null`.
-- **Top-N selection**: When `top` is a number (`1`–`50`), Top-N models are selected strictly from models with usage on **complete days** (excluding `today`), ranked by `rank_by`, and the same ordered model set is used across all buckets (models active only today land in `other`). When `top=all`, `series[]` includes all models active in the displayed buckets (including today-active models) and `other` is `null`.
-- **`models[]` and `previous`**: `models[]` contains only models with usage on complete days of the current period (the last `30` complete UTC days for `granularity=day`, or the complete days of the `53`-week window for `granularity=week`); models active only in the previous period or only today are omitted. Under `granularity=day`, `previous` provides the immediately preceding `30` complete UTC days for those models (for period-over-period comparison), or `null` for all models whenever any day of the `previous` window falls before `data_since`. Under `granularity=week`, `previous` is always `null`. Summing `models[].current` equals the current period's site-wide complete-day total.
+- **Current period**: `models[]` includes all models with usage in the query window on or after `data_since`, including models active only today but not those active only in the previous period. `current`, `cost`, and `cache_savings` include today. Summing `models[].current` across models equals the sum of all `total` buckets for each usage metric.
+- **Top-N selection**: `models[]` is ordered by `rank_by` over the current period, including today. Numeric `top` (`1`–`50`) selects the first N models for `series[]` across all buckets and groups the rest under `other`. With `top=all`, `series[]` includes every model in that order and `other` is `null`.
+- **Period-over-period comparison**: Compare `current_complete` with `previous`, not `current`. For `day`, `current_complete` covers the last `30` complete UTC days (excluding today), and `previous` covers the `30` complete UTC days immediately before them. Both are `MetricsSummary` objects, or both are `null` when any day of the previous period precedes `data_since` or the granularity is `week`.
 
 ### Complete Response Example
 
@@ -168,23 +169,24 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
     {
       "model": "model-alpha",
       "current": {
-        "total_tokens": "2700000",
-        "input_tokens": "1800000",
-        "output_tokens": "900000",
-        "cache_read_tokens": "1100000",
+        "total_tokens": "3000000",
+        "input_tokens": "2000000",
+        "output_tokens": "1000000",
+        "cache_read_tokens": "1150000",
         "cache_write_tokens": "40000",
-        "reasoning_tokens": "160000",
-        "request_count": "90",
-        "success_count": "88",
-        "ttft_sum_ms": "2551.000",
-        "ttft_samples": "88",
-        "latency_sum_ms": "10800.500",
-        "latency_samples": "88"
+        "reasoning_tokens": "170000",
+        "request_count": "100",
+        "success_count": "98",
+        "ttft_sum_ms": "3551.000",
+        "ttft_samples": "98",
+        "latency_sum_ms": "14800.500",
+        "latency_samples": "98"
       },
+      "current_complete": null,
       "previous": null,
       "first_seen": "2026-11-30",
-      "cost": "26.60",
-      "cache_savings": "4.95"
+      "cost": "29.88",
+      "cache_savings": "5.18"
     },
     {
       "model": "model-nocache",
@@ -202,6 +204,7 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
         "latency_sum_ms": "7400.250",
         "latency_samples": "32"
       },
+      "current_complete": null,
       "previous": null,
       "first_seen": "2026-11-30",
       "cost": "81.00",
@@ -215,7 +218,7 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
 
 ## `GET /v1/insights/models/{model}`
 
-Returns bucketed usage and complete-day period summaries for a single model.
+Returns bucketed usage and a summary for a single model. `current`, `cost`, and `cache_savings` include today. `current_complete` and `previous` follow the same complete-day comparison rules as `GET /v1/insights/models`.
 
 ### Path and Query Parameters
 
@@ -252,23 +255,24 @@ Returns bucketed usage and complete-day period summaries for a single model.
     "cost": [null, "14.80", "11.80", "3.28"]
   },
   "current": {
-    "total_tokens": "2700000",
-    "input_tokens": "1800000",
-    "output_tokens": "900000",
-    "cache_read_tokens": "1100000",
+    "total_tokens": "3000000",
+    "input_tokens": "2000000",
+    "output_tokens": "1000000",
+    "cache_read_tokens": "1150000",
     "cache_write_tokens": "40000",
-    "reasoning_tokens": "160000",
-    "request_count": "90",
-    "success_count": "88",
-    "ttft_sum_ms": "2551.000",
-    "ttft_samples": "88",
-    "latency_sum_ms": "10800.500",
-    "latency_samples": "88"
+    "reasoning_tokens": "170000",
+    "request_count": "100",
+    "success_count": "98",
+    "ttft_sum_ms": "3551.000",
+    "ttft_samples": "98",
+    "latency_sum_ms": "14800.500",
+    "latency_samples": "98"
   },
+  "current_complete": null,
   "previous": null,
   "first_seen": "2026-11-30",
-  "cost": "26.60",
-  "cache_savings": "4.95"
+  "cost": "29.88",
+  "cache_savings": "5.18"
 }
 ```
 
