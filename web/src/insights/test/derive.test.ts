@@ -185,6 +185,8 @@ describe('insights derive calculations', () => {
     const kpis = deriveOverviewKpis(overview)
     expect(kpis.hasAnyData).toBe(true)
     expect(kpis.yesterdayDate).toBe('2026-12-01')
+    expect(kpis.dayBeforeDate).toBe('2026-11-30')
+    expect(deriveOverviewKpis(null).dayBeforeDate).toBeNull()
     expect(kpis.todayDate).toBe('2026-12-02')
     expect(kpis.sparklineDates).toEqual(['2026-11-29', '2026-11-30', '2026-12-01'])
 
