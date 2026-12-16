@@ -439,11 +439,13 @@ describe('live leaderboard', () => {
       offsetHeight: { configurable: true, get: () => 30 },
     })
 
-    act(() => {
-      window.dispatchEvent(new Event('resize'))
-    })
     const thumb = container.querySelector<HTMLElement>('.view-mode-thumb')!
-    expect(thumb.style.width).toBe('60px')
+    // resize 监听在 useEffect 中挂载，可能晚于按钮出现；重试直到监听生效。
+    // 不监听属性变化：滑块写入 style 会再次触发回调，宽度错误时会无限循环而不是超时报错。
+    await waitFor(() => {
+      window.dispatchEvent(new Event('resize'))
+      expect(thumb.style.width).toBe('60px')
+    }, { mutationObserverOptions: { childList: true, subtree: true } })
 
     width = 93
     act(() => {
@@ -499,9 +501,12 @@ describe('live leaderboard', () => {
     const switchGroup = container.querySelector('.view-mode-switch')!
     const thumb = container.querySelector<HTMLElement>('.view-mode-thumb')!
 
-    expect(observed.has(switchGroup)).toBe(true)
-    expect(observed.has(streamBtn)).toBe(true)
-    expect(observed.has(bentoBtn)).toBe(true)
+    // ResizeObserver 与 resize 监听在同一个 useEffect 中注册，可能晚于按钮出现。
+    await waitFor(() => {
+      expect(observed.has(switchGroup)).toBe(true)
+      expect(observed.has(streamBtn)).toBe(true)
+      expect(observed.has(bentoBtn)).toBe(true)
+    })
     expect(observed.has(thumb)).toBe(false)
 
     Object.defineProperties(streamBtn, {
@@ -558,6 +563,8 @@ describe('live leaderboard', () => {
     view.rerender(<LeaderboardPanel board="usage" period="today" selectionVersion={1} arena />)
     await waitFor(() => {
       expect(view.container.querySelector('.podium-card--slot-1 .avatar img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/2?v=4')
+      // 表格使用延迟数据，需等它也完成名次互换后再关闭弹窗。
+      expect(view.container.querySelector('.leaderboard-body .participant-inspect-btn')?.textContent).toBe('Beta')
     })
     // Changing to a new avatar src replaces the <img> element so the previous user's image never lingers under the new name.
     expect(view.container.querySelector('.podium-card--slot-1 .avatar img')).not.toBe(initialHeroImg)
@@ -597,8 +604,10 @@ describe('live leaderboard', () => {
     view.rerender(<LeaderboardPanel board="cost" period="today" selectionVersion={1} arena />)
     const streamBtn = await screen.findByRole('button', { name: 'Stream' })
     const switchGroup = view.container.querySelector('.view-mode-switch')!
-    expect(observed.has(switchGroup)).toBe(true)
-    expect(observed.has(streamBtn)).toBe(true)
+    await waitFor(() => {
+      expect(observed.has(switchGroup)).toBe(true)
+      expect(observed.has(streamBtn)).toBe(true)
+    })
 
     // Clicking a non-button cell in Beta's row restores focus to Beta's button on Escape.
     const betaRow = screen.getByRole('button', { name: 'Beta' }).closest('tr')!
