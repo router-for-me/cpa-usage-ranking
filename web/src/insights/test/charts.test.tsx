@@ -368,6 +368,33 @@ describe('insights chart registry, theme and lifecycle', () => {
     }
   })
 
+  it('sorts models by bucket usage but keeps the Other aggregate last in the tooltip', () => {
+    const chartData: TopModelsChartData = {
+      starts: ['2026-12-01'],
+      partial: [false],
+      series: [
+        { key: 'alpha', label: 'alpha', color: '#7c3aed', isOther: false, values: [10], rawValues: ['10'] },
+        { key: 'beta', label: 'beta', color: '#06b6d4', isOther: false, values: [30], rawValues: ['30'] },
+        { key: '__other__', label: '其他', color: '#94a3b8', isOther: true, values: [60], rawValues: ['60'] },
+      ],
+      bucketTotalsRaw: ['100'],
+      bucketTotalsNumeric: [100],
+      hasAnyData: true,
+    }
+    render(<StackedBar
+      chartData={chartData} granularity="day" rankBy="tokens" valueMode="value" scaleMode="linear"
+      animationKey="day:tokens:t1" visualKey="value:linear:zh" inProgressLabel="今天" totalLabel="合计"
+      ariaLabel="Top Models" legendAriaLabel="切换模型系列显示"
+    />)
+    const { tooltip } = captured.calls.at(-1)!.options.plugins as {
+      tooltip: { itemSort: (a: TooltipItem<'bar'>, b: TooltipItem<'bar'>) => number }
+    }
+    const items = chartData.series.map((series, datasetIndex) =>
+      ({ datasetIndex, parsed: { y: series.values[0] } }) as TooltipItem<'bar'>)
+    expect(items.sort(tooltip.itemSort).map(item => chartData.series[item.datasetIndex].label))
+      .toEqual(['beta', 'alpha', '其他'])
+  })
+
   it('computes tooltip footer totals from visible datasets in both percent and value modes', async () => {
     const user = userEvent.setup()
     const sampleData: TopModelsChartData = {
