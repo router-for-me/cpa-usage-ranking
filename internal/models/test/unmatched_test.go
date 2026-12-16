@@ -117,3 +117,19 @@ func TestUnmatchedResetPreservesConfiguredFiles(t *testing.T) {
 	}
 	checkUnmatchedFile(t, path, "keep")
 }
+
+func TestUnmatchedResetPreservesSymlinkedCatalog(t *testing.T) {
+	dir := t.TempDir()
+	sqlitePath := filepath.Join(dir, "ranking.db")
+	persistPath := models.PersistPath(sqlitePath)
+	content := catalogJSON(item("saved-model", nil, `{}`))
+	writeCatalogFile(t, filepath.Join(dir, "unmatched-models.txt"), content)
+	if err := os.Symlink("unmatched-models.txt", persistPath); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := models.NewUnmatched(sqlitePath); err == nil {
+		t.Error("accepted the persisted catalog as the unmatched list")
+	}
+	checkUnmatchedFile(t, persistPath, content)
+}

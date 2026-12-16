@@ -32,7 +32,7 @@ func NewUnmatched(sqlitePath string, configPaths ...string) (*Unmatched, error) 
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("unmatched model list is not a regular file: %s", path)
 	}
-	for _, other := range append([]string{sqlitePath}, configPaths...) {
+	for _, other := range append([]string{sqlitePath, PersistPath(sqlitePath)}, configPaths...) {
 		if sameOrIdenticalFile(path, other) {
 			return nil, fmt.Errorf("unmatched model list conflicts with a configured file: %s", path)
 		}
