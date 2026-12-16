@@ -596,6 +596,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     // ④ 本期份额：中心显示本期总量（1.00 M，含今日的 100 K）。
     const shareCard = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card') as HTMLElement
+    expect(within(shareCard).getByText('Total tokens')).toBeVisible()
     expect(within(shareCard).getByText('1.00 M')).toBeVisible()
     expect(within(shareCard).getByText('60.0%')).toBeVisible()
     expect(within(shareCard).getByText('30.0%')).toBeVisible()
@@ -700,6 +701,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 切换指标（Tokens -> Requests）带 rank_by=requests 重新请求。
     const metricGroup = screen.getByRole('group', { name: 'Metric' })
     await user.click(within(metricGroup).getByRole('button', { name: 'Requests' }))
+    expect(await screen.findByText('Total requests')).toBeVisible()
     await waitFor(() => {
       expect(modelRequests).toEqual([
         '/v1/insights/models?granularity=day&top=10&rank_by=tokens',
@@ -772,6 +774,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 失败后按钮高亮回退到当前仍展示的 Tokens。
     expect(tokensBtn).toHaveAttribute('aria-pressed', 'true')
     expect(costBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('Total tokens')).toBeVisible()
     expect(screen.getByTitle('2026-12-02 12:32:01 UTC')).toBeVisible()
 
     failCost = false
@@ -780,6 +783,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
     expect(costBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Estimated cost')).toBeVisible()
     expect(screen.getByTitle('2026-12-02 12:34:31 UTC')).toBeVisible()
   })
 
@@ -987,7 +991,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(zhSuccessCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：100.00%')
     const zhShare = screen.getByRole('heading', { name: '本期份额' })
     expect(zhShare).toBeVisible()
-    expect(within(zhShare.closest<HTMLElement>('.insights-share-card')!).getByText('30 天')).toBeVisible()
+    const shareCard = within(zhShare.closest<HTMLElement>('.insights-share-card')!)
+    expect(shareCard.getByText('30 天')).toBeVisible()
+    expect(shareCard.getByText('Tokens 总量')).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Token 结构' })).toBeVisible()
     expect(screen.getByText('缓存命中率：40.0%')).toBeInTheDocument()

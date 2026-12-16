@@ -63,7 +63,7 @@ export const PeriodShareSection = memo(function PeriodShareSection({
             <DonutChart
               slices={shareData.slices}
               rankBy={shareData.rankBy}
-              centerLabel={m.insights.shareCenterTotal}
+              centerLabel={m.insights.shareMetricTotal[shareData.rankBy]}
               centerValue={centerValue}
               animationKey={animationKey}
               visualKey={locale}
