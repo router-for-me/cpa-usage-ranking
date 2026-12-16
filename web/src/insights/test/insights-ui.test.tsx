@@ -145,37 +145,37 @@ function makeModelsFixture(
     partial,
     final: finalFlags,
     total: makeColumnar(len, {
-      total_tokens: isWeek ? [null, '600000', '100000'] : [null, '400000', '600000', '100000'],
-      input_tokens: isWeek ? [null, '420000', '70000'] : [null, '280000', '420000', '70000'],
-      output_tokens: isWeek ? [null, '180000', '30000'] : [null, '120000', '180000', '30000'],
-      cache_read_tokens: isWeek ? [null, '168000', '21000'] : [null, '112000', '168000', '21000'],
-      cache_write_tokens: isWeek ? [null, '42000', '7000'] : [null, '28000', '42000', '7000'],
-      reasoning_tokens: isWeek ? [null, '60000', '10000'] : [null, '40000', '60000', '10000'],
-      request_count: isWeek ? [null, '60', '10'] : [null, '40', '60', '10'],
-      cost: isWeek ? [null, '60.00', '10.00'] : [null, '40.00', '60.00', '10.00'],
+      total_tokens: isWeek ? [null, '900000', '100000'] : [null, '300000', '600000', '100000'],
+      input_tokens: isWeek ? [null, '630000', '70000'] : [null, '210000', '420000', '70000'],
+      output_tokens: isWeek ? [null, '270000', '30000'] : [null, '90000', '180000', '30000'],
+      cache_read_tokens: isWeek ? [null, '259000', '21000'] : [null, '91000', '168000', '21000'],
+      cache_write_tokens: isWeek ? [null, '63000', '7000'] : [null, '21000', '42000', '7000'],
+      reasoning_tokens: isWeek ? [null, '90000', '10000'] : [null, '30000', '60000', '10000'],
+      request_count: isWeek ? [null, '90', '10'] : [null, '30', '60', '10'],
+      cost: isWeek ? [null, '90.00', '10.00'] : [null, '30.00', '60.00', '10.00'],
     }),
     series: [
       {
         model: 'model-alpha',
         ...makeColumnar(len, {
-          total_tokens: isWeek ? [null, '360000', '60000'] : [null, '240000', '360000', '60000'],
-          request_count: isWeek ? [null, '30', '6'] : [null, '20', '30', '6'],
-          cost: isWeek ? [null, '36.00', '6.00'] : [null, '24.00', '36.00', '6.00'],
+          total_tokens: isWeek ? [null, '540000', '60000'] : [null, '180000', '360000', '60000'],
+          request_count: isWeek ? [null, '44', '6'] : [null, '14', '30', '6'],
+          cost: isWeek ? [null, '54.00', '6.00'] : [null, '18.00', '36.00', '6.00'],
         }),
       },
       {
         model: 'model-beta',
         ...makeColumnar(len, {
-          total_tokens: isWeek ? [null, '180000', '40000'] : [null, '120000', '180000', '40000'],
-          request_count: isWeek ? [null, '25', '4'] : [null, '15', '25', '4'],
-          cost: isWeek ? [null, '18.00', '4.00'] : [null, '12.00', '18.00', '4.00'],
+          total_tokens: isWeek ? [null, '260000', '40000'] : [null, '80000', '180000', '40000'],
+          request_count: isWeek ? [null, '36', '4'] : [null, '11', '25', '4'],
+          cost: isWeek ? [null, '26.00', '4.00'] : [null, '8.00', '18.00', '4.00'],
         }),
       },
     ],
     other: makeColumnar(len, {
-      total_tokens: isWeek ? [null, '60000', '0'] : [null, '40000', '60000', '0'],
-      request_count: isWeek ? [null, '5', '0'] : [null, '5', '5', '0'],
-      cost: isWeek ? [null, '6.00', '0.00'] : [null, '4.00', '6.00', '0.00'],
+      total_tokens: isWeek ? [null, '100000', '0'] : [null, '40000', '60000', '0'],
+      request_count: isWeek ? [null, '10', '0'] : [null, '5', '5', '0'],
+      cost: isWeek ? [null, '10.00', '0.00'] : [null, '4.00', '6.00', '0.00'],
     }),
     models: [
       {
@@ -193,7 +193,8 @@ function makeModelsFixture(
           latency_sum_ms: '50000.000',
           latency_samples: '50',
         }),
-        previous: isWeek ? null : makeSummary({ total_tokens: '400000', request_count: '40' }),
+        current_complete: isWeek ? null : makeSummary({ total_tokens: '540000', request_count: '44' }),
+        previous: isWeek ? null : makeSummary({ total_tokens: '360000', request_count: '40' }),
         first_seen: '2026-11-30',
         cost: '60.00',
         cache_savings: '1.50',
@@ -213,6 +214,7 @@ function makeModelsFixture(
           latency_sum_ms: '24000.000',
           latency_samples: '40',
         }),
+        current_complete: null,
         previous: null,
         first_seen: '2026-11-30',
         cost: '30.00',
@@ -233,6 +235,7 @@ function makeModelsFixture(
           latency_sum_ms: '8000.000',
           latency_samples: '10',
         }),
+        current_complete: isWeek ? null : makeSummary({ total_tokens: '100000', request_count: '10' }),
         previous: isWeek ? null : makeSummary({ total_tokens: '200000', request_count: '20' }),
         first_seen: '2026-11-30',
         cost: null,
@@ -266,6 +269,7 @@ function makeRankedModelsFixture(
         latency_sum_ms: `${(weight * 500).toFixed(3)}`,
         latency_samples: '1',
       }),
+      current_complete: granularity === 'week' ? null : makeSummary({ total_tokens: String(weight * 90_000) }),
       previous: granularity === 'week' ? null : makeSummary({ total_tokens: String(weight * 80_000) }),
       first_seen: '2026-11-30',
       cost: (weight * 5).toFixed(2),
@@ -406,6 +410,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
             cost: [null, '24.00', '36.00', '6.00'],
           }),
           current: makeSummary({
+            total_tokens: '660000', input_tokens: '440000', output_tokens: '220000', cache_read_tokens: '210000',
+            request_count: '56', success_count: '55', ttft_sum_ms: '11200.000', ttft_samples: '55',
+            latency_sum_ms: '56000.000', latency_samples: '55',
+          }),
+          current_complete: makeSummary({
             total_tokens: '600000',
             input_tokens: '400000',
             output_tokens: '200000',
@@ -419,7 +428,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
           }),
           previous: makeSummary({ total_tokens: '400000', request_count: '40' }),
           first_seen: '2026-11-30',
-          cost: '60.00',
+          cost: '66.00',
           cache_savings: '1.50',
         }
         return Promise.resolve(jsonResponse(detail))
@@ -518,7 +527,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(topModelsCard.querySelector('.insights-panel-sub')).toBeNull()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
 
-    // ⑥ Token 结构：4 张比例趋势小折线图与本期完整日数值、读屏摘要，旧 100% 堆叠图已移除。
+    // ⑥ Token 结构：4 张比例趋势小折线图与本期数值、读屏摘要，旧 100% 堆叠图已移除。
     const profileSection = screen.getByRole('heading', { name: 'Token Profile' }).closest('.insights-composition-grid') as HTMLElement
     expect(profileSection.querySelector('.insights-panel-sub')).toBeNull()
     expect(within(profileSection).queryByTestId('insights-combo-canvas')).not.toBeInTheDocument()
@@ -549,7 +558,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     const savingsCard = profileSection.querySelector('.insights-savings-card') as HTMLElement
     expect(within(savingsCard).getByText('Top savers')).toBeVisible()
-    // 含缺价模型的本期完整日：读取占比 280 K / 1 M，不是输入命中率 40% 或 alpha 的节省贡献率 100%。
+    // 本期含缺价模型：读取占比 280 K / 1 M，不是输入命中率 40% 或 alpha 的节省贡献率 100%。
     expect(within(savingsCard).getByText('Cache Read Tokens')).toBeVisible()
     expect(within(savingsCard).getByText('280.00 K')).toHaveAttribute('title', '280,000')
     expect(within(savingsCard).getByText('Total Tokens')).toBeVisible()
@@ -581,7 +590,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       'Savings exclude 2 models missing cache pricing',
     )
 
-    // ④ 本期份额：中心显示完整日总量（1.00 M，不含今日的 100 K）。
+    // ④ 本期份额：中心显示本期总量（1.00 M，含今日的 100 K）。
     const shareCard = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card') as HTMLElement
     expect(within(shareCard).getByText('1.00 M')).toBeVisible()
     expect(within(shareCard).getByText('60.0%')).toBeVisible()
@@ -806,7 +815,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.queryByText(/相比/)).not.toBeInTheDocument()
   })
 
-  it('shows card-level empty states independently when only today has data or no data exists', async () => {
+  it('shows today-only models in the chart, period share and rankings without a complete-day KPI comparison', async () => {
     const onlyTodayOverview: OverviewResponse = {
       generated_at: '2026-12-02T12:00:00Z',
       today: '2026-12-02',
@@ -837,9 +846,17 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       partial: [false, true],
       final: [true, false],
       total: makeColumnar(2, { total_tokens: [null, '50000'] }),
-      series: [],
-      other: makeColumnar(2, { total_tokens: [null, '50000'] }),
-      models: [],
+      series: [{ model: 'model-today', ...makeColumnar(2, { total_tokens: [null, '50000'] }) }],
+      other: makeColumnar(2, { total_tokens: [null, '0'] }),
+      models: [{
+        model: 'model-today',
+        current: makeSummary({ total_tokens: '50000', request_count: '5', success_count: '5' }),
+        current_complete: null,
+        previous: null,
+        first_seen: '2026-12-02',
+        cost: '0.50',
+        cache_savings: null,
+      }],
     }
 
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
@@ -855,19 +872,18 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     renderInsights()
 
-    // KPI 显示今日进行中；Top Models 展示今日半透明柱；④ 本期份额与 ⑤ 排行表各自显示完整日空态。
+    // 顶部 KPI 仍区分完整日与今日进行中，模型图表、份额与排行均含今天。
     expect(await screen.findByText('Today (in progress): 50.00 K')).toBeVisible()
     expect(screen.getByText('Complete UTC days')).toBeVisible()
     expect(screen.queryByText(/Change from/)).not.toBeInTheDocument()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
-    expect(screen.getByText('Stacked bar chart of Tokens showing usage grouped under Other.')).toBeInTheDocument()
+    expect(screen.getByText(/Stacked bar chart of Tokens .*Top model: model-today\./)).toBeInTheDocument()
     expect(screen.queryByText(/with no recorded usage/i)).not.toBeInTheDocument()
-    expect(screen.getByText('No complete-day share yet')).toBeVisible()
-    expect(screen.getByText('No model rankings yet')).toBeVisible()
+    expect(screen.getByText('Doughnut chart of Tokens share for this period. Total 50.00 K; leading model model-today.')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('model-today')).toBeVisible()
 
-    // 切换为中文后，仅「其他」有数据时读屏摘要同样不误报「暂无用量记录」。
     setLocale('zh')
-    expect(await screen.findByText('按Tokens统计的堆叠柱状图，当前用量全部归入「其他」。')).toBeInTheDocument()
+    expect(await screen.findByText(/按Tokens统计的堆叠柱状图.*排名第一为 model-today。/)).toBeInTheDocument()
     expect(screen.queryByText(/暂无用量记录/)).not.toBeInTheDocument()
   })
 
@@ -1397,6 +1413,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         {
           model: 'model-major',
           current: makeSummary({ total_tokens: '999476', request_count: '100' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-01',
           cost: null,
@@ -1405,6 +1422,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         {
           model: 'model-minor',
           current: makeSummary({ total_tokens: '500', request_count: '1' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-01',
           cost: null,
@@ -1413,6 +1431,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         {
           model: 'model-trace',
           current: makeSummary({ total_tokens: '24', request_count: '1' }),
+          current_complete: null,
           previous: null,
           first_seen: '2026-11-01',
           cost: null,
@@ -1526,13 +1545,13 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const usage = (total: string, read: string) =>
       makeSummary({ total_tokens: total, input_tokens: total, cache_read_tokens: read })
     manyPricedFixture.models = [
-      { model: 'model-s2', current: usage('100', '60'), previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '80.00' },
-      { model: 'model-s1', current: usage('200', '120'), previous: null, first_seen: '2026-11-30', cost: '20.00', cache_savings: '50.00' },
-      { model: 'model-s3', current: usage('80', '40'), previous: null, first_seen: '2026-11-30', cost: '8.00', cache_savings: '40.00' },
-      { model: 'model-s4', current: usage('60', '30'), previous: null, first_seen: '2026-11-30', cost: '6.00', cache_savings: '15.00' },
-      { model: 'model-s5', current: usage('40', '20'), previous: null, first_seen: '2026-11-30', cost: '4.00', cache_savings: '10.00' },
-      { model: 'model-s6', current: usage('20', '10'), previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
-      { model: 'model-zero', current: usage('10', '0'), previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
+      { model: 'model-s2', current: usage('100', '60'), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '10.00', cache_savings: '80.00' },
+      { model: 'model-s1', current: usage('200', '120'), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '20.00', cache_savings: '50.00' },
+      { model: 'model-s3', current: usage('80', '40'), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '8.00', cache_savings: '40.00' },
+      { model: 'model-s4', current: usage('60', '30'), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '6.00', cache_savings: '15.00' },
+      { model: 'model-s5', current: usage('40', '20'), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '4.00', cache_savings: '10.00' },
+      { model: 'model-s6', current: usage('20', '10'), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '2.00', cache_savings: '5.00' },
+      { model: 'model-zero', current: usage('10', '0'), current_complete: null, previous: null, first_seen: '2026-11-30', cost: '1.00', cache_savings: '0.00' },
     ]
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input)

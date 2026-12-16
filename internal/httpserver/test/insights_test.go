@@ -389,8 +389,8 @@ func TestInsightsRoutesCORSHeadOptionsGzipETagAndErrors(t *testing.T) {
 		if _, hasRange := rawDetail["range"]; hasRange {
 			t.Fatalf("model detail response must omit range field: %v", rawDetail["range"])
 		}
-		if rawDetail["granularity"] != "week" || rawDetail["previous"] != nil {
-			t.Fatalf("model detail week mismatch: gran=%v prev=%v", rawDetail["granularity"], rawDetail["previous"])
+		if complete, ok := rawDetail["current_complete"]; !ok || complete != nil || rawDetail["granularity"] != "week" || rawDetail["previous"] != nil {
+			t.Fatalf("model detail week mismatch: gran=%v current_complete=%v prev=%v", rawDetail["granularity"], complete, rawDetail["previous"])
 		}
 		starts, ok := rawDetail["starts"].([]any)
 		if !ok || len(starts) != 53 {
@@ -818,7 +818,7 @@ func TestInsightsModelsOnlyCurrentPeriodAndDetailPrevious(t *testing.T) {
 	if err := storage.InitSchema(ctx, db.Writer); err != nil {
 		t.Fatal(err)
 	}
-	// today = 2026-12-02, current = [2026-11-02..2026-12-01], previous = [2026-10-03..2026-11-01]。
+	// today = 2026-12-02, current = [2026-11-02..2026-12-02], previous = [2026-10-03..2026-11-01]。
 	if _, err := db.Writer.Exec(`UPDATE insights_state SET since_day = '2026-10-03' WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
@@ -918,6 +918,7 @@ func TestInsightsModelsOnlyCurrentPeriodAndDetailPrevious(t *testing.T) {
 		t.Fatalf("models[] len = %d, want 2: %+v", len(listFull.Models), listFull.Models)
 	}
 	if listFull.Models[0].Model != "model-alpha" || listFull.Models[0].Current.TotalTokens != "1000" ||
+		listFull.Models[0].CurrentComplete == nil || listFull.Models[0].CurrentComplete.TotalTokens != "1000" ||
 		listFull.Models[0].Previous == nil || listFull.Models[0].Previous.TotalTokens != "200" {
 		t.Fatalf("model-alpha summary = %+v", listFull.Models[0])
 	}
@@ -930,8 +931,8 @@ func TestInsightsModelsOnlyCurrentPeriodAndDetailPrevious(t *testing.T) {
 	// 2. 单模型详情仍返回仅在上期活跃的 model-nocache（current=0, previous=500）。
 	var detail insights.ModelDetailResponse
 	getJSON("/v1/insights/models/model-nocache?granularity=day", &detail)
-	if detail.Current.TotalTokens != "0" || detail.Previous == nil || detail.Previous.TotalTokens != "500" {
-		t.Fatalf("model-nocache detail = current:%+v previous:%+v", detail.Current, detail.Previous)
+	if detail.Current.TotalTokens != "0" || detail.CurrentComplete == nil || detail.CurrentComplete.TotalTokens != "0" || detail.Previous == nil || detail.Previous.TotalTokens != "500" {
+		t.Fatalf("model-nocache detail = current:%+v current_complete:%+v previous:%+v", detail.Current, detail.CurrentComplete, detail.Previous)
 	}
 
 	// 3. 上期覆盖不全（since_day = 2026-10-04）：models[] 仍仅含本期模型且 previous 均为 null。
@@ -947,8 +948,8 @@ func TestInsightsModelsOnlyCurrentPeriodAndDetailPrevious(t *testing.T) {
 	var listPartial insights.ModelsResponse
 	getJSON("/v1/insights/models?granularity=day", &listPartial)
 	if len(listPartial.Models) != 2 ||
-		listPartial.Models[0].Model != "model-alpha" || listPartial.Models[0].Previous != nil ||
-		listPartial.Models[1].Model != "model-beta" || listPartial.Models[1].Previous != nil {
+		listPartial.Models[0].Model != "model-alpha" || listPartial.Models[0].CurrentComplete != nil || listPartial.Models[0].Previous != nil ||
+		listPartial.Models[1].Model != "model-beta" || listPartial.Models[1].CurrentComplete != nil || listPartial.Models[1].Previous != nil {
 		t.Fatalf("partial coverage models[] = %+v", listPartial.Models)
 	}
 	assertCurrentUsage(listPartial.Models)

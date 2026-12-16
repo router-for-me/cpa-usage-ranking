@@ -233,7 +233,7 @@ type ModelSeries struct {
 	ColumnarMetrics
 }
 
-// MetricsSummary 保存单个时间窗口（完整日）的 12 个原始指标标量字符串汇总。
+// MetricsSummary 保存单个时间窗口的 12 个原始指标标量字符串汇总。
 type MetricsSummary struct {
 	TotalTokens      string `json:"total_tokens"`
 	InputTokens      string `json:"input_tokens"`
@@ -249,14 +249,15 @@ type MetricsSummary struct {
 	LatencySamples   string `json:"latency_samples"`
 }
 
-// ModelSummary 表示单个模型在完整日周期内的本期/上期汇总、首次出现日、花费与缓存节省。
+// ModelSummary 表示单个模型的本期汇总、完整日环比数据、首次出现日、花费与缓存节省。
 type ModelSummary struct {
-	Model        string          `json:"model"`
-	Current      MetricsSummary  `json:"current"`
-	Previous     *MetricsSummary `json:"previous"`
-	FirstSeen    *string         `json:"first_seen"`
-	Cost         *string         `json:"cost"`
-	CacheSavings *string         `json:"cache_savings"`
+	Model           string          `json:"model"`
+	Current         MetricsSummary  `json:"current"`
+	CurrentComplete *MetricsSummary `json:"current_complete"`
+	Previous        *MetricsSummary `json:"previous"`
+	FirstSeen       *string         `json:"first_seen"`
+	Cost            *string         `json:"cost"`
+	CacheSavings    *string         `json:"cache_savings"`
 }
 
 // ModelsResponse 为 GET /v1/insights/models 的列式公开响应。
@@ -279,21 +280,22 @@ type ModelsResponse struct {
 
 // ModelDetailResponse 为 GET /v1/insights/models/{model} 的列式公开响应。
 type ModelDetailResponse struct {
-	GeneratedAt  string          `json:"generated_at"`
-	Today        string          `json:"today"`
-	DataSince    string          `json:"data_since"`
-	CostBasis    string          `json:"cost_basis"`
-	Model        string          `json:"model"`
-	Granularity  string          `json:"granularity"`
-	Starts       []string        `json:"starts"`
-	Partial      []bool          `json:"partial"`
-	Final        []bool          `json:"final"`
-	Buckets      ColumnarMetrics `json:"buckets"`
-	Current      MetricsSummary  `json:"current"`
-	Previous     *MetricsSummary `json:"previous"`
-	FirstSeen    *string         `json:"first_seen"`
-	Cost         *string         `json:"cost"`
-	CacheSavings *string         `json:"cache_savings"`
+	GeneratedAt     string          `json:"generated_at"`
+	Today           string          `json:"today"`
+	DataSince       string          `json:"data_since"`
+	CostBasis       string          `json:"cost_basis"`
+	Model           string          `json:"model"`
+	Granularity     string          `json:"granularity"`
+	Starts          []string        `json:"starts"`
+	Partial         []bool          `json:"partial"`
+	Final           []bool          `json:"final"`
+	Buckets         ColumnarMetrics `json:"buckets"`
+	Current         MetricsSummary  `json:"current"`
+	CurrentComplete *MetricsSummary `json:"current_complete"`
+	Previous        *MetricsSummary `json:"previous"`
+	FirstSeen       *string         `json:"first_seen"`
+	Cost            *string         `json:"cost"`
+	CacheSavings    *string         `json:"cache_savings"`
 }
 
 func asciiLower(s string) string {

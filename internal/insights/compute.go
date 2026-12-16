@@ -30,8 +30,8 @@ type bucketAgg struct {
 type modelPeriodAgg struct {
 	id               int64
 	name             string
-	hasCurrent       bool
 	current          reports.Metrics
+	complete         reports.Metrics
 	currentCost      leaderboard.ExactCost
 	currentCacheRead int64
 	previous         reports.Metrics
@@ -73,7 +73,7 @@ func (s *Snapshot) BuildOverview() (OverviewResponse, error) {
 	return resp, nil
 }
 
-// BuildModels 从不可变内存快照生成 /v1/insights/models 的列式响应（前 N、其他、全站合计与完整日汇总）。
+// BuildModels 从不可变内存快照生成 /v1/insights/models 的列式响应（前 N、其他、全站合计与本期汇总）。
 func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 	if s == nil {
 		return ModelsResponse{}, ErrUnavailable
@@ -109,7 +109,7 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		return a
 	}
 
-	// 1. 扫描查询区间 [currentStart, today]：区分完整日（不含今天）与全区间活跃模型。
+	// 1. 本期汇总含今天；按日期升序累加，环比另保留截至昨天的累计值。
 	for d := currentStartDate; !d.After(s.todayDate); d = d.AddDate(0, 0, 1) {
 		ds := d.Format(dayLayout)
 		if ds < s.DataSince {
@@ -119,17 +119,15 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		if dd == nil {
 			continue
 		}
-		isComplete := ds < s.Today
 		for _, entry := range dd.Models {
 			a := getAgg(entry.ModelID)
-			if !isComplete {
-				continue
-			}
-			a.hasCurrent = true
 			var ok bool
 			a.current, ok = reports.AddMetrics(a.current, entry.Metrics)
 			if !ok {
 				return ModelsResponse{}, fmt.Errorf("metrics overflow accumulating current period for model %d", entry.ModelID)
+			}
+			if previousCovered && ds < s.Today {
+				a.complete = a.current
 			}
 			if entry.HasPrice {
 				a.currentCost.Add(entry.Cost)
@@ -142,8 +140,7 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 2. 仅 day 粒度且上期完整落在 data_since 之后时，为本期完整日有用量的模型累加
-	// 上一期窗口 [previousStart, currentStart-1] 的环比数值；其余情况 previous 恒为 null。
+	// 2. 仅 day 粒度且上期完整覆盖时，为本期模型累加上期 [previousStart, currentStart-1] 的用量。
 	if previousCovered {
 		for d := previousStartDate; d.Before(currentStartDate); d = d.AddDate(0, 0, 1) {
 			dd := s.Days[d.Format(dayLayout)]
@@ -152,7 +149,7 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 			}
 			for _, entry := range dd.Models {
 				a, ok := aggs[entry.ModelID]
-				if !ok || !a.hasCurrent {
+				if !ok {
 					continue
 				}
 				a.previous, ok = reports.AddMetrics(a.previous, entry.Metrics)
@@ -163,12 +160,10 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 3. 数字 top 仅从完整日有用量的模型中选取前 N；top=all 仍包含今天活跃的模型以保持 sum(series)==total。
+	// 3. 数字 top 与 top=all 均按本期（含今天）用量排序。
 	candidates := make([]*modelPeriodAgg, 0, len(aggs))
 	for _, a := range aggs {
-		if q.Top.All || a.hasCurrent {
-			candidates = append(candidates, a)
-		}
+		candidates = append(candidates, a)
 	}
 	slices.SortFunc(candidates, func(a, b *modelPeriodAgg) int {
 		return compareModelAgg(a, b, q.RankBy)
@@ -245,13 +240,9 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 		}
 	}
 
-	// 4. 构建 models[]：仅收录本期完整日有用量的模型（candidates 已按 rank_by 排好序）；
-	// 仅在上期完整覆盖时输出这些模型的 previous 数值，否则 previous 为 null。
+	// 4. models[] 收录全部本期模型；仅在上期完整覆盖时成对输出完整日环比数据。
 	modelSummaries := make([]ModelSummary, 0, len(candidates))
 	for _, a := range candidates {
-		if !a.hasCurrent {
-			continue
-		}
 		item := ModelSummary{
 			Model:        a.name,
 			Current:      formatSummary(a.current),
@@ -260,8 +251,8 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 			CacheSavings: formatCacheSavings(a.hasPrice, a.currentCacheRead, a.meta),
 		}
 		if previousCovered {
-			prev := formatSummary(a.previous)
-			item.Previous = &prev
+			item.CurrentComplete = new(formatSummary(a.complete))
+			item.Previous = new(formatSummary(a.previous))
 		}
 		modelSummaries = append(modelSummaries, item)
 	}
@@ -284,7 +275,7 @@ func (s *Snapshot) BuildModels(q ModelsQuery) (ModelsResponse, error) {
 	}, nil
 }
 
-// BuildModelDetail 从不可变内存快照生成单个模型的分桶时间序列与完整日汇总。
+// BuildModelDetail 从不可变内存快照生成单个模型的分桶时间序列与本期汇总。
 func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDetailQuery) (ModelDetailResponse, error) {
 	if s == nil {
 		return ModelDetailResponse{}, ErrUnavailable
@@ -332,10 +323,10 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 		setColumnarCell(&bucketCols, bi, acc.metrics, formatModelCost(hasPrice, acc.cost))
 	}
 
-	var currentMetrics reports.Metrics
+	var currentMetrics, completeMetrics reports.Metrics
 	var currentCost leaderboard.ExactCost
 	var currentCacheRead int64
-	for d := currentStartDate; d.Before(s.todayDate); d = d.AddDate(0, 0, 1) {
+	for d := currentStartDate; !d.After(s.todayDate); d = d.AddDate(0, 0, 1) {
 		ds := d.Format(dayLayout)
 		if ds < s.DataSince {
 			continue
@@ -349,6 +340,9 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 		if !ok {
 			return ModelDetailResponse{}, fmt.Errorf("metrics overflow accumulating model %d current period", modelID)
 		}
+		if ds < s.Today {
+			completeMetrics = currentMetrics
+		}
 		if entry.HasPrice {
 			currentCost.Add(entry.Cost)
 		}
@@ -359,7 +353,7 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 		currentCacheRead += cr
 	}
 
-	var prevSummary *MetricsSummary
+	var completeSummary, prevSummary *MetricsSummary
 	if q.Granularity == GranularityDay {
 		previousStartDate := currentStartDate.AddDate(0, 0, -DayWindowCompleteDays)
 		if previousStartDate.Format(dayLayout) >= s.DataSince {
@@ -375,27 +369,28 @@ func (s *Snapshot) BuildModelDetail(modelID int64, modelName string, q ModelDeta
 					return ModelDetailResponse{}, fmt.Errorf("metrics overflow accumulating model %d previous period", modelID)
 				}
 			}
-			formatted := formatSummary(prevMetrics)
-			prevSummary = &formatted
+			completeSummary = new(formatSummary(completeMetrics))
+			prevSummary = new(formatSummary(prevMetrics))
 		}
 	}
 
 	return ModelDetailResponse{
-		GeneratedAt:  s.GeneratedAt.UTC().Format(time.RFC3339Nano),
-		Today:        s.Today,
-		DataSince:    s.DataSince,
-		CostBasis:    CostBasisCurrentCatalog,
-		Model:        modelName,
-		Granularity:  q.Granularity,
-		Starts:       starts,
-		Partial:      partial,
-		Final:        final,
-		Buckets:      bucketCols,
-		Current:      formatSummary(currentMetrics),
-		Previous:     prevSummary,
-		FirstSeen:    s.firstSeenPtr(modelID),
-		Cost:         formatModelCost(hasPrice, currentCost),
-		CacheSavings: formatCacheSavings(hasPrice, currentCacheRead, meta),
+		GeneratedAt:     s.GeneratedAt.UTC().Format(time.RFC3339Nano),
+		Today:           s.Today,
+		DataSince:       s.DataSince,
+		CostBasis:       CostBasisCurrentCatalog,
+		Model:           modelName,
+		Granularity:     q.Granularity,
+		Starts:          starts,
+		Partial:         partial,
+		Final:           final,
+		Buckets:         bucketCols,
+		Current:         formatSummary(currentMetrics),
+		CurrentComplete: completeSummary,
+		Previous:        prevSummary,
+		FirstSeen:       s.firstSeenPtr(modelID),
+		Cost:            formatModelCost(hasPrice, currentCost),
+		CacheSavings:    formatCacheSavings(hasPrice, currentCacheRead, meta),
 	}, nil
 }
 
@@ -506,12 +501,6 @@ func addEntryToBucket(acc *bucketAgg, entry ModelDayEntry) error {
 }
 
 func compareModelAgg(a, b *modelPeriodAgg, rankBy string) int {
-	if a.hasCurrent != b.hasCurrent {
-		if a.hasCurrent {
-			return -1
-		}
-		return 1
-	}
 	switch rankBy {
 	case RankByRequests:
 		if c := cmpInt64Desc(a.current.RequestCount, b.current.RequestCount); c != 0 {

@@ -31,14 +31,14 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 - UTC 昨天对应 `partial: false, final: false`：自然日虽已结束，但在 `D+2 00:00 UTC` 封窗前仍允许客户端补报修订。
 - **即使 `final: true` 仍可能变化的项**：
   - `cost` 与 `cache_savings`（跟随当前模型目录调价追溯变化）。
-  - `series[]` 与 `other` 的前 N 归属（前 N 按整个查询区间的完整日排名，区间滚动或未封窗日补报可能使某个模型在 `series` 与 `other` 之间切换）。
+  - `series[]` 与 `other` 的前 N 归属（前 N 按整个查询区间（含今天）排名，区间滚动或未封窗日补报可能使某个模型在 `series` 与 `other` 之间切换）。
   - 第三方轮询应通过 `ETag` / `If-None-Match` 重新验证整份响应；适合长期本地归档的是 `final: true` 桶内按模型的原始用量（通过 `top=all` 或 `/v1/insights/models/{model}` 获取）。跨过 `data_since` 的周桶只含部分天数，因此按自然周长期保存时，只应保存 `starts[i] >= data_since` 且 `final[i] == true` 的桶。
 
 ### 花费与缓存节省口径（`cost_basis: "current_catalog"`）
 
 - 每个响应均注明 `"cost_basis": "current_catalog"`。花费按当前生效模型目录的 `prices.default` 单价（单位 `USD` / 百万 Tokens）估算，Token 拆分与缺价回退规则与 `cost` 排行榜完全一致（`uncached_input = input - cache_read - cache_write`，`output` 已包含 `reasoning` 不重复计费，`cache_read` 或 `cache_write` 缺失时回退至 `input`；非 `USD` 或非 `per_million_tokens` 目录时全部花费为 `null`）。
 - 快照刷新时预先计算每个 `(day, model)` 的未舍入定点花费，跨日、跨模型汇总时先无损累加，仅在最终格式化时四舍五入至 `0.01 USD`。全站 `total.cost` 与 `overview.days.cost` 均为各已定价模型花费之和，不从全站合计反推；无价格或已从目录下架的模型自身花费为 `null`（若某日仅有缺价模型产生用量，该日汇总 `cost` 也为 `null`）。
-- **`cache_savings`（缓存节省）** 按查询区间的完整日计算：
+- **`cache_savings`（缓存节省）** 按查询区间（含今天）计算：
   $$\text{cache\_read\_tokens} \times \frac{\text{default.input} - \text{default.cache\_read}}{1{,}000{,}000}$$
   与总花费不同，缓存节省严格按**原始目录字段**判断是否缺价：只要目录中 `default.input` 或 `default.cache_read` 任一为 `null`，该模型的 `cache_savings` 即为 `null`。
 
@@ -87,7 +87,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 
 ## `GET /v1/insights/models`
 
-返回按时间桶汇总的全站合计、前 N 模型序列、前 N 以外模型的 `other` 合计（`top=all` 时为 `null`），以及本期完整日有用量模型的明细汇总 `models[]`。
+返回按时间桶汇总的全站合计、前 N 模型序列、前 N 以外模型的 `other` 合计（`top=all` 时为 `null`），以及本期（含今天）所有活跃模型的明细汇总 `models[]`。
 
 ### 查询参数
 
@@ -99,8 +99,9 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 
 - **参数规则**：不认识的参数忽略；认识的参数取值非法、重复出现，或查询字符串整体格式错误（例如非法 `%` 转义或分号分隔符），一律返回 `400 invalid_parameter`，不回退默认值。响应回显实际生效的 `granularity`、`top` 与 `rank_by`。
 - **固定跨度**：`day` 固定返回最近 `30` 个完整 UTC 日加今天（共 `31` 个桶）；`week` 固定返回最近 `52` 个完整周加本周（共 `53` 个桶），每个桶都从 UTC 周一开始（首桶不截断），且不做环比（`previous` 恒为 `null`）。
-- **前 N 选择**：用数字指定 `top`（`1`–`50`）时，只从**完整日**（不含今天）有用量的模型中按 `rank_by` 选取前 N，所有时间桶复用同一组模型（仅今天出现的模型落入 `other`）；`top=all` 仍包含今天活跃的模型，`other` 为 `null`。
-- **`models[]` 与 `previous`**：`models[]` 只包含本期完整日有用量的模型（`day` 粒度为最近 `30` 个完整 UTC 日，`week` 粒度为这 `53` 周内的完整 UTC 日）；只在上期或只在今天有用量的模型不返回。`day` 粒度下，`previous` 为这些模型紧挨着的前 `30` 个完整 UTC 日数据（用于环比），只要上一期有任何一天早于 `data_since`，所有模型的 `previous` 均为 `null`；`week` 粒度下 `previous` 恒为 `null`。将 `models[]` 中各模型的 `current` 相加即等于本期全站完整日合计。
+- **本期汇总**：`models[]` 包含查询区间内自 `data_since` 起有用量的全部模型，包括仅今天活跃的模型，不含仅上期活跃的模型。`current`、`cost` 和 `cache_savings` 均包含今天。将各模型的 `current` 按指标相加，结果等于 `total` 所有时间桶对应指标之和。
+- **前 N 选择**：`models[]` 按本期（含今天）的 `rank_by` 指标排序。用数字指定 `top`（`1`–`50`）时，所有时间桶的 `series[]` 都取该列表的前 N 个模型，其余归入 `other`。`top=all` 时，`series[]` 按相同顺序包含全部模型，`other` 为 `null`。
+- **环比**：比较 `current_complete` 与 `previous`，不使用 `current`。`day` 粒度下，`current_complete` 汇总最近 `30` 个完整 UTC 日（不含今天），`previous` 汇总紧邻其前的 `30` 个完整 UTC 日。两者均为 `MetricsSummary` 对象；若上一期有任何一天早于 `data_since`，或粒度为 `week`，则两者均为 `null`。
 
 ### 完整响应示例
 
@@ -168,23 +169,24 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
     {
       "model": "model-alpha",
       "current": {
-        "total_tokens": "2700000",
-        "input_tokens": "1800000",
-        "output_tokens": "900000",
-        "cache_read_tokens": "1100000",
+        "total_tokens": "3000000",
+        "input_tokens": "2000000",
+        "output_tokens": "1000000",
+        "cache_read_tokens": "1150000",
         "cache_write_tokens": "40000",
-        "reasoning_tokens": "160000",
-        "request_count": "90",
-        "success_count": "88",
-        "ttft_sum_ms": "2551.000",
-        "ttft_samples": "88",
-        "latency_sum_ms": "10800.500",
-        "latency_samples": "88"
+        "reasoning_tokens": "170000",
+        "request_count": "100",
+        "success_count": "98",
+        "ttft_sum_ms": "3551.000",
+        "ttft_samples": "98",
+        "latency_sum_ms": "14800.500",
+        "latency_samples": "98"
       },
+      "current_complete": null,
       "previous": null,
       "first_seen": "2026-11-30",
-      "cost": "26.60",
-      "cache_savings": "4.95"
+      "cost": "29.88",
+      "cache_savings": "5.18"
     },
     {
       "model": "model-nocache",
@@ -202,6 +204,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
         "latency_sum_ms": "7400.250",
         "latency_samples": "32"
       },
+      "current_complete": null,
       "previous": null,
       "first_seen": "2026-11-30",
       "cost": "81.00",
@@ -215,7 +218,7 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 
 ## `GET /v1/insights/models/{model}`
 
-返回单个模型的分桶时间序列与完整日汇总。
+返回单个模型的分桶时间序列与本期汇总。`current`、`cost` 和 `cache_savings` 均包含今天；`current_complete` 与 `previous` 的完整日环比规则同 `GET /v1/insights/models`。
 
 ### 路径与查询参数
 
@@ -252,23 +255,24 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
     "cost": [null, "14.80", "11.80", "3.28"]
   },
   "current": {
-    "total_tokens": "2700000",
-    "input_tokens": "1800000",
-    "output_tokens": "900000",
-    "cache_read_tokens": "1100000",
+    "total_tokens": "3000000",
+    "input_tokens": "2000000",
+    "output_tokens": "1000000",
+    "cache_read_tokens": "1150000",
     "cache_write_tokens": "40000",
-    "reasoning_tokens": "160000",
-    "request_count": "90",
-    "success_count": "88",
-    "ttft_sum_ms": "2551.000",
-    "ttft_samples": "88",
-    "latency_sum_ms": "10800.500",
-    "latency_samples": "88"
+    "reasoning_tokens": "170000",
+    "request_count": "100",
+    "success_count": "98",
+    "ttft_sum_ms": "3551.000",
+    "ttft_samples": "98",
+    "latency_sum_ms": "14800.500",
+    "latency_samples": "98"
   },
+  "current_complete": null,
   "previous": null,
   "first_seen": "2026-11-30",
-  "cost": "26.60",
-  "cache_savings": "4.95"
+  "cost": "29.88",
+  "cache_savings": "5.18"
 }
 ```
 

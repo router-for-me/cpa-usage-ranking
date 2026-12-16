@@ -68,6 +68,7 @@ export interface MetricsSummary {
 export interface ModelSummary {
   model: string
   current: MetricsSummary
+  current_complete: MetricsSummary | null
   previous: MetricsSummary | null
   first_seen: string | null
   cost: string | null
@@ -103,6 +104,7 @@ export interface ModelDetailResponse {
   final: boolean[]
   buckets: ColumnarMetrics
   current: MetricsSummary
+  current_complete: MetricsSummary | null
   previous: MetricsSummary | null
   first_seen: string | null
   cost: string | null
@@ -186,6 +188,7 @@ function hasModelSummary(value: unknown): value is ModelSummary {
   return isObject(value)
     && typeof value.model === 'string'
     && hasMetricsSummary(value.current)
+    && (value.current_complete === null || hasMetricsSummary(value.current_complete))
     && (value.previous === null || hasMetricsSummary(value.previous))
     && (value.first_seen === null || typeof value.first_seen === 'string')
     && (value.cost === null || typeof value.cost === 'string')
@@ -226,6 +229,7 @@ function isModelDetailResponse(value: unknown): value is ModelDetailResponse {
   const len = (value.starts as string[]).length
   return hasColumnarMetrics(value.buckets, len)
     && hasMetricsSummary(value.current)
+    && (value.current_complete === null || hasMetricsSummary(value.current_complete))
     && (value.previous === null || hasMetricsSummary(value.previous))
     && (value.first_seen === null || typeof value.first_seen === 'string')
     && (value.cost === null || typeof value.cost === 'string')

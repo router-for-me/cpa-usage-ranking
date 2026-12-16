@@ -327,7 +327,7 @@ export function ModelDetailDialog({
                   )}
                 </section>
 
-                {/* 2. Token 构成环形图（本期完整日合计，口径同 ⑥） */}
+                {/* 2. Token 构成环形图（本期含今天，口径同 ⑥） */}
                 <section className="insights-model-chart-card" aria-labelledby="model-detail-comp-title">
                   <div className="insights-model-chart-head">
                     <div>

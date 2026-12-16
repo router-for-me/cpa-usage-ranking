@@ -75,14 +75,14 @@ export const en = {
       return `Stacked bar chart of ${metric} showing usage grouped under Other.`
     },
     shareTitle: 'Period Share',
-    shareCenterTotal: 'Complete total',
-    shareEmptyTitle: 'No complete-day share yet',
-    shareEmptyDetail: 'Period share summarizes completed UTC days and excludes today.',
+    shareCenterTotal: 'Period total',
+    shareEmptyTitle: 'No share data for this period',
+    shareEmptyDetail: 'Period share includes usage through today (UTC).',
     shareAria: 'Model share doughnut chart',
     shareSummary: (metric: string, total: string, topModel: string | null) =>
       topModel
-        ? `Doughnut chart of complete-day ${metric} share. Total ${total}; leading model ${topModel}.`
-        : `Doughnut chart of complete-day ${metric} share with no data.`,
+        ? `Doughnut chart of ${metric} share for this period. Total ${total}; leading model ${topModel}.`
+        : `Doughnut chart of ${metric} share for this period with no data.`,
     rankingTitle: 'Model Rankings',
     rankingCaption: 'Model usage and performance rankings',
     colModel: 'Model',
@@ -97,7 +97,7 @@ export const en = {
     colCacheHit: 'Cache Hit',
     colCost: 'Cost',
     rankingEmptyTitle: 'No model rankings yet',
-    rankingEmptyDetail: 'Completed UTC day metrics per model will appear here once accumulated.',
+    rankingEmptyDetail: 'Model metrics will appear here as usage is reported for this period, including today.',
     rankingCount: (count: number) => `${count} ${count === 1 ? 'model' : 'models'}`,
     rankingShowAll: (count: number) => `Show all ${count} models`,
     rankingShowLess: 'Show top 10',
@@ -139,7 +139,7 @@ export const en = {
     modelDialogTokensAria: (model: string) => `${model} tokens bar chart`,
     modelDialogTokensSummary: (model: string, total: string, hasData: boolean) =>
       hasData
-        ? `Token trend bar chart for ${model}. Complete-day total ${total}.`
+        ? `Token trend bar chart for ${model}. Period total ${total}.`
         : `Token trend bar chart for ${model} with no usage.`,
     modelDialogLatencyTitle: 'TTFT & Latency',
     modelDialogLatencyAria: (model: string) => `${model} TTFT and latency line chart`,
@@ -158,7 +158,7 @@ export const en = {
     modelDialogCompositionAria: (model: string) => `${model} token composition doughnut chart`,
     modelDialogCompositionSummary: (model: string, total: string, topSegment: string | null) =>
       topSegment
-        ? `Token composition doughnut chart for ${model}. Complete-day total ${total}; largest segment ${topSegment}.`
+        ? `Token composition doughnut chart for ${model}. Period total ${total}; largest segment ${topSegment}.`
         : `Token composition doughnut chart for ${model} with no usage.`,
     modelDialogChartEmpty: 'No recorded samples in this window.',
     modelDialogNotFoundTitle: 'Model not found',
@@ -456,14 +456,14 @@ export const zh: Messages = {
       return `按${metric}统计的堆叠柱状图，当前用量全部归入「其他」。`
     },
     shareTitle: '本期份额',
-    shareCenterTotal: '完整日总量',
-    shareEmptyTitle: '暂无完整日份额数据',
-    shareEmptyDetail: '本期份额仅统计已结束的完整 UTC 日，不含今日进行中数据。',
+    shareCenterTotal: '本期总量',
+    shareEmptyTitle: '暂无本期份额数据',
+    shareEmptyDetail: '本期份额包含 UTC 今日进行中的用量。',
     shareAria: '本期模型份额环形图',
     shareSummary: (metric, total, topModel) =>
       topModel
-        ? `完整日${metric}份额环形图，总量 ${total}，占比最高为 ${topModel}。`
-        : `完整日${metric}份额环形图，暂无数据。`,
+        ? `本期${metric}份额环形图，总量 ${total}，占比最高为 ${topModel}。`
+        : `本期${metric}份额环形图，暂无数据。`,
     rankingTitle: '模型排行',
     rankingCaption: '模型用量与性能排行表',
     colModel: '模型',
@@ -478,7 +478,7 @@ export const zh: Messages = {
     colCacheHit: '缓存命中率',
     colCost: '花费',
     rankingEmptyTitle: '暂无模型排行数据',
-    rankingEmptyDetail: '积累完整 UTC 日的模型统计后，将在此展示各模型详细指标。',
+    rankingEmptyDetail: '本期（含今天）有用量上报后，将在此展示各模型详细指标。',
     rankingCount: (count) => `共 ${count} 个模型`,
     rankingShowAll: (count) => `展开全部 ${count} 个模型`,
     rankingShowLess: '收起',
@@ -519,7 +519,7 @@ export const zh: Messages = {
     modelDialogTokensAria: (model) => `${model} Tokens 柱状图`,
     modelDialogTokensSummary: (model, total, hasData) =>
       hasData
-        ? `${model} 的 Tokens 柱状图，本期完整日合计 ${total}。`
+        ? `${model} 的 Tokens 柱状图，本期合计 ${total}。`
         : `${model} 的 Tokens 柱状图，暂无用量记录。`,
     modelDialogLatencyTitle: 'TTFT 与延迟',
     modelDialogLatencyAria: (model) => `${model} TTFT 与延迟折线图`,
@@ -538,7 +538,7 @@ export const zh: Messages = {
     modelDialogCompositionAria: (model) => `${model} Token 构成环形图`,
     modelDialogCompositionSummary: (model, total, topSegment) =>
       topSegment
-        ? `${model} 的 Token 构成环形图，本期完整日合计 ${total}，最大分段为 ${topSegment}。`
+        ? `${model} 的 Token 构成环形图，本期合计 ${total}，最大分段为 ${topSegment}。`
         : `${model} 的 Token 构成环形图，暂无用量记录。`,
     modelDialogChartEmpty: '该时间范围内暂无记录。',
     modelDialogNotFoundTitle: '未找到该模型',
