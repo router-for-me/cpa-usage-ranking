@@ -44,6 +44,7 @@ type Config struct {
 	DailyRetentionDays               int
 	CacheRefreshInterval             time.Duration
 	AdminOwner                       *admin.Owner
+	AdminConfigFile                  string
 	AdminConfigInsecurePerm          bool
 	AdminAllowLocalHTTP              bool
 }

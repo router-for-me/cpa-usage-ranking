@@ -131,16 +131,26 @@ type Key struct {
 // unknown and zero-execution items remain in the digest but not the rows.
 // Duplicate names or aliases resolving to the same canonical model are merged additively.
 func (p Prepared) Aggregate(registry *models.Registry) (map[Key]Metrics, error) {
+	rows, _, err := p.aggregate(registry)
+	return rows, err
+}
+
+func (p Prepared) aggregate(registry *models.Registry) (map[Key]Metrics, []string, error) {
 	rows := make(map[Key]Metrics)
+	var unmatched []string
 	for _, item := range p.items {
 		resolved, err := registry.Resolve(item.Model)
-		if err != nil || !resolved.Matched {
-			// 单条陌生或异常模型名静默跳过，避免整日合法模型用量被连坐拒收。
+		if err != nil {
+			continue
+		}
+		if !resolved.Matched {
+			// 复用本次解析结果，只暂存格式合法的末段，整份快照提交后才交给收集器。
+			unmatched = append(unmatched, resolved.NormalizedName)
 			continue
 		}
 		metric, err := itemMetrics(item)
 		if err != nil {
-			return nil, ErrInvalid
+			return nil, nil, ErrInvalid
 		}
 		if metric.RequestCount == 0 {
 			continue
@@ -149,7 +159,7 @@ func (p Prepared) Aggregate(registry *models.Registry) (map[Key]Metrics, error) 
 		if existing, ok := rows[key]; ok {
 			merged, ok := addMetrics(existing, metric)
 			if !ok {
-				return nil, ErrInvalid
+				return nil, nil, ErrInvalid
 			}
 			rows[key] = merged
 		} else {
@@ -157,7 +167,7 @@ func (p Prepared) Aggregate(registry *models.Registry) (map[Key]Metrics, error) 
 		}
 	}
 	if len(rows) == 0 {
-		return rows, nil
+		return rows, unmatched, nil
 	}
 	// 按模型 ID 固定顺序累加全模型总计，消除 map 遍历随机顺序对浮点耗时和的微小影响。
 	keys := make([]int64, 0, len(rows))
@@ -170,13 +180,13 @@ func (p Prepared) Aggregate(registry *models.Registry) (map[Key]Metrics, error) 
 		var ok bool
 		total, ok = addMetrics(total, rows[Key{ModelID: id}])
 		if !ok {
-			return nil, ErrInvalid
+			return nil, nil, ErrInvalid
 		}
 	}
 	if total.RequestCount != 0 {
 		rows[Key{}] = total
 	}
-	return rows, nil
+	return rows, unmatched, nil
 }
 
 // AddMetrics 合并非负原始计数及耗时总和；溢出或非有限值不会产生部分结果。

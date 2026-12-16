@@ -63,7 +63,7 @@ Full scoring formulas, tie-breaking, and UI formatting rules are documented in *
 | [Client Integration Guide](docs/integration.md) | Endpoints, OAuth & multi-writer flows, snapshot schema, cURL, errors & retries |
 | [Leaderboards and Scoring](docs/leaderboards.md) | 6 boards, 6 UTC periods, scoring formulas, tie-breaking, UI formatting |
 | [Insights API](docs/insights.md) | Public read-only site & model trends, columnar format, `final` rules, cost & cache savings |
-| [Model, Avatar, and Brand Catalogs](docs/catalogs.md) | Canonical model & alias matching, embedded WebP avatars, brand assets |
+| [Model, Avatar, and Brand Catalogs](docs/catalogs.md) | Model & alias matching, `unmatched-models.txt`, embedded WebP avatars, brand assets |
 | [Deployment and Configuration Guide](docs/deployment.md) | Docker Compose, GHCR policy, GitHub OAuth, reverse proxy, full env vars, backups |
 | [Administrator Console](docs/admin.md) | Optional moderation console: owner/DB admins, user search, ban & exclude rules |
 | [Storage, Settlement, and Caching](docs/storage.md) | SQLite WAL pools, schema, serialized writer, UTC settlement & retention, cache |

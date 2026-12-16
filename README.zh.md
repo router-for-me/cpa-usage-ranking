@@ -63,7 +63,7 @@
 | [客户端接入指南](docs/integration.zh.md) | 接口总览、OAuth 与多端上报时序、日快照规范、cURL 示例、错误码与重试 |
 | [排行榜与评分规则](docs/leaderboards.zh.md) | 六大榜单、六个 UTC 周期、评分公式、并列规则与前端格式化 |
 | [Insights 公开统计接口](docs/insights.zh.md) | 全站与按模型只读趋势接口、列式格式、`final` 语义、花费与缓存节省口径 |
-| [模型、头像与品牌资源目录](docs/catalogs.zh.md) | 标准模型与别名匹配、内置 WebP 头像目录与品牌资源 |
+| [模型、头像与品牌资源目录](docs/catalogs.zh.md) | 模型与别名匹配、未匹配清单 `unmatched-models.txt`、内置 WebP 头像与品牌资源 |
 | [部署、配置与运维指南](docs/deployment.zh.md) | Docker Compose、GHCR 策略、GitHub OAuth、反向代理、全量环境变量与备份 |
 | [管理员控制台](docs/admin.zh.md) | 可选治理后台：主/普通管理员、用户检索、封禁与下榜规则 |
 | [存储、结算与缓存架构](docs/storage.zh.md) | SQLite WAL 连接池、表结构、串行写队列、UTC 日结保留与原子缓存 |

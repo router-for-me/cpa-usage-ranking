@@ -38,6 +38,14 @@ After opening SQLite, the server checks the persisted catalog path `<dir(RANKING
   - Official date snapshots, `-max`, and `-latest` are **never** stripped automatically; official dated variants, cross-channel dot/hyphen aliases, and Gemini thinking-intensity aliases (such as `gemini-4-carbon-high`) remain managed explicitly in `alias`.
 - Matched names and aliases map to their canonical model ID. Unmatched or malformed unknown model entries are silently skipped during aggregation so a single unfamiliar model never rejects valid models in the same report, and are never inserted into SQLite. There is no HTTP CRUD API for editing individual models; administrators can only trigger a sync from the server-configured `RANKING_MODELS_URL` via [`POST /v1/admin/models/refresh`](admin.md#user-management-and-moderation).
 
+### Unmatched model names
+
+Check `unmatched-models.txt` next to the SQLite database (`/data/unmatched-models.txt` in Docker) **before restarting or upgrading**. Before accepting reports, the server removes the previous list and any `.models-<digits>.tmp` files left by interrupted atomic writes in the same directory. The list is absent until there are names to save.
+
+- Only committed snapshots contribute valid, unmatched model names. The file contains one sorted, unique name per line, with route prefixes removed and ASCII letters lowercased. It contains no seat IDs, usage metrics or report bodies. Treat the names as untrusted input, not approved catalog entries.
+- Reports only add names to memory. Every ten minutes, the server merges them with the file, drops names now recognized by the active catalog and atomically replaces the file if it changed. A catalog refresh triggers this check on the next tick even without new reports.
+- The pending set and file each hold up to 8,192 distinct names. This diagnostic list is best-effort: excess names may be dropped. Shutdown discards pending names without flushing them. File errors do not block reporting; a failed flush is retried on the next tick.
+
 ### Schema and Reference Prices
 
 - Top-level fields: optional reference metadata `currency` (defaults to `"USD"`) and `price_unit` (defaults to `"per_million_tokens"`), plus required `models` (array of `{model_name, alias?, prices?}`; `alias` and `prices` may be omitted). Custom catalogs with other `currency` or `price_unit` values still load for model matching, but `cost` leaderboard pricing is enabled only for `USD` + `per_million_tokens`.

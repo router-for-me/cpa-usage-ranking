@@ -53,6 +53,7 @@ func loadAdmin(cfg *Config) error {
 		if decoder.Decode(&owner) != nil || decoder.Decode(new(any)) != io.EOF || !admin.ValidCredentials(owner.Username, owner.Password) {
 			return errors.New("invalid administrator configuration: use a 3-64 character ASCII username and a 12-72 byte password")
 		}
+		cfg.AdminConfigFile = path
 		cfg.AdminOwner = &owner
 	}
 	if value, ok := lookupTrimmed("RANKING_ADMIN_ALLOW_INSECURE_LOCAL_HTTP"); ok {
