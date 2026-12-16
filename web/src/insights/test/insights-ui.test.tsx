@@ -494,13 +494,15 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(within(tokensCard).getByText('18014.40 T')).toBeVisible()
     expect(within(tokensCard).getByTitle('18,014,398,509,481,986')).toBeVisible()
     expect(within(tokensCard).getByText('+100.0%')).toBeVisible()
-    expect(within(tokensCard).getByText('Today (in progress): 350.00 K')).toBeVisible()
+    expect(tokensCard.querySelector('.insights-kpi-today')).toHaveTextContent('Today (in progress): 350.00 K')
+    expect(within(tokensCard).getByText('350.00 K')).toBeVisible()
     expect(tokensCard.querySelector('.insights-kpi-today .sr-only')).toBeNull()
 
     const costCard = kpiSection.querySelector('[data-kpi="cost"]') as HTMLElement
     expect(costCard).toHaveClass('insights-kpi-card--large')
     expect(within(costCard).getByText('$30.00')).toBeVisible()
-    expect(within(costCard).getByText('Today (in progress): $4.25')).toBeVisible()
+    expect(costCard.querySelector('.insights-kpi-today')).toHaveTextContent('Today (in progress): $4.25')
+    expect(within(costCard).getByText('$4.25')).toBeVisible()
     expect(costCard.querySelector('.insights-kpi-today .sr-only')).toBeNull()
 
     // 小卡片（活跃模型、请求数、成功率）视觉展示短文案「Today …」，读屏文本提供完整「Today (in progress): …」。
@@ -519,6 +521,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(successRateCard).toHaveClass('insights-kpi-card--compact')
     expect(successRateCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('Today 100.00%')
     expect(successRateCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 100.00%')
+    expect(kpiCards.map(card => card.querySelector('.insights-kpi-today-value')?.getAttribute('title')))
+      .toEqual(['350,000', '$4.25 USD', '4', '25', '100.00 %'])
     expect(within(kpiSection).getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
 
     // ② Top Models 不再显示「半透明柱」说明小标签与面板副标题。
@@ -873,7 +877,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
 
     // 顶部 KPI 仍区分完整日与今日进行中，模型图表、份额与排行均含今天。
-    expect(await screen.findByText('Today (in progress): 50.00 K')).toBeVisible()
+    const todayTokens = await within(screen.getByRole('region', { name: 'Daily overview KPIs' })).findByText('50.00 K')
+    expect(todayTokens).toBeVisible()
+    expect(todayTokens.closest('.insights-kpi-today')).toHaveTextContent('Today (in progress): 50.00 K')
     expect(screen.getByText('Complete UTC days')).toBeVisible()
     expect(screen.queryByText(/Change from/)).not.toBeInTheDocument()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
@@ -964,9 +970,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     ).toEqual(['Tokens', '估算花费', '活跃模型', '请求数', '成功率'])
     // 中文大卡片保留「今日进行中：…」，小卡片展示短文案「今日 …」并用读屏文本保留完整含义。
     const zhTokensCard = zhKpiSection.querySelector('[data-kpi="tokens"]') as HTMLElement
-    expect(within(zhTokensCard).getByText('今日进行中：350.00 K')).toBeVisible()
+    expect(zhTokensCard.querySelector('.insights-kpi-today')).toHaveTextContent('今日进行中：350.00 K')
+    expect(within(zhTokensCard).getByText('350.00 K')).toBeVisible()
     const zhCostCard = zhKpiSection.querySelector('[data-kpi="cost"]') as HTMLElement
-    expect(within(zhCostCard).getByText('今日进行中：$4.25')).toBeVisible()
+    expect(zhCostCard.querySelector('.insights-kpi-today')).toHaveTextContent('今日进行中：$4.25')
+    expect(within(zhCostCard).getByText('$4.25')).toBeVisible()
     const zhModelsCard = zhKpiSection.querySelector('[data-kpi="models"]') as HTMLElement
     expect(zhModelsCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('今日 4')
     expect(zhModelsCard.querySelector('.insights-kpi-today-text')).toHaveAttribute('aria-hidden', 'true')
@@ -1393,7 +1401,10 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       <PeriodShareSection models={models} rankBy="cost" {...state} />
     </>)
     expect(screen.getByText('$1,234,567.89')).toHaveAttribute('title', '$1,234,567.89 USD')
-    expect(screen.getByText('Today (in progress): $1,000,000.01')).toBeVisible()
+    const todayCost = screen.getByText('$1,000,000.01')
+    expect(todayCost).toBeVisible()
+    expect(todayCost).toHaveAttribute('title', '$1,000,000.01 USD')
+    expect(todayCost.closest('.insights-kpi-today')).toHaveTextContent('Today (in progress): $1,000,000.01')
     expect(screen.getByText('$1,234,597.89')).toBeVisible()
     const { tooltip } = chartMocks.doughnutCalls.at(-1)!.options.plugins as {
       tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
