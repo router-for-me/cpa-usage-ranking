@@ -146,7 +146,16 @@
 }
 
 .insights-panel-head--compact {
-  padding-bottom: 14px;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.insights-panel-head--compact .insights-meta-chip {
+  flex: none;
+  padding: 2px 6px;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 .insights-panel-copy {

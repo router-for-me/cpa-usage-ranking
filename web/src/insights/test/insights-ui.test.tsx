@@ -915,6 +915,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 按钮立即高亮，但在周粒度响应返回前，表格仍展示已渲染的日粒度数据（含环比）。
     expect(weekButton).toHaveAttribute('aria-pressed', 'true')
     expect(within(screen.getByRole('table')).getByText('+50.0%')).toBeVisible()
+    const headers = ['Period Share', 'Cache Read Savings (est.)'].map(name =>
+      screen.getByRole('heading', { name }).closest<HTMLElement>('.insights-panel-head')!)
+    for (const header of headers) {
+      expect(within(header).getByText('30 Days')).toHaveAttribute('title', '2026-11-29 – 2026-12-02 UTC')
+    }
 
     await act(async () => {
       resolveWeek(jsonResponse(makeModelsFixture('week', 'tokens')))
@@ -922,6 +927,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     await waitFor(() => {
       expect(within(screen.getByRole('table')).queryByText('+50.0%')).not.toBeInTheDocument()
     })
+    for (const header of headers) {
+      expect(within(header).getByText('52 Weeks')).toHaveAttribute('title', '2026-11-16 – 2026-12-02 UTC')
+    }
   })
 
   it('prefetches sibling granularity on hover and renders localized Chinese copy', async () => {
@@ -969,7 +977,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const zhSuccessCard = zhKpiSection.querySelector('[data-kpi="successRate"]') as HTMLElement
     expect(zhSuccessCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('今日 100.00%')
     expect(zhSuccessCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：100.00%')
-    expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
+    const zhShare = screen.getByRole('heading', { name: '本期份额' })
+    expect(zhShare).toBeVisible()
+    expect(within(zhShare.closest<HTMLElement>('.insights-share-card')!).getByText('30 天')).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Token 结构' })).toBeVisible()
     expect(screen.getByText('缓存命中率：40.0%')).toBeInTheDocument()
@@ -977,6 +987,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getByText('输出 / 输入：42.9%')).toBeInTheDocument()
     expect(screen.getByText('推理占输出：33.3%')).toBeInTheDocument()
     const zhSavings = screen.getByRole('heading', { name: /缓存读取节省\s*（估算）/ }).closest('.insights-savings-card') as HTMLElement
+    expect(within(zhSavings).getByText('30 天')).toBeVisible()
     expect(within(zhSavings).getByText('缓存读取 Tokens')).toBeVisible()
     expect(within(zhSavings).getByText('总 Tokens')).toBeVisible()
     expect(within(zhSavings).getByText('读取占总量')).toBeVisible()
