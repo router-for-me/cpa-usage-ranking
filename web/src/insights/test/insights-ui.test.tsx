@@ -1468,7 +1468,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
       }
     ).tooltip.callbacks.label
-    expect(labelCb({ dataIndex: 0 })).toContain('(99.9%)')
+    expect(donutCall.data.labels).toEqual(['model-major', 'model-minor', 'model-trace'])
+    expect(labelCb({ dataIndex: 0 }).trim()).toBe('999.48 K (99.9%)')
     expect(labelCb({ dataIndex: 1 })).toContain('(<0.1%)')
     expect(labelCb({ dataIndex: 2 })).toContain('(<0.1%)')
   })
