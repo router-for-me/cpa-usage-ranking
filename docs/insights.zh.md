@@ -9,7 +9,13 @@ Insights 接口提供匿名、公开只读的全站 AI 用量与性能聚合数�
 - **仅返回全站原始汇总**：Insights 计入全部被接受的上报数据（不区分席位封禁、隐藏或退出状态），仅返回 12 个原始指标与按当前目录估算的花费（及各模型的缓存节省）。比例、份额、均值与环比等派生指标由调用方自行计算。
 - **不公开任何人数或单席数据**：座位数、去重用户数、注册总数以及任何单个席位的数据均不会出现在 Insights 公开响应中。
 - **HTTP 方法与响应头**：三个接口均支持 `GET`、`HEAD` 与 `OPTIONS`（`204 No Content`），附带公开只读 CORS 响应头（`Access-Control-Allow-Origin: *`、`Access-Control-Expose-Headers: ETag, Retry-After`），与排行榜及 `/v1/models` 共用公开只读限流（`429 public_read_rate_limited`），仅在 `200` 和 `304` 响应上返回 `Cache-Control: no-cache`（`400`、`404`、`429`、`503` 等错误响应沿用全局默认的 `Cache-Control: no-store`），并在 `GET` 响应体不小于 `1,024` 字节且客户端接受 `gzip` 时启用可选压缩（通过限流的 `GET`/`HEAD` 均携带 `Vary: Accept-Encoding`）。
-- **版本兼容约定（`/v1`）**：`/v1` 范围内仅做向后兼容的新增（新增响应字段或新增允许的参数取值），不修改、不删除已有字段的名称与语义；调用方应忽略不认识的扩展字段。若未来存在不兼容变更，将另开 `/v2`。
+- 调用方应忽略 `/v1` 响应中不认识的 JSON 字段。
+
+### 模型环比迁移指南
+
+在 `v1.1.2` 中，`current` 只统计完整 UTC 日。现在，模型列表和模型详情接口的 `current`、`cost` 和 `cache_savings` 都计入 UTC 当天的用量。前 N 名也按含当天的总量选取，因此当天首次使用的模型就能参与排名。
+
+展示本期累计值时使用 `current`。计算环比时，改用 `current_complete` 与 `previous` 比较，确保两期各包含 30 个完整 UTC 日。任一字段为 `null` 时，跳过环比。若需兼容旧版服务端，只有在响应中**缺少** `current_complete` 字段且 `previous` 有值时，才用 `current` 与 `previous` 比较。
 
 ## 公共格式与统计口径
 

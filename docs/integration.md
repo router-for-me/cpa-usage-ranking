@@ -16,8 +16,8 @@ All paths are relative to the deployment's HTTPS origin (for example `https://ra
 | `PUT` | `/v1/clients/report/{utc_day}` | Registered `Bearer <secret>` | Atomically replace the seat's full cumulative snapshot for one UTC day |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | None | Fetch the latest published Top-100 leaderboard cache (public read-only CORS and optional `gzip` enabled) |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/insights/overview` | None | Fetch the last 366 UTC days of columnar site-wide aggregates (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
-| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models` | None | Fetch bucketed Top-N / `all` model trends and complete-day summaries (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
-| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models/{model}` | None | Fetch bucketed trends and complete-day summaries for one model (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models` | None | Fetch bucketed Top-N / `all` model trends and period summaries including today (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models/{model}` | None | Fetch one model's bucketed trends and period summary including today (weak `ETag` / `304`, public read-only CORS, optional `gzip`) |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/models` | None | Fetch the active canonical model, alias, and reference-price catalog (`ETag` / `304`, public read-only CORS enabled) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | None | Fetch the built-in fallback avatar catalog, default ID, and relative asset paths (CORS + cross-origin resource policy) |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | None | Fetch a fallback avatar WebP binary (`HEAD` returns headers only; CORS + cross-origin resource policy) |
@@ -332,6 +332,7 @@ GET /v1/leaderboards/{board}/{period}
 ### Reading Insights
 
 - `GET` / `HEAD` / `OPTIONS` `/v1/insights/overview`, `/v1/insights/models`, and `/v1/insights/models/{model}` serve columnar UTC site-wide and per-model usage aggregates directly from an immutable in-memory snapshot (no per-seat or headcount data).
+- For both model endpoints, display `current` as the period total including today. Compare `current_complete` with `previous` for changes over complete UTC days. See [Migrating Model Comparisons](insights.md#migrating-model-comparisons).
 - Emits `Cache-Control: no-cache`, a weak `ETag: W/"..."` (supporting `If-None-Match` → `304 Not Modified` without recomputation or compute-queue consumption), public read-only CORS headers, and optional `gzip` compression for `GET` responses of at least `1,024` bytes (`Vary: Accept-Encoding` emitted on admitted `GET`/`HEAD` responses). Shares the public read-only rate limit with `/v1/leaderboards/*` and `/v1/models`. Full schemas, query parameters, `final` semantics, and cost/cache-savings rules are in [Insights API](insights.md).
 
 ### Completion Signals vs. Non-Guarantees
