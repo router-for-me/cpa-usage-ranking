@@ -16,8 +16,8 @@
 | `PUT` | `/v1/clients/report/{utc_day}` | 已注册的 `Bearer <secret>` | 原子替换该席位某个 UTC 日的完整累计快照 |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/leaderboards/{board}/{period}` | 无需 | 读取最新发布的公开缓存榜单（最多 100 名；支持公开只读 CORS 与可选 `gzip` 压缩） |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/insights/overview` | 无需 | 读取最近 366 个 UTC 日的列式全站合计（支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
-| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models` | 无需 | 读取分桶前 N / 全部模型趋势与完整日汇总（支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
-| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models/{model}` | 无需 | 读取单个模型的分桶趋势与完整日汇总（支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models` | 无需 | 读取前 N 名或全部模型的分桶趋势与本期汇总（含今天，支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
+| `GET` / `HEAD` / `OPTIONS` | `/v1/insights/models/{model}` | 无需 | 读取单个模型的分桶趋势与本期汇总（含今天，支持弱 `ETag` / `304`、公开只读 CORS 与可选 `gzip` 压缩） |
 | `GET` / `HEAD` / `OPTIONS` | `/v1/models` | 无需 | 读取当前生效的标准模型、别名与参考价格目录（支持 `ETag` / `304` 与公开只读 CORS） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/catalog.json` | 无需 | 获取内置回退头像清单、默认 ID 及相对图片路径（支持 CORS 与跨站资源加载） |
 | `GET` / `HEAD` / `OPTIONS` | `/avatars/{path}` | 无需 | 获取回退 WebP 头像二进制（`HEAD` 仅返回响应头；支持 CORS 与跨站资源加载） |
@@ -332,6 +332,7 @@ GET /v1/leaderboards/{board}/{period}
 ### 读取公开洞察统计（Insights）
 
 - `GET` / `HEAD` / `OPTIONS` `/v1/insights/overview`、`/v1/insights/models` 与 `/v1/insights/models/{model}` 直接从不可变内存快照返回按 UTC 日与模型汇总的列式聚合数据（不含单席位明细与任何人数/座位数）。
+- 在模型列表和模型详情中，用 `current` 展示本期累计值（含今天），用 `current_complete` 和 `previous` 计算环比（仅完整 UTC 日）。详见[模型环比迁移指南](insights.zh.md#模型环比迁移指南)。
 - 响应附带 `Cache-Control: no-cache`、弱 `ETag: W/"..."`（支持 `If-None-Match` 返回 `304 Not Modified` 且不占用计算并发名额）、公开只读 CORS 响应头，并在 `GET` 响应体不小于 `1,024` 字节且客户端接受 `gzip` 时启用可选压缩（通过限流的 `GET`/`HEAD` 携带 `Vary: Accept-Encoding`）；与 `/v1/leaderboards/*`、`/v1/models` 共用公开只读接口限流。完整响应结构、查询参数、`final` 含义与花费口径详见[Insights 公开统计接口](insights.zh.md)。
 
 ### 完成标志与非保证边界

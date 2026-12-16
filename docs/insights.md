@@ -9,7 +9,13 @@ The Insights API exposes anonymous, read-only, site-wide AI usage and performanc
 - **Site-wide raw aggregates only**: Insights counts all accepted reports regardless of seat moderation or withdrawal flags, and publishes only the 12 raw metrics plus catalog-based estimated cost (and per-model cache savings). Derived ratios, shares, and period-over-period percentages are computed by callers.
 - **No headcount or per-seat data**: Seat counts, unique user counts, registration totals, and per-seat breakdowns are never returned by any Insights endpoint.
 - **HTTP methods and headers**: All three endpoints accept `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), share the public read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Expose-Headers: ETag, Retry-After`), share the public read rate limit (`429 public_read_rate_limited`), emit `Cache-Control: no-cache` on `200` and `304` responses (error responses such as `400`, `404`, `429`, and `503` keep the global default `Cache-Control: no-store`), and support optional `gzip` response compression for `GET` responses of at least `1,024` bytes (`Vary: Accept-Encoding` is emitted on admitted `GET`/`HEAD` responses).
-- **Versioning & compatibility (`/v1`)**: Within `/v1`, changes are strictly additive (new response fields or new accepted parameter values); existing field names and semantics are never modified or removed. Clients should ignore unknown JSON fields. Any breaking change will be introduced under `/v2`.
+- Clients should ignore unknown JSON fields in `/v1` responses.
+
+### Migrating Model Comparisons
+
+In `v1.1.2`, `current` covered only complete UTC days. The model list and model detail endpoints now include usage from the current UTC day in `current`, `cost`, and `cache_savings`. Top-N selection also includes today, so a model can enter the ranking on its first day of use.
+
+Use `current` for period totals. For period-over-period changes, compare `current_complete` with `previous` so both periods cover 30 complete UTC days. Skip the comparison if either field is `null`. If an older server **omits** `current_complete` and provides a non-null `previous`, compare `current` with `previous`.
 
 ## Shared Format and Semantics
 
