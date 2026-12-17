@@ -7,7 +7,7 @@ import { InsightsLine } from './lifecycle'
 import {
   computeTickStep,
   formatAxisNumber,
-  formatBucketTitle,
+  formatBucketTooltipTitle,
   formatRatioAxisPercent,
   formatShortBucketLabel,
   readChartTheme,
@@ -150,8 +150,7 @@ export function TokenProfileChart({
             if (idx === undefined) return ''
             const start = starts[idx]
             if (!start) return ''
-            const base = formatBucketTitle(start, granularity)
-            return partial[idx] ? `${base} · ${inProgressLabel}` : base
+            return formatBucketTooltipTitle(start, granularity, Boolean(partial[idx]), inProgressLabel)
           },
           label(item) {
             const formatted = metric.bucketFormatted[item.dataIndex]

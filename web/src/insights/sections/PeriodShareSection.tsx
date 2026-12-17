@@ -6,6 +6,7 @@ import { DonutChart } from '../charts/DonutChart'
 import { formatMetricValue } from '../charts/theme'
 import { derivePeriodShare, formatSharePercent } from '../derive'
 import { ModelLogo } from '../VendorLogo'
+import { PeriodRange } from './PeriodRange'
 
 export interface PeriodShareSectionProps {
   models: ModelsResponse | null
@@ -43,6 +44,7 @@ export const PeriodShareSection = memo(function PeriodShareSection({
         <div className="insights-panel-copy">
           <h2 id="insights-share-title">{m.insights.shareTitle}</h2>
         </div>
+        <PeriodRange models={models} />
       </div>
 
       {error && !models ? (
@@ -61,7 +63,7 @@ export const PeriodShareSection = memo(function PeriodShareSection({
             <DonutChart
               slices={shareData.slices}
               rankBy={shareData.rankBy}
-              centerLabel={m.insights.shareCenterTotal}
+              centerLabel={m.insights.shareMetricTotal[shareData.rankBy]}
               centerValue={centerValue}
               animationKey={animationKey}
               visualKey={locale}

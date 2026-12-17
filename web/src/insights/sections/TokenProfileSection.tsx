@@ -11,6 +11,7 @@ import {
 } from '../derive'
 import type { TokenProfileMetricKey } from '../palette'
 import { ModelLogo } from '../VendorLogo'
+import { PeriodRange } from './PeriodRange'
 
 export interface TokenProfileSectionProps {
   models: ModelsResponse | null
@@ -228,6 +229,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
               {m.insights.savingsTitle} <small>{m.insights.savingsEstimate}</small>
             </h2>
           </div>
+          <PeriodRange models={models} />
         </div>
 
         {error && !models ? (

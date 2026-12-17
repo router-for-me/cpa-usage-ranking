@@ -103,6 +103,17 @@ export function formatBucketTitle(start: string, granularity: InsightsGranularit
   return `${start} UTC`
 }
 
+// 进行中桶折成两行，避免窄画布下 Chart.js 单行标题超出画布右侧被裁切。
+export function formatBucketTooltipTitle(
+  start: string,
+  granularity: InsightsGranularity,
+  isPartial: boolean,
+  inProgressLabel: string,
+): string | string[] {
+  const base = formatBucketTitle(start, granularity)
+  return isPartial && inProgressLabel ? [base, inProgressLabel] : base
+}
+
 export function computeTickStep(ticks: readonly { value: number }[]): number | undefined {
   let minStep = Number.POSITIVE_INFINITY
   for (let i = 1; i < ticks.length; i++) {

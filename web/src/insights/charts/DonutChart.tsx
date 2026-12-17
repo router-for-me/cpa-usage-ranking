@@ -48,7 +48,8 @@ export function DonutChart({
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: theme.tooltipBg,
+        // 环形图提示框会覆盖中心汇总文字，用不透明底色避免下方大号数字透出重影。
+        backgroundColor: '#0f172a',
         titleColor: theme.tooltipText,
         bodyColor: theme.tooltipText,
         borderColor: theme.tooltipBorder,
@@ -63,9 +64,8 @@ export function DonutChart({
           label(item) {
             const slice = slices[item.dataIndex]
             if (!slice) return ''
-            const value = `${formatMetricValue(slice.rawValue, rankBy)} (${formatSharePercent(slice.sharePercent)})`
-            // 提示框标题已有模型名，金额单独占一行，避免在窄画布上截断。
-            return rankBy === 'cost' ? ` ${value}` : ` ${slice.label}: ${value}`
+            // Chart.js 已用扇区名称作标题，正文只显示数值和占比。
+            return ` ${formatMetricValue(slice.rawValue, rankBy)} (${formatSharePercent(slice.sharePercent)})`
           },
         },
       },

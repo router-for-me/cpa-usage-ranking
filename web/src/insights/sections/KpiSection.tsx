@@ -127,6 +127,7 @@ export const KpiSection = memo(function KpiSection({
             const todayText = card.metric.todayRaw !== null
               ? formatKpiValue(card.metric.todayRaw, card.kind)
               : null
+            const compact = card.size === 'compact'
 
             return (
               <SpotlightCard
@@ -160,18 +161,19 @@ export const KpiSection = memo(function KpiSection({
 
                 {todayText !== null && (
                   <p className="insights-kpi-today">
-                    <span className="insights-live-dot" aria-hidden="true" />
-                    {card.size === 'compact' ? (
-                      <>
-                        <span className="insights-kpi-today-text" aria-hidden="true">
-                          <span className="insights-kpi-today-prefix">{m.insights.kpiTodayShort}</span>
-                          {' '}
-                          <span className="insights-kpi-today-value">{todayText}</span>
-                        </span>
-                        <span className="sr-only">{m.insights.kpiTodayInProgress(todayText)}</span>
-                      </>
-                    ) : (
-                      <span className="insights-kpi-today-text">{m.insights.kpiTodayInProgress(todayText)}</span>
+                    <span className="insights-kpi-today-text" aria-hidden={compact || undefined}>
+                      <span className="insights-kpi-today-prefix">
+                        {compact ? `${m.insights.kpiTodayShort} ` : m.insights.kpiTodayPrefix}
+                      </span>
+                      <strong
+                        className="insights-kpi-today-value"
+                        title={exactMetric(card.metric.todayRaw, card.kind, locale)}
+                      >
+                        {todayText}
+                      </strong>
+                    </span>
+                    {compact && (
+                      <span className="sr-only">{m.insights.kpiTodayPrefix}{todayText}</span>
                     )}
                   </p>
                 )}

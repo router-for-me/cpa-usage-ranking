@@ -494,13 +494,15 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(within(tokensCard).getByText('18014.40 T')).toBeVisible()
     expect(within(tokensCard).getByTitle('18,014,398,509,481,986')).toBeVisible()
     expect(within(tokensCard).getByText('+100.0%')).toBeVisible()
-    expect(within(tokensCard).getByText('Today (in progress): 350.00 K')).toBeVisible()
+    expect(tokensCard.querySelector('.insights-kpi-today')).toHaveTextContent('Today (in progress): 350.00 K')
+    expect(within(tokensCard).getByText('350.00 K')).toBeVisible()
     expect(tokensCard.querySelector('.insights-kpi-today .sr-only')).toBeNull()
 
     const costCard = kpiSection.querySelector('[data-kpi="cost"]') as HTMLElement
     expect(costCard).toHaveClass('insights-kpi-card--large')
     expect(within(costCard).getByText('$30.00')).toBeVisible()
-    expect(within(costCard).getByText('Today (in progress): $4.25')).toBeVisible()
+    expect(costCard.querySelector('.insights-kpi-today')).toHaveTextContent('Today (in progress): $4.25')
+    expect(within(costCard).getByText('$4.25')).toBeVisible()
     expect(costCard.querySelector('.insights-kpi-today .sr-only')).toBeNull()
 
     // 小卡片（活跃模型、请求数、成功率）视觉展示短文案「Today …」，读屏文本提供完整「Today (in progress): …」。
@@ -519,6 +521,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(successRateCard).toHaveClass('insights-kpi-card--compact')
     expect(successRateCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('Today 100.00%')
     expect(successRateCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('Today (in progress): 100.00%')
+    expect(kpiCards.map(card => card.querySelector('.insights-kpi-today-value')?.getAttribute('title')))
+      .toEqual(['350,000', '$4.25 USD', '4', '25', '100.00 %'])
     expect(within(kpiSection).getAllByTestId('insights-sparkline-canvas')).toHaveLength(5)
 
     // ② Top Models 不再显示「半透明柱」说明小标签与面板副标题。
@@ -592,6 +596,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
 
     // ④ 本期份额：中心显示本期总量（1.00 M，含今日的 100 K）。
     const shareCard = screen.getByRole('heading', { name: 'Period Share' }).closest('.insights-share-card') as HTMLElement
+    expect(within(shareCard).getByText('Total tokens')).toBeVisible()
     expect(within(shareCard).getByText('1.00 M')).toBeVisible()
     expect(within(shareCard).getByText('60.0%')).toBeVisible()
     expect(within(shareCard).getByText('30.0%')).toBeVisible()
@@ -696,6 +701,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 切换指标（Tokens -> Requests）带 rank_by=requests 重新请求。
     const metricGroup = screen.getByRole('group', { name: 'Metric' })
     await user.click(within(metricGroup).getByRole('button', { name: 'Requests' }))
+    expect(await screen.findByText('Total requests')).toBeVisible()
     await waitFor(() => {
       expect(modelRequests).toEqual([
         '/v1/insights/models?granularity=day&top=10&rank_by=tokens',
@@ -768,6 +774,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 失败后按钮高亮回退到当前仍展示的 Tokens。
     expect(tokensBtn).toHaveAttribute('aria-pressed', 'true')
     expect(costBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('Total tokens')).toBeVisible()
     expect(screen.getByTitle('2026-12-02 12:32:01 UTC')).toBeVisible()
 
     failCost = false
@@ -776,6 +783,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
     expect(costBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Estimated cost')).toBeVisible()
     expect(screen.getByTitle('2026-12-02 12:34:31 UTC')).toBeVisible()
   })
 
@@ -873,7 +881,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     renderInsights()
 
     // 顶部 KPI 仍区分完整日与今日进行中，模型图表、份额与排行均含今天。
-    expect(await screen.findByText('Today (in progress): 50.00 K')).toBeVisible()
+    const todayTokens = await within(screen.getByRole('region', { name: 'Daily overview KPIs' })).findByText('50.00 K')
+    expect(todayTokens).toBeVisible()
+    expect(todayTokens.closest('.insights-kpi-today')).toHaveTextContent('Today (in progress): 50.00 K')
     expect(screen.getByText('Complete UTC days')).toBeVisible()
     expect(screen.queryByText(/Change from/)).not.toBeInTheDocument()
     expect(screen.getByTestId('insights-bar-canvas')).toBeVisible()
@@ -915,6 +925,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     // 按钮立即高亮，但在周粒度响应返回前，表格仍展示已渲染的日粒度数据（含环比）。
     expect(weekButton).toHaveAttribute('aria-pressed', 'true')
     expect(within(screen.getByRole('table')).getByText('+50.0%')).toBeVisible()
+    const headers = ['Period Share', 'Cache Read Savings (est.)'].map(name =>
+      screen.getByRole('heading', { name }).closest<HTMLElement>('.insights-panel-head')!)
+    for (const header of headers) {
+      expect(within(header).getByText('30 Days')).toHaveAttribute('title', '2026-11-29 – 2026-12-02 UTC')
+    }
 
     await act(async () => {
       resolveWeek(jsonResponse(makeModelsFixture('week', 'tokens')))
@@ -922,6 +937,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     await waitFor(() => {
       expect(within(screen.getByRole('table')).queryByText('+50.0%')).not.toBeInTheDocument()
     })
+    for (const header of headers) {
+      expect(within(header).getByText('52 Weeks')).toHaveAttribute('title', '2026-11-16 – 2026-12-02 UTC')
+    }
   })
 
   it('prefetches sibling granularity on hover and renders localized Chinese copy', async () => {
@@ -956,9 +974,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     ).toEqual(['Tokens', '估算花费', '活跃模型', '请求数', '成功率'])
     // 中文大卡片保留「今日进行中：…」，小卡片展示短文案「今日 …」并用读屏文本保留完整含义。
     const zhTokensCard = zhKpiSection.querySelector('[data-kpi="tokens"]') as HTMLElement
-    expect(within(zhTokensCard).getByText('今日进行中：350.00 K')).toBeVisible()
+    expect(zhTokensCard.querySelector('.insights-kpi-today')).toHaveTextContent('今日进行中：350.00 K')
+    expect(within(zhTokensCard).getByText('350.00 K')).toBeVisible()
     const zhCostCard = zhKpiSection.querySelector('[data-kpi="cost"]') as HTMLElement
-    expect(within(zhCostCard).getByText('今日进行中：$4.25')).toBeVisible()
+    expect(zhCostCard.querySelector('.insights-kpi-today')).toHaveTextContent('今日进行中：$4.25')
+    expect(within(zhCostCard).getByText('$4.25')).toBeVisible()
     const zhModelsCard = zhKpiSection.querySelector('[data-kpi="models"]') as HTMLElement
     expect(zhModelsCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('今日 4')
     expect(zhModelsCard.querySelector('.insights-kpi-today-text')).toHaveAttribute('aria-hidden', 'true')
@@ -969,7 +989,11 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const zhSuccessCard = zhKpiSection.querySelector('[data-kpi="successRate"]') as HTMLElement
     expect(zhSuccessCard.querySelector('.insights-kpi-today-text')?.textContent).toBe('今日 100.00%')
     expect(zhSuccessCard.querySelector('.insights-kpi-today .sr-only')?.textContent).toBe('今日进行中：100.00%')
-    expect(screen.getByRole('heading', { name: '本期份额' })).toBeVisible()
+    const zhShare = screen.getByRole('heading', { name: '本期份额' })
+    expect(zhShare).toBeVisible()
+    const shareCard = within(zhShare.closest<HTMLElement>('.insights-share-card')!)
+    expect(shareCard.getByText('30 天')).toBeVisible()
+    expect(shareCard.getByText('Tokens 总量')).toBeVisible()
     expect(screen.getByRole('heading', { name: '模型排行' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Token 结构' })).toBeVisible()
     expect(screen.getByText('缓存命中率：40.0%')).toBeInTheDocument()
@@ -977,6 +1001,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(screen.getByText('输出 / 输入：42.9%')).toBeInTheDocument()
     expect(screen.getByText('推理占输出：33.3%')).toBeInTheDocument()
     const zhSavings = screen.getByRole('heading', { name: /缓存读取节省\s*（估算）/ }).closest('.insights-savings-card') as HTMLElement
+    expect(within(zhSavings).getByText('30 天')).toBeVisible()
     expect(within(zhSavings).getByText('缓存读取 Tokens')).toBeVisible()
     expect(within(zhSavings).getByText('总 Tokens')).toBeVisible()
     expect(within(zhSavings).getByText('读取占总量')).toBeVisible()
@@ -1382,11 +1407,15 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
       <PeriodShareSection models={models} rankBy="cost" {...state} />
     </>)
     expect(screen.getByText('$1,234,567.89')).toHaveAttribute('title', '$1,234,567.89 USD')
-    expect(screen.getByText('Today (in progress): $1,000,000.01')).toBeVisible()
+    const todayCost = screen.getByText('$1,000,000.01')
+    expect(todayCost).toBeVisible()
+    expect(todayCost).toHaveAttribute('title', '$1,000,000.01 USD')
+    expect(todayCost.closest('.insights-kpi-today')).toHaveTextContent('Today (in progress): $1,000,000.01')
     expect(screen.getByText('$1,234,597.89')).toBeVisible()
     const { tooltip } = chartMocks.doughnutCalls.at(-1)!.options.plugins as {
-      tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
+      tooltip: { backgroundColor: string; callbacks: { label: (item: { dataIndex: number }) => string } }
     }
+    expect(tooltip.backgroundColor).toBe('#0f172a')
     expect(tooltip.callbacks.label({ dataIndex: 0 })).toContain('$1,234,567.89')
   })
 
@@ -1468,7 +1497,8 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
         tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
       }
     ).tooltip.callbacks.label
-    expect(labelCb({ dataIndex: 0 })).toContain('(99.9%)')
+    expect(donutCall.data.labels).toEqual(['model-major', 'model-minor', 'model-trace'])
+    expect(labelCb({ dataIndex: 0 }).trim()).toBe('999.48 K (99.9%)')
     expect(labelCb({ dataIndex: 1 })).toContain('(<0.1%)')
     expect(labelCb({ dataIndex: 2 })).toContain('(<0.1%)')
   })
