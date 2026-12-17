@@ -13,7 +13,7 @@ import { InsightsBar, InsightsLine } from './lifecycle'
 import {
   computeTickStep,
   formatAxisNumber,
-  formatBucketTitle,
+  formatBucketTooltipTitle,
   formatShortBucketLabel,
   readChartTheme,
 } from './theme'
@@ -128,8 +128,7 @@ export function ModelTokensBarChart({
             if (idx === undefined) return ''
             const start = series.starts[idx]
             if (!start) return ''
-            const base = formatBucketTitle(start, granularity)
-            return series.partial[idx] ? `${base} · ${inProgressLabel}` : base
+            return formatBucketTooltipTitle(start, granularity, Boolean(series.partial[idx]), inProgressLabel)
           },
           label(item) {
             const raw = series.rawValues[item.dataIndex] ?? null
@@ -271,8 +270,7 @@ export function ModelLatencyLineChart({
             if (idx === undefined) return ''
             const start = series.starts[idx]
             if (!start) return ''
-            const base = formatBucketTitle(start, granularity)
-            return series.partial[idx] ? `${base} · ${inProgressLabel}` : base
+            return formatBucketTooltipTitle(start, granularity, Boolean(series.partial[idx]), inProgressLabel)
           },
           label(item) {
             const val = item.parsed.y
@@ -409,8 +407,7 @@ export function ModelSuccessRateLineChart({
             if (idx === undefined) return ''
             const start = series.starts[idx]
             if (!start) return ''
-            const base = formatBucketTitle(start, granularity)
-            return series.partial[idx] ? `${base} · ${inProgressLabel}` : base
+            return formatBucketTooltipTitle(start, granularity, Boolean(series.partial[idx]), inProgressLabel)
           },
           label(item) {
             const val = item.parsed.y

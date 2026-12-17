@@ -9,6 +9,7 @@ import {
   computeTickStep,
   formatAxisNumber,
   formatBucketTitle,
+  formatBucketTooltipTitle,
   formatRatioAxisPercent,
 } from '../charts/theme'
 import type { TokenProfileMetric, TopModelsChartData } from '../derive'
@@ -91,6 +92,11 @@ vi.mock('react-chartjs-2', () => ({
 }))
 
 import { InsightsBar } from '../charts/lifecycle'
+import {
+  ModelLatencyLineChart,
+  ModelSuccessRateLineChart,
+  ModelTokensBarChart,
+} from '../charts/ModelDetailCharts'
 import { StackedBar } from '../charts/StackedBar'
 import { TokenProfileChart } from '../charts/TokenProfileChart'
 
@@ -209,6 +215,15 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(formatAxisNumber(1e-7, 'tokens', true)).toBe('0.0000001%')
     expect(formatBucketTitle('2026-12-01', 'day')).toBe('2026-12-01 UTC')
     expect(formatBucketTitle('2026-11-30', 'week')).toBe('2026-11-30 – 2026-12-06 UTC')
+    expect(formatBucketTooltipTitle('2026-12-01', 'day', false, 'Today · In progress')).toBe('2026-12-01 UTC')
+    expect(formatBucketTooltipTitle('2026-12-02', 'day', true, 'Today · In progress')).toEqual([
+      '2026-12-02 UTC',
+      'Today · In progress',
+    ])
+    expect(formatBucketTooltipTitle('2026-11-30', 'week', true, 'This week · In progress')).toEqual([
+      '2026-11-30 – 2026-12-06 UTC',
+      'This week · In progress',
+    ])
     expect(computeLogAxisMin([null, 100, 500])).toBe(10)
     expect(computeLogAxisMin([null, 250, 500])).toBe(100)
     expect(computeLogAxisMin([null, 0])).toBeUndefined()
@@ -1131,14 +1146,14 @@ describe('insights chart registry, theme and lifecycle', () => {
     const pctTooltip = (pctCall.options.plugins as {
       tooltip: {
         callbacks: {
-          title: (items: TooltipItem<'line'>[]) => string
+          title: (items: TooltipItem<'line'>[]) => string | string[]
           label: (item: TooltipItem<'line'>) => string
         }
       }
     }).tooltip
     const partialItem = { dataIndex: 4, parsed: { y: 0.65 } } as TooltipItem<'line'>
     const completeItem = { dataIndex: 1, parsed: { y: 0.62 } } as TooltipItem<'line'>
-    expect(pctTooltip.callbacks.title([partialItem])).toBe('2026-12-02 UTC · Today · In progress')
+    expect(pctTooltip.callbacks.title([partialItem])).toEqual(['2026-12-02 UTC', 'Today · In progress'])
     expect(pctTooltip.callbacks.title([completeItem])).toBe('2026-11-29 UTC')
     expect(pctTooltip.callbacks.label(partialItem)).toBe(' Output / Input: 0.65%')
 
@@ -1174,13 +1189,16 @@ describe('insights chart registry, theme and lifecycle', () => {
     const countTooltip = (countCall.options.plugins as {
       tooltip: {
         callbacks: {
-          title: (items: TooltipItem<'line'>[]) => string
+          title: (items: TooltipItem<'line'>[]) => string | string[]
           label: (item: TooltipItem<'line'>) => string
         }
       }
     }).tooltip
     const weekPartial = { dataIndex: 4, parsed: { y: 129000 } } as TooltipItem<'line'>
-    expect(countTooltip.callbacks.title([weekPartial])).toBe('2026-11-30 – 2026-12-06 UTC · This week · In progress')
+    expect(countTooltip.callbacks.title([weekPartial])).toEqual([
+      '2026-11-30 – 2026-12-06 UTC',
+      'This week · In progress',
+    ])
     expect(countTooltip.callbacks.label(weekPartial)).toBe(' Avg Tokens / Request: 129.00 K')
 
     // 真实 Chart.js 实例验证：0.62%–0.71% 纵轴不强从 0 起步，且生成 3–4 个不重复刻度。
@@ -1269,5 +1287,90 @@ describe('insights chart registry, theme and lifecycle', () => {
     const unbounded = runBoundedChart([95, 110, 130], false)
     expect(unbounded.max).toBeGreaterThanOrEqual(130)
     expect(unbounded.min).toBeGreaterThanOrEqual(0)
+  })
+
+  it('wraps partial week tooltip titles onto two lines across Top Models and model detail charts', () => {
+    const starts = ['2026-12-07', '2026-12-14']
+    const partial = [false, true]
+    const expectedPartial = ['2026-12-14 – 2026-12-20 UTC', 'This week · In progress']
+
+    render(
+      <StackedBar
+        chartData={{
+          starts,
+          partial,
+          series: [
+            { key: 'alpha', label: 'alpha', color: '#7c3aed', isOther: false, values: [10, 20], rawValues: ['10', '20'] },
+          ],
+          bucketTotalsRaw: ['10', '20'],
+          bucketTotalsNumeric: [10, 20],
+          hasAnyData: true,
+        }}
+        granularity="week"
+        rankBy="tokens"
+        valueMode="value"
+        scaleMode="linear"
+        animationKey="week:tokens:t1"
+        visualKey="value:linear:en"
+        inProgressLabel="This week · In progress"
+        totalLabel="Total"
+        ariaLabel="Top models"
+        legendAriaLabel="Toggle model series"
+      />,
+    )
+    const stackedTitle = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { title: (items: TooltipItem<'bar'>[]) => string | string[] } }
+    }).tooltip.callbacks.title
+    expect(stackedTitle([{ dataIndex: 0 } as TooltipItem<'bar'>])).toBe('2026-12-07 – 2026-12-13 UTC')
+    expect(stackedTitle([{ dataIndex: 1 } as TooltipItem<'bar'>])).toEqual(expectedPartial)
+
+    render(
+      <>
+        <ModelTokensBarChart
+          series={{ starts, partial, values: [10, 20], rawValues: ['10', '20'], hasAnyData: true }}
+          granularity="week"
+          animationKey="detail:week:t1"
+          visualKey="en"
+          metricLabel="Tokens"
+          inProgressLabel="This week · In progress"
+          ariaLabel="Model tokens"
+        />
+        <ModelLatencyLineChart
+          series={{ starts, partial, ttftValues: [100, 120], latencyValues: [500, 600], hasAnyData: true }}
+          granularity="week"
+          animationKey="detail:week:t1"
+          visualKey="en"
+          ttftLabel="TTFT"
+          latencyLabel="Latency"
+          inProgressLabel="This week · In progress"
+          ariaLabel="Model latency"
+          legendAriaLabel="Latency legend"
+        />
+        <ModelSuccessRateLineChart
+          series={{ starts, partial, values: [99, 98], successRaw: ['99', '98'], requestRaw: ['100', '100'], hasAnyData: true }}
+          granularity="week"
+          animationKey="detail:week:t1"
+          visualKey="en"
+          metricLabel="Success"
+          inProgressLabel="This week · In progress"
+          ariaLabel="Model success rate"
+        />
+      </>,
+    )
+
+    const detailBarTitle = (captured.calls.at(-1)!.options.plugins as {
+      tooltip: { callbacks: { title: (items: TooltipItem<'bar'>[]) => string | string[] } }
+    }).tooltip.callbacks.title
+    expect(detailBarTitle([{ dataIndex: 1 } as TooltipItem<'bar'>])).toEqual(expectedPartial)
+
+    const detailLineTitles = captured.lineCalls.slice(-2).map((call) =>
+      (call.options.plugins as {
+        tooltip: { callbacks: { title: (items: TooltipItem<'line'>[]) => string | string[] } }
+      }).tooltip.callbacks.title,
+    )
+    for (const getTitle of detailLineTitles) {
+      expect(getTitle([{ dataIndex: 0 } as TooltipItem<'line'>])).toBe('2026-12-07 – 2026-12-13 UTC')
+      expect(getTitle([{ dataIndex: 1 } as TooltipItem<'line'>])).toEqual(expectedPartial)
+    }
   })
 })

@@ -19,7 +19,7 @@ import {
   computeLogAxisMin,
   computeTickStep,
   formatAxisNumber,
-  formatBucketTitle,
+  formatBucketTooltipTitle,
   formatMetricValue,
   formatShortBucketLabel,
   readChartTheme,
@@ -336,8 +336,7 @@ export function StackedBar({
             if (idx === undefined) return ''
             const start = chartData.starts[idx]
             if (!start) return ''
-            const base = formatBucketTitle(start, granularity)
-            return chartData.partial[idx] ? `${base} · ${inProgressLabel}` : base
+            return formatBucketTooltipTitle(start, granularity, Boolean(chartData.partial[idx]), inProgressLabel)
           },
           label(item) {
             const ds = chartData.series[item.datasetIndex]
