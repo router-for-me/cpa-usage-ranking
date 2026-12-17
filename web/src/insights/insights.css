@@ -513,6 +513,7 @@
 
 .insights-donut-stage {
   position: relative;
+  isolation: isolate;
   width: 100%;
   max-width: 236px;
   height: 214px;
@@ -520,12 +521,14 @@
 }
 
 .insights-chart-canvas--donut {
+  z-index: 1;
   height: 100%;
 }
 
 .insights-donut-center {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -48,7 +48,8 @@ export function DonutChart({
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: theme.tooltipBg,
+        // 环形图提示框会覆盖中心汇总文字，用不透明底色避免下方大号数字透出重影。
+        backgroundColor: '#0f172a',
         titleColor: theme.tooltipText,
         bodyColor: theme.tooltipText,
         borderColor: theme.tooltipBorder,

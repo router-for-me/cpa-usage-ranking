@@ -1413,8 +1413,9 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     expect(todayCost.closest('.insights-kpi-today')).toHaveTextContent('Today (in progress): $1,000,000.01')
     expect(screen.getByText('$1,234,597.89')).toBeVisible()
     const { tooltip } = chartMocks.doughnutCalls.at(-1)!.options.plugins as {
-      tooltip: { callbacks: { label: (item: { dataIndex: number }) => string } }
+      tooltip: { backgroundColor: string; callbacks: { label: (item: { dataIndex: number }) => string } }
     }
+    expect(tooltip.backgroundColor).toBe('#0f172a')
     expect(tooltip.callbacks.label({ dataIndex: 0 })).toContain('$1,234,567.89')
   })
 
