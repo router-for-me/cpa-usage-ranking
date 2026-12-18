@@ -1,17 +1,17 @@
 {
-  "as_of": "2026-12-15",
+  "as_of": "2026-12-17",
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
-      "sha256": "70b16879d3dc7e9b2bcedc5bbc3d4ba657c4215f865da105cc6ae616db472087"
+      "sha256": "88dd4820df5dafec2a874648772a34a09a42aceca689a6b9b8eafebfb6903237"
     },
     {
       "url": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-      "sha256": "4e97ee08c25457c66d7215e053ca22183bdf20d9a04f8fbe11b226043cf3bb28"
+      "sha256": "fb7f9893ee2017dc348ea95b316f0b148481d374e141aedb407bdeb0ebecba87"
     },
     {
       "url": "https://openrouter.ai/api/v1/models",
-      "sha256": "779e0f81731f934b928c5317bf9ad4acd6e6ce9bfca34cf1b8db8094f0eeddcd"
+      "sha256": "b1e8648a4754c7c387d1e0180f760df9b826d9bfda7b2cf45485f48623feda64"
     }
   ],
   "price_policy": "Always use official first-party vendor standard list USD prices (current or historical official publication when retired on first-party API; never substitute third-party reseller rates or temporary promotional discounts). When cache_write has multiple TTL durations (e.g., 5m vs 1h, 30m vs 12h), select the shorter TTL. Use models.dev or LiteLLM USD reference rates only when the vendor has not published a standard USD pay-as-you-go token price; null means unknown.",
@@ -26,28 +26,29 @@
     "2026-12-09: add StepFun Step 5 at the official international rate of $1.00 input / $0.10 cached input / $2.70 output per 1M tokens. The uncached input rate includes cache writes, matching the published Step 5 and Step 5 Preview pricing table.",
     "2026-12-11: add muse-ember-1.1 (Meta Muse Ember 1.1, released 2026-12-08) at the first-party Meta Model API Standard mode list rate of $0.07 input / $0.35 output / $0.002 cached input per 1M tokens at any context length (no long-context premium, no cache_write rate). The launch promotional $0 rate through 2026-12-15 PT (reflected in LiteLLM's temporary 0 rate and OpenRouter's :free listing) is excluded per the catalog price policy; models.dev meta provider and LiteLLM scheduled_pricing agree with the vendor page. No other shipped model was re-priced in this change.",
     "2026-12-15: add gpt-6.3-astra (OpenAI GPT-6.3 Astra, released 2026-12-11) at the first-party OpenAI standard short-context (<=272K) list rate of $8 input / $40 output / $0.40 cached input / $10 cache write (30m TTL) per 1M tokens, with Fast mode mapped to priority at $16 / $80 / $0.80 / $20 per 1M tokens (same rate card as gpt-6.2-astra). OpenAI pricing docs, models.dev openai provider, LiteLLM, and OpenRouter agree on the rates; restricted industry SKU gpt-6.3-astra-healthcare remains excluded per the catalog policy. No other shipped model was re-priced in this change.",
-    "2026-12-15: add MiniMax-M4-Highspeed and Qwen4-35B-A3B at official standard USD rates. Map us.openai.gpt-6.3-astra to gpt-6.3-astra and the DeepSeek-V4.1-Flash-1214 snapshot to deepseek-v4.1-flash. DeepSeek's December 14 update keeps the same API route and prices."
+    "2026-12-15: add MiniMax-M4-Highspeed and Qwen4-35B-A3B at official standard USD rates. Map us.openai.gpt-6.3-astra to gpt-6.3-astra and the DeepSeek-V4.1-Flash-1214 snapshot to deepseek-v4.1-flash. DeepSeek's December 14 update keeps the same API route and prices.",
+    "2026-12-17: add Doubao Seed 2.2 Turbo, GPT-OSS 120B, ten OpenAI and Gemini image models and Gemini Transcribe 1. Use one standard output rate per image model for aggregate output tokens. Map 20 additional aliases to their base models, including documented DeepSeek V4.1 Flash community variants. Keep all existing rates unchanged."
   ],
   "counts": {
-    "models": 146,
-    "aliases": 427,
-    "models_with_official_prices": 142,
-    "models_with_reference_fallback_prices": 4,
+    "models": 159,
+    "aliases": 447,
+    "models_with_official_prices": 153,
+    "models_with_reference_fallback_prices": 6,
     "models_with_all_prices_unknown": 0,
-    "non_null_price_fields": 708,
+    "non_null_price_fields": 741,
     "groups": {
       "anthropic": 15,
       "cohere": 1,
       "deepseek": 3,
-      "doubao": 8,
+      "doubao": 9,
       "glm": 11,
-      "google": 16,
+      "google": 22,
       "hunyuan": 2,
       "kimi": 7,
       "meta": 6,
       "minimax": 6,
       "mistral": 8,
-      "openai": 22,
+      "openai": 28,
       "qwen": 28,
       "stepfun": 3,
       "xai": 8,
@@ -683,12 +684,14 @@
         "DeepSeek-V3.2",
         "deepseek-v3.2-exp",
         "DeepSeek-V3.2-Exp",
-        "deepseek-v3-2-251201"
+        "deepseek-v3-2-251201",
+        "deepseek-3.2"
       ],
       "official_url": "https://api-docs.deepseek.com/news/news251201",
       "reference_url": null,
       "official_id_urls": [
-        "https://api-docs.deepseek.com/news/news251201"
+        "https://api-docs.deepseek.com/news/news251201",
+        "https://ai.dijinlong.com/model-docs/deepseek-3.2"
       ],
       "source_prices": {
         "default": {
@@ -765,14 +768,33 @@
         "deepseek-v4-flash-vision-exp",
         "deepseek-chat",
         "deepseek-reasoner",
-        "deepseek-flash-latest"
+        "deepseek-flash-latest",
+        "cn:deepseek-v4.1-flash",
+        "global:deepseek-v4.1-flash",
+        "deepseek-v4.1-flash-eco",
+        "deepseek-v4.1-flash-free",
+        "deepseek-v4.1-flash-sg",
+        "deepseek-v4.1-flash-abliterated",
+        "deepseek-v4.1-flash-1017-abliterated",
+        "deepseek-v4.1-flash-uncensored",
+        "deepseek-v4.1-flash-1017-uncensored",
+        "deepseek-v4.1-flash-1214-uncensored"
       ],
       "official_url": "https://api-docs.deepseek.com/quick_start/pricing",
       "reference_url": null,
       "official_id_urls": [
         "https://api-docs.deepseek.com/quick_start/pricing",
         "https://api-docs.deepseek.com/news/news260424",
-        "https://api-docs.deepseek.com/updates"
+        "https://api-docs.deepseek.com/updates",
+        "https://github.com/misakano7545/workbuddy2api-panel/blob/main/README.md",
+        "https://llmscape.com/models/deepseek/deepseek-v4.1-flash-eco/",
+        "https://opencode.ai/docs/console/models/",
+        "https://codex.gs/docs/",
+        "https://huggingface.co/s-zaizen/DeepSeek-V4.1-Flash-Abliterated",
+        "https://huggingface.co/mrfakename/DeepSeek-V4.1-Flash-1017-abliterated",
+        "https://unlid.ai/models/deepseek-v4.1-flash-uncensored?lang=en",
+        "https://huggingface.co/OpenUncensored/DeepSeek-V4.1-Flash-1017-Uncensored",
+        "https://huggingface.co/OpenUncensored/DeepSeek-V4.1-Flash-1214-Uncensored"
       ],
       "source_prices": {
         "default": {
@@ -782,7 +804,7 @@
           "cache_write": null
         }
       },
-      "detail": "Official DeepSeek API standard (peak) pricing for DeepSeek-V4.1-Flash; includes legacy deepseek-v4-flash, deepseek-chat, and deepseek-reasoner routes.",
+      "detail": "Official DeepSeek API standard (peak) pricing for DeepSeek-V4.1-Flash; includes legacy deepseek-v4-flash, deepseek-chat, and deepseek-reasoner routes. The leaderboard groups the listed community weight edits and gateway routes under the same base model rate.",
       "source_group": "deepseek",
       "accepted_prices": {
         "default": {
@@ -1068,6 +1090,39 @@
         }
       }
     },
+    "doubao-seed-2-2-turbo": {
+      "price_source_key": "models.dev:https://models.dev/api.json",
+      "source_keys": [
+        "doubao-seed-2-2-turbo",
+        "doubao-seed-2.2-turbo",
+        "doubao-seed-2-2-turbo-261215"
+      ],
+      "official_url": null,
+      "reference_url": "https://models.dev/api.json",
+      "official_id_urls": [
+        "https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-release-announcement",
+        "https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-pricing",
+        "https://models.dev/providers/volcengine/"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.44765",
+          "output": "2.23823",
+          "cache_read": "0.02238",
+          "cache_write": null
+        }
+      },
+      "detail": "Volcengine Ark USD reference rates from models.dev for doubao-seed-2-2-turbo-261215. Use the standard non-audio input and cache rates for aggregate tokens.",
+      "source_group": "doubao",
+      "accepted_prices": {
+        "default": {
+          "input": "0.44765",
+          "output": "2.23823",
+          "cache_read": "0.02238",
+          "cache_write": null
+        }
+      }
+    },
     "doubao-seed-evolving": {
       "price_source_key": "models.dev:https://models.dev/api.json",
       "source_keys": [
@@ -1151,6 +1206,35 @@
           "input": "0.54",
           "output": "4.5",
           "cache_read": "0.054",
+          "cache_write": null
+        }
+      }
+    },
+    "gemini-2.5-flash-image": {
+      "price_source_key": "official:https://aistudio.google.com/docs/pricing#gemini-2.5-flash-image",
+      "source_keys": [
+        "gemini-2.5-flash-image"
+      ],
+      "official_url": "https://aistudio.google.com/docs/pricing#gemini-2.5-flash-image",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://aistudio.google.com/docs/models/gemini-2.5-flash-image"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "30",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Apply the standard input rate and the image output rate to aggregate tokens. Output includes any text and thinking tokens.",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "30",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -1336,6 +1420,35 @@
         }
       }
     },
+    "gemini-3-pro-image": {
+      "price_source_key": "official:https://aistudio.google.com/docs/pricing#gemini-3-pro-image",
+      "source_keys": [
+        "gemini-3-pro-image"
+      ],
+      "official_url": "https://aistudio.google.com/docs/pricing#gemini-3-pro-image",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://aistudio.google.com/docs/models/gemini-3-pro-image"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "2",
+          "output": "120",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Apply the standard input rate and the image output rate to aggregate tokens. Output includes any text and thinking tokens.",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "2",
+          "output": "120",
+          "cache_read": null,
+          "cache_write": null
+        }
+      }
+    },
     "gemini-3-pro-preview": {
       "price_source_key": "official:https://ai.google.dev/gemini-api/docs/pricing",
       "source_keys": [
@@ -1368,6 +1481,35 @@
           "input": "2",
           "output": "12",
           "cache_read": "0.2",
+          "cache_write": null
+        }
+      }
+    },
+    "gemini-3.1-flash-image": {
+      "price_source_key": "official:https://aistudio.google.com/docs/pricing#gemini-3.1-flash-image",
+      "source_keys": [
+        "gemini-3.1-flash-image"
+      ],
+      "official_url": "https://aistudio.google.com/docs/pricing#gemini-3.1-flash-image",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://aistudio.google.com/docs/models/gemini-3.1-flash-image"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.5",
+          "output": "60",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Apply the standard input rate and the image output rate to aggregate tokens. Output includes any text and thinking tokens.",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "0.5",
+          "output": "60",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -1432,6 +1574,35 @@
           "input": "0.45",
           "output": "2.7",
           "cache_read": "0.045",
+          "cache_write": null
+        }
+      }
+    },
+    "gemini-3.1-flash-lite-image": {
+      "price_source_key": "official:https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite-image",
+      "source_keys": [
+        "gemini-3.1-flash-lite-image"
+      ],
+      "official_url": "https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite-image",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://aistudio.google.com/docs/models/gemini-3.1-flash-lite-image"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.25",
+          "output": "30",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Apply the standard input rate and the image output rate to aggregate tokens. Output includes any text and thinking tokens.",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "0.25",
+          "output": "30",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -1859,13 +2030,15 @@
         "gemini-4-carbon",
         "gemini-4-carbon-low",
         "gemini-4-carbon-medium",
-        "gemini-4-carbon-high"
+        "gemini-4-carbon-high",
+        "gemini-carbon"
       ],
       "official_url": "https://ai.google.dev/gemini-api/docs/pricing",
       "reference_url": null,
       "official_id_urls": [
         "https://ai.google.dev/gemini-api/docs/models",
-        "https://ai.google.dev/gemini-api/docs/thinking"
+        "https://ai.google.dev/gemini-api/docs/thinking",
+        "https://github.com/xwteam/gemini2api/blob/main/docs/en/API.md"
       ],
       "source_prices": {
         "default": {
@@ -1918,14 +2091,16 @@
         "gemini-4-hydrogen-medium",
         "gemini-4-hydrogen-high",
         "gemini-4-hydrogen-xhigh",
-        "gemini-4-hydrogen-sonar"
+        "gemini-4-hydrogen-sonar",
+        "gemini-hydrogen"
       ],
       "official_url": "https://ai.google.dev/gemini-api/docs/pricing",
       "reference_url": "https://github.com/router-for-me/CLIProxyAPI/issues/7652",
       "official_id_urls": [
         "https://ai.google.dev/gemini-api/docs/models",
         "https://ai.google.dev/gemini-api/docs/thinking",
-        "https://antigravity.google/pricing"
+        "https://antigravity.google/pricing",
+        "https://github.com/xwteam/gemini2api/blob/main/docs/en/API.md"
       ],
       "source_prices": {
         "default": {
@@ -1977,13 +2152,15 @@
         "gemini-4-neon-low",
         "gemini-4-neon-medium",
         "gemini-4-neon-high",
-        "gemini-4-neon-xhigh"
+        "gemini-4-neon-xhigh",
+        "gemini-neon"
       ],
       "official_url": "https://ai.google.dev/gemini-api/docs/pricing",
       "reference_url": null,
       "official_id_urls": [
         "https://ai.google.dev/gemini-api/docs/models",
-        "https://ai.google.dev/gemini-api/docs/thinking"
+        "https://ai.google.dev/gemini-api/docs/thinking",
+        "https://github.com/xwteam/gemini2api/blob/main/docs/en/API.md"
       ],
       "source_prices": {
         "default": {
@@ -2024,6 +2201,64 @@
           "input": "5.4",
           "output": "27",
           "cache_read": "0.27",
+          "cache_write": null
+        }
+      }
+    },
+    "gemini-nano-banana-3": {
+      "price_source_key": "official:https://aistudio.google.com/docs/pricing#gemini-nano-banana-3",
+      "source_keys": [
+        "gemini-nano-banana-3"
+      ],
+      "official_url": "https://aistudio.google.com/docs/pricing#gemini-nano-banana-3",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://aistudio.google.com/docs/models/gemini-nano-banana-3"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "1.5",
+          "output": "30",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Apply the standard input rate and the image output rate to aggregate tokens. Output includes any text and thinking tokens.",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "1.5",
+          "output": "30",
+          "cache_read": null,
+          "cache_write": null
+        }
+      }
+    },
+    "gemini-transcribe-1": {
+      "price_source_key": "official:https://aistudio.google.com/docs/pricing#gemini-transcribe-1",
+      "source_keys": [
+        "gemini-transcribe-1"
+      ],
+      "official_url": "https://aistudio.google.com/docs/pricing#gemini-transcribe-1",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://aistudio.google.com/docs/models/gemini-transcribe-1"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "1.25",
+          "output": "7.5",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Standard audio input and text output rates per million tokens.",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "1.25",
+          "output": "7.5",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -3382,6 +3617,182 @@
         }
       }
     },
+    "gpt-image-2": {
+      "price_source_key": "official:https://developers.openai.com/api/docs/pricing",
+      "source_keys": [
+        "gpt-image-2"
+      ],
+      "official_url": "https://developers.openai.com/api/docs/pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-image-2"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      },
+      "detail": "Apply standard text input and cached text input rates to aggregate inputs and the image output rate to all output tokens.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    "gpt-image-2.5-flare": {
+      "price_source_key": "official:https://developers.openai.com/api/docs/pricing",
+      "source_keys": [
+        "gpt-image-2.5-flare"
+      ],
+      "official_url": "https://developers.openai.com/api/docs/pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-image-2.5-flare"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      },
+      "detail": "Apply standard text input and cached text input rates to aggregate inputs and the image output rate to all output tokens.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    "gpt-image-2.5-sunburst": {
+      "price_source_key": "official:https://developers.openai.com/api/docs/pricing",
+      "source_keys": [
+        "gpt-image-2.5-sunburst"
+      ],
+      "official_url": "https://developers.openai.com/api/docs/pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      },
+      "detail": "Apply standard text input and cached text input rates to aggregate inputs and the image output rate to all output tokens.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    "gpt-image-2.6-flare": {
+      "price_source_key": "official:https://developers.openai.com/api/docs/pricing",
+      "source_keys": [
+        "gpt-image-2.6-flare"
+      ],
+      "official_url": "https://developers.openai.com/api/docs/pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      },
+      "detail": "Apply standard text input and cached text input rates to aggregate inputs and the image output rate to all output tokens.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    "gpt-image-2.6-sunburst": {
+      "price_source_key": "official:https://developers.openai.com/api/docs/pricing",
+      "source_keys": [
+        "gpt-image-2.6-sunburst"
+      ],
+      "official_url": "https://developers.openai.com/api/docs/pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      },
+      "detail": "Apply standard text input and cached text input rates to aggregate inputs and the image output rate to all output tokens.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    "gpt-oss-120b": {
+      "price_source_key": "models.dev:https://models.dev/api.json",
+      "source_keys": [
+        "gpt-oss-120b"
+      ],
+      "official_url": null,
+      "reference_url": "https://models.dev/api.json",
+      "official_id_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-oss-120b",
+        "https://help.openai.com/en/articles/11870455-openai-open-weight-models-gpt-oss",
+        "https://console.groq.com/docs/model/openai/gpt-oss-120b"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.33",
+          "output": "0.71",
+          "cache_read": "0.17",
+          "cache_write": null
+        }
+      },
+      "detail": "OpenAI does not serve this open-weight model through its API. Use the Groq openai/gpt-oss-120b USD rates from models.dev.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "0.33",
+          "output": "0.71",
+          "cache_read": "0.17",
+          "cache_write": null
+        }
+      }
+    },
     "grok-4.20-multi-agent": {
       "price_source_key": "official:https://docs.x.ai/developers/pricing",
       "source_keys": [
@@ -3762,12 +4173,15 @@
       "source_keys": [
         "hy4-flash",
         "Hy4-flash",
-        "Hy4-Flash"
+        "Hy4-Flash",
+        "hy4flash",
+        "hy4flash-free"
       ],
       "official_url": "https://www.tencentcloud.com/document/product/1300/78937",
       "reference_url": null,
       "official_id_urls": [
-        "https://www.tencentcloud.com/document/product/1300/78937"
+        "https://www.tencentcloud.com/document/product/1300/78937",
+        "https://cloud.tencent.com/developer/article/2786294"
       ],
       "source_prices": {
         "default": {
@@ -4505,12 +4919,14 @@
       "price_source_key": "official:https://dev.meta.ai/docs/pricing-rate-limits",
       "source_keys": [
         "muse-ember-1.1",
-        "muse-ember-1-1"
+        "muse-ember-1-1",
+        "muse-ember-1.1-free"
       ],
       "official_url": "https://dev.meta.ai/docs/pricing-rate-limits",
       "reference_url": null,
       "official_id_urls": [
-        "https://dev.meta.ai/docs/models"
+        "https://dev.meta.ai/docs/models",
+        "https://providers.dev/entries/opencode-go/muse-ember-1.1-free"
       ],
       "source_prices": {
         "default": {
@@ -4626,12 +5042,14 @@
       "source_keys": [
         "muse-wonder-1.0",
         "muse-wonder",
-        "muse-wonder-1-0"
+        "muse-wonder-1-0",
+        "muse-wonder-1.0-contributor"
       ],
       "official_url": "https://dev.meta.ai/docs/pricing-rate-limits",
       "reference_url": null,
       "official_id_urls": [
-        "https://dev.meta.ai/docs/models"
+        "https://dev.meta.ai/docs/models",
+        "https://pi.dev/packages/pi-meta-oauth?name=pi-coding-agent"
       ],
       "source_prices": {
         "default": {

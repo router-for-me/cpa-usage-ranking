@@ -304,7 +304,8 @@
         "DeepSeek-V3.2",
         "deepseek-v3.2-exp",
         "DeepSeek-V3.2-Exp",
-        "deepseek-v3-2-251201"
+        "deepseek-v3-2-251201",
+        "deepseek-3.2"
       ],
       "prices": {
         "default": {
@@ -354,7 +355,17 @@
         "deepseek-v4-flash-vision-exp",
         "deepseek-chat",
         "deepseek-reasoner",
-        "deepseek-flash-latest"
+        "deepseek-flash-latest",
+        "cn:deepseek-v4.1-flash",
+        "global:deepseek-v4.1-flash",
+        "deepseek-v4.1-flash-eco",
+        "deepseek-v4.1-flash-free",
+        "deepseek-v4.1-flash-sg",
+        "deepseek-v4.1-flash-abliterated",
+        "deepseek-v4.1-flash-1017-abliterated",
+        "deepseek-v4.1-flash-uncensored",
+        "deepseek-v4.1-flash-1017-uncensored",
+        "deepseek-v4.1-flash-1214-uncensored"
       ],
       "prices": {
         "default": {
@@ -507,6 +518,21 @@
       }
     },
     {
+      "model_name": "doubao-seed-2-2-turbo",
+      "alias": [
+        "doubao-seed-2.2-turbo",
+        "doubao-seed-2-2-turbo-261215"
+      ],
+      "prices": {
+        "default": {
+          "input": "0.44765",
+          "output": "2.23823",
+          "cache_read": "0.02238",
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "doubao-seed-evolving",
       "alias": [],
       "prices": {
@@ -543,6 +569,17 @@
           "input": "0.54",
           "output": "4.5",
           "cache_read": "0.054",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gemini-2.5-flash-image",
+      "prices": {
+        "default": {
+          "input": "0.3",
+          "output": "30",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -642,6 +679,17 @@
       }
     },
     {
+      "model_name": "gemini-3-pro-image",
+      "prices": {
+        "default": {
+          "input": "2",
+          "output": "120",
+          "cache_read": null,
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "gemini-3-pro-preview",
       "alias": [
         "gemini-3-pro",
@@ -657,6 +705,17 @@
           "input": "2",
           "output": "12",
           "cache_read": "0.2",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gemini-3.1-flash-image",
+      "prices": {
+        "default": {
+          "input": "0.5",
+          "output": "60",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -692,6 +751,17 @@
           "input": "0.45",
           "output": "2.7",
           "cache_read": "0.045",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gemini-3.1-flash-lite-image",
+      "prices": {
+        "default": {
+          "input": "0.25",
+          "output": "30",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -916,7 +986,8 @@
       "alias": [
         "gemini-4-carbon-low",
         "gemini-4-carbon-medium",
-        "gemini-4-carbon-high"
+        "gemini-4-carbon-high",
+        "gemini-carbon"
       ],
       "prices": {
         "default": {
@@ -946,7 +1017,8 @@
         "gemini-4-hydrogen-medium",
         "gemini-4-hydrogen-high",
         "gemini-4-hydrogen-xhigh",
-        "gemini-4-hydrogen-sonar"
+        "gemini-4-hydrogen-sonar",
+        "gemini-hydrogen"
       ],
       "prices": {
         "default": {
@@ -975,7 +1047,8 @@
         "gemini-4-neon-low",
         "gemini-4-neon-medium",
         "gemini-4-neon-high",
-        "gemini-4-neon-xhigh"
+        "gemini-4-neon-xhigh",
+        "gemini-neon"
       ],
       "prices": {
         "default": {
@@ -994,6 +1067,28 @@
           "input": "5.4",
           "output": "27",
           "cache_read": "0.27",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gemini-nano-banana-3",
+      "prices": {
+        "default": {
+          "input": "1.5",
+          "output": "30",
+          "cache_read": null,
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gemini-transcribe-1",
+      "prices": {
+        "default": {
+          "input": "1.25",
+          "output": "7.5",
+          "cache_read": null,
           "cache_write": null
         }
       }
@@ -1655,6 +1750,72 @@
       }
     },
     {
+      "model_name": "gpt-image-2",
+      "prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gpt-image-2.5-flare",
+      "prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gpt-image-2.5-sunburst",
+      "prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gpt-image-2.6-flare",
+      "prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gpt-image-2.6-sunburst",
+      "prices": {
+        "default": {
+          "input": "5",
+          "output": "30",
+          "cache_read": "1.25",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gpt-oss-120b",
+      "prices": {
+        "default": {
+          "input": "0.33",
+          "output": "0.71",
+          "cache_read": "0.17",
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "grok-4.20-multi-agent",
       "alias": [
         "grok-4.20-multi-agent-0309",
@@ -1846,7 +2007,9 @@
       "model_name": "hy4-flash",
       "alias": [
         "Hy4-flash",
-        "Hy4-Flash"
+        "Hy4-Flash",
+        "hy4flash",
+        "hy4flash-free"
       ],
       "prices": {
         "default": {
@@ -2201,7 +2364,8 @@
     {
       "model_name": "muse-ember-1.1",
       "alias": [
-        "muse-ember-1-1"
+        "muse-ember-1-1",
+        "muse-ember-1.1-free"
       ],
       "prices": {
         "default": {
@@ -2258,7 +2422,8 @@
       "model_name": "muse-wonder-1.0",
       "alias": [
         "muse-wonder",
-        "muse-wonder-1-0"
+        "muse-wonder-1-0",
+        "muse-wonder-1.0-contributor"
       ],
       "prices": {
         "default": {
