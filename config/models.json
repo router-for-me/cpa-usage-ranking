@@ -196,6 +196,22 @@
       }
     },
     {
+      "model_name": "claude-opus-5-6",
+      "alias": [
+        "claude-opus-5.6",
+        "anthropic.claude-opus-5-6",
+        "global.anthropic.claude-opus-5-6"
+      ],
+      "prices": {
+        "default": {
+          "input": "4",
+          "output": "20",
+          "cache_read": "0.2",
+          "cache_write": "5"
+        }
+      }
+    },
+    {
       "model_name": "claude-sonnet-4-5",
       "alias": [
         "claude-sonnet-4.5",
@@ -250,6 +266,22 @@
         "claude-sonnet-5.5",
         "anthropic.claude-sonnet-5-5",
         "global.anthropic.claude-sonnet-5-5"
+      ],
+      "prices": {
+        "default": {
+          "input": "2",
+          "output": "10",
+          "cache_read": "0.1",
+          "cache_write": "2.5"
+        }
+      }
+    },
+    {
+      "model_name": "claude-sonnet-5-6",
+      "alias": [
+        "claude-sonnet-5.6",
+        "anthropic.claude-sonnet-5-6",
+        "global.anthropic.claude-sonnet-5-6"
       ],
       "prices": {
         "default": {
