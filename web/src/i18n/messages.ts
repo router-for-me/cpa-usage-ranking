@@ -245,6 +245,7 @@ export const en = {
     viewStream: 'Stream',
     viewBento: 'Bento',
     filteredCount: (shown: number, total: number) => `Matched ${shown} of ${total}`,
+    reportingClients: 'Reporting clients',
   },
   leaderboardErrors: {
     notReady: 'Leaderboard cache is not ready yet. Please retry shortly.',
@@ -626,6 +627,7 @@ export const zh: Messages = {
     viewStream: '列表流',
     viewBento: '磁贴墙',
     filteredCount: (shown, total) => `匹配 ${shown} / ${total} 位`,
+    reportingClients: '上报客户端',
   },
   leaderboardErrors: {
     notReady: '榜单缓存尚未就绪，请稍后重试。',

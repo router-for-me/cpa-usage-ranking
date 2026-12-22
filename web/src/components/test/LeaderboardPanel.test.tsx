@@ -623,4 +623,59 @@ describe('live leaderboard', () => {
     await user.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: 'Beta' })).toHaveFocus()
   })
+
+  it('shows reporting client logos under podium and bento names and beside list names without metric captions', async () => {
+    const withClients = {
+      ...data,
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alice', avatar_id: '1', reporting_clients: ['cpa-usage-keeper', 'oh-my-cpa'], metric: '9000' },
+        { rank: 2, client_id: '2', display_name: 'Bob', avatar_id: '2', reporting_clients: ['easy-cliproxyapi', 'unknown-client'], metric: '7000' },
+        { rank: 3, client_id: '3', display_name: 'Carol', avatar_id: '1', reporting_clients: [], metric: '5000' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : withClients))))
+
+    const user = userEvent.setup()
+    const { container } = render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('button', { name: 'Alice' })
+
+    // 顶部三张领奖台卡片不再展示指标名（Tokens 等），改为展示对应上报客户端纯图标。
+    expect(container.querySelector('.podium-metric-caption')).toBeNull()
+    const slot1 = container.querySelector('.podium-card--slot-1')!
+    const slot2 = container.querySelector('.podium-card--slot-2')!
+    const slot3 = container.querySelector('.podium-card--slot-3')!
+    expect(Array.from(slot1.querySelectorAll<HTMLElement>('.podium-name-wrap [data-reporting-client]')).map((el) => el.dataset.reportingClient))
+      .toEqual(['keeper', 'oh-my-cpa'])
+    expect(Array.from(slot2.querySelectorAll<HTMLElement>('.podium-name-wrap [data-reporting-client]')).map((el) => el.dataset.reportingClient))
+      .toEqual(['easy-cliproxyapi'])
+    expect(slot3.querySelector('[data-reporting-clients]')).toBeNull()
+
+    // 悬停领奖台图标立即弹出客户端名称提示。
+    const podiumEcpa = slot2.querySelector<HTMLElement>('[data-reporting-client="easy-cliproxyapi"]')!
+    await user.hover(podiumEcpa)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('EasyCLIProxyAPI')
+    await user.unhover(podiumEcpa)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+
+    // 列表名称旁紧跟客户端图标，不出现“我的排名”之类的标记，悬停显示准确客户端名称。
+    const aliceRow = screen.getByRole('button', { name: 'Alice' }).closest('tr')!
+    expect(Array.from(aliceRow.querySelectorAll<HTMLElement>('.participant-identity [data-reporting-client]')).map((el) => el.dataset.reportingClient))
+      .toEqual(['keeper', 'oh-my-cpa'])
+    const rowOmc = aliceRow.querySelector<HTMLElement>('[data-reporting-client="oh-my-cpa"]')!
+    await user.hover(rowOmc)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Oh-My-CPA')
+    await user.unhover(rowOmc)
+    const carolRow = screen.getByRole('button', { name: 'Carol' }).closest('tr')!
+    expect(carolRow.querySelector('[data-reporting-clients]')).toBeNull()
+
+    // 切到磁贴视图同样在名称下方展示客户端图标，不再重复展示指标名称。
+    await user.click(screen.getByRole('button', { name: 'Bento' }))
+    expect(container.querySelector('.bento-metric-label')).toBeNull()
+    const bentoCards = Array.from(container.querySelectorAll('.bento-contender-card'))
+    expect(Array.from(bentoCards[0].querySelectorAll<HTMLElement>('.bento-card-name-group [data-reporting-client]')).map((el) => el.dataset.reportingClient))
+      .toEqual(['keeper', 'oh-my-cpa'])
+    expect(Array.from(bentoCards[1].querySelectorAll<HTMLElement>('.bento-card-name-group [data-reporting-client]')).map((el) => el.dataset.reportingClient))
+      .toEqual(['easy-cliproxyapi'])
+    expect(bentoCards[2].querySelector('[data-reporting-clients]')).toBeNull()
+  })
 })
