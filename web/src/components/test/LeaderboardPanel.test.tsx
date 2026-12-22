@@ -557,6 +557,9 @@ describe('live leaderboard', () => {
     await user.keyboard('{Enter}')
     const dialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
     expect(within(dialog).getByRole('heading', { name: 'Alpha' })).toBeVisible()
+    // 顶栏固定在滚动区之外，避免手机端下滚后关闭与切换按钮滚出视口。
+    expect(dialog.querySelector('.telemetry-inspector > .inspector-topbar')).not.toBeNull()
+    expect(dialog.querySelector('.telemetry-inspector-scroll .inspector-topbar')).toBeNull()
 
     swapped = true
     clearLeaderboardCache()
