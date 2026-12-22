@@ -1415,7 +1415,7 @@ describe('InsightsApp sections, interactions, caching and accessibility', () => 
     const { tooltip } = chartMocks.doughnutCalls.at(-1)!.options.plugins as {
       tooltip: { backgroundColor: string; callbacks: { label: (item: { dataIndex: number }) => string } }
     }
-    expect(tooltip.backgroundColor).toBe('#0f172a')
+    expect(tooltip.backgroundColor).toBe('#18181b')
     expect(tooltip.callbacks.label({ dataIndex: 0 })).toContain('$1,234,567.89')
   })
 

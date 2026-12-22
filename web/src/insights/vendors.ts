@@ -40,6 +40,8 @@ export interface VendorMeta {
   id: VendorId
   label: string
   logo: string
+  monochrome?: boolean
+  darkLift?: boolean
 }
 
 interface VendorRule {
@@ -51,11 +53,11 @@ interface VendorRule {
 const VENDOR_RULES: readonly VendorRule[] = [
   {
     pattern: /^claude(?:[-._/\d]|$)/,
-    meta: { id: 'anthropic', logo: anthropicLogo, label: 'Anthropic' },
+    meta: { id: 'anthropic', logo: anthropicLogo, label: 'Anthropic', monochrome: true },
   },
   {
     pattern: /^(?:gpt|codex|chat)(?:[-._/\d]|$)|^o\d+(?:[-._/]|$)/,
-    meta: { id: 'openai', logo: openaiLogo, label: 'OpenAI' },
+    meta: { id: 'openai', logo: openaiLogo, label: 'OpenAI', monochrome: true },
   },
   {
     pattern: /^gemini(?:[-._/\d]|$)/,
@@ -67,19 +69,19 @@ const VENDOR_RULES: readonly VendorRule[] = [
   },
   {
     pattern: /^qwen(?:[-._/\d]|$)/,
-    meta: { id: 'qwen', logo: qwenLogo, label: 'Qwen' },
+    meta: { id: 'qwen', logo: qwenLogo, label: 'Qwen', darkLift: true },
   },
   {
     pattern: /^glm(?:[-._/\d]|$)/,
-    meta: { id: 'zai', logo: zaiLogo, label: 'Z.ai' },
+    meta: { id: 'zai', logo: zaiLogo, label: 'Z.ai', monochrome: true },
   },
   {
     pattern: /^kimi(?:[-._/\d]|$)/,
-    meta: { id: 'moonshot', logo: moonshotLogo, label: 'Moonshot' },
+    meta: { id: 'moonshot', logo: moonshotLogo, label: 'Moonshot', monochrome: true },
   },
   {
     pattern: /^grok(?:[-._/\d]|$)/,
-    meta: { id: 'xai', logo: xaiLogo, label: 'xAI' },
+    meta: { id: 'xai', logo: xaiLogo, label: 'xAI', monochrome: true },
   },
   {
     pattern: /^(?:mistral|codestral|devstral|ministral)(?:[-._/\d]|$)/,
@@ -103,7 +105,7 @@ const VENDOR_RULES: readonly VendorRule[] = [
   },
   {
     pattern: /^mimo(?:[-._/\d]|$)/,
-    meta: { id: 'xiaomi', logo: xiaomiLogo, label: 'Xiaomi' },
+    meta: { id: 'xiaomi', logo: xiaomiLogo, label: 'Xiaomi', monochrome: true },
   },
   {
     pattern: /^step(?:[-._/\d]|$)/,

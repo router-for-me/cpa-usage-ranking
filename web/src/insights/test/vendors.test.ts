@@ -46,4 +46,15 @@ describe('insights vendor prefix classification', () => {
       expect(formatVendorLabel(vendor, 'zh')).toBe('其他厂商')
     }
   })
+
+  it('flags monochrome currentColor vendor logos so dark theme can invert them selectively', () => {
+    for (const model of ['claude-3', 'gpt-5', 'glm-5', 'kimi-k2', 'grok-3', 'mimo-1']) {
+      expect(classifyModelVendor(model).monochrome).toBe(true)
+    }
+    for (const model of ['gemini-2.5', 'deepseek-v3', 'qwen3', 'mistral-large', 'llama-4']) {
+      expect(classifyModelVendor(model).monochrome).toBeUndefined()
+    }
+    expect(classifyModelVendor('qwen3-max').darkLift).toBe(true)
+    expect(classifyModelVendor('gemini-2.5').darkLift).toBeUndefined()
+  })
 })

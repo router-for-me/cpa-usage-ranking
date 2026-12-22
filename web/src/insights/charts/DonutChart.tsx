@@ -4,7 +4,7 @@ import type { InsightsRankBy } from '../api'
 import { formatSharePercent, type ShareSlice } from '../derive'
 import { withAlpha } from '../palette'
 import { InsightsDoughnut } from './lifecycle'
-import { formatMetricValue, readChartTheme } from './theme'
+import { formatMetricValue, useChartTheme } from './theme'
 
 export interface DonutChartProps {
   slices: readonly ShareSlice[]
@@ -25,7 +25,7 @@ export function DonutChart({
   visualKey,
   ariaLabel,
 }: DonutChartProps) {
-  const theme = useMemo(() => readChartTheme(), [])
+  const { theme, resolvedTheme } = useChartTheme()
 
   const data = useMemo<ChartData<'doughnut', number[]>>(() => ({
     labels: slices.map((slice) => slice.label),
@@ -49,7 +49,7 @@ export function DonutChart({
       legend: { display: false },
       tooltip: {
         // 环形图提示框会覆盖中心汇总文字，用不透明底色避免下方大号数字透出重影。
-        backgroundColor: '#0f172a',
+        backgroundColor: theme.tooltipSolidBg,
         titleColor: theme.tooltipText,
         bodyColor: theme.tooltipText,
         borderColor: theme.tooltipBorder,
@@ -79,7 +79,7 @@ export function DonutChart({
           data={data}
           options={options}
           animationKey={animationKey}
-          visualKey={visualKey}
+          visualKey={`${visualKey}:${resolvedTheme}`}
           aria-label={ariaLabel}
         />
       </div>

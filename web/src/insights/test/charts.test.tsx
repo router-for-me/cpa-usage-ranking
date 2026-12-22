@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Chart as ChartJS, type BarElement, type ChartOptions, type Plugin, type TooltipItem } from 'chart.js'
 import { useEffect, type Ref } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setThemePreference } from '../../theme'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
 import {
   computeLogAxisMin,
@@ -1372,5 +1373,42 @@ describe('insights chart registry, theme and lifecycle', () => {
       expect(getTitle([{ dataIndex: 0 } as TooltipItem<'line'>])).toBe('2026-12-07 – 2026-12-13 UTC')
       expect(getTitle([{ dataIndex: 1 } as TooltipItem<'line'>])).toEqual(expectedPartial)
     }
+  })
+
+  it('repaints charts with dark theme colors via updateMode none when theme switches', () => {
+    const metric: TokenProfileMetric = {
+      key: 'cacheHitRate',
+      color: '#06b6d4',
+      kind: 'percent',
+      boundedPercent: true,
+      periodValue: 46.5,
+      periodExactRaw: null,
+      periodFormatted: '46.5%',
+      values: [45, 48],
+      bucketFormatted: ['45.0%', '48.0%'],
+    }
+    render(
+      <TokenProfileChart
+        starts={['2026-12-01', '2026-12-02']}
+        partial={[false, true]}
+        metric={metric}
+        granularity="day"
+        animationKey="profile:day:t1"
+        visualKey="en"
+        label="Cache hit"
+        inProgressLabel="Today"
+        ariaLabel="Cache hit trend"
+      />,
+    )
+
+    const before = captured.lineCalls.at(-1)!
+    expect(((before.data.datasets as Array<{ pointBackgroundColor: string[] }>)[0]).pointBackgroundColor[1]).toBe('#ffffff')
+
+    act(() => setThemePreference('dark'))
+
+    const after = captured.lineCalls.at(-1)!
+    expect(after.updateMode).toBe('none')
+    expect(((after.data.datasets as Array<{ pointBackgroundColor: string[] }>)[0]).pointBackgroundColor[1]).toBe('#111113')
+    expect((after.options.scales as { x: { border: { color: string } } }).x.border.color).toBe('#242428')
   })
 })

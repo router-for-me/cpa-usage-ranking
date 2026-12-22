@@ -22,7 +22,7 @@ import {
   formatBucketTooltipTitle,
   formatMetricValue,
   formatShortBucketLabel,
-  readChartTheme,
+  useChartTheme,
 } from './theme'
 
 function isSeriesVisible(
@@ -113,7 +113,7 @@ export function StackedBar({
   legendAriaLabel,
 }: StackedBarProps) {
   const { locale } = useI18n()
-  const theme = useMemo(() => readChartTheme(), [])
+  const { theme, resolvedTheme } = useChartTheme()
   const isPercent = valueMode === 'percent'
   const isLog = scaleMode === 'log'
   const chartRef = useRef<Chart<'bar'> | null | undefined>(null)
@@ -389,7 +389,7 @@ export function StackedBar({
           data={data}
           options={options}
           animationKey={animationKey}
-          visualKey={visualKey}
+          visualKey={`${visualKey}:${resolvedTheme}`}
           aria-label={ariaLabel}
         />
       </div>

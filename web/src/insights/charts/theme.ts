@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { formatCount, formatCurrency } from '../../formatMetrics'
+import { getResolvedTheme, useTheme, type ResolvedTheme } from '../../theme'
 import type { InsightsGranularity, InsightsRankBy } from '../api'
 
 export const CHART_ANIMATION_MS = 420
@@ -12,23 +13,40 @@ export interface ChartThemeTokens {
   lineSubtle: string
   surfaceRaised: string
   tooltipBg: string
+  tooltipSolidBg: string
   tooltipText: string
   tooltipMuted: string
   tooltipBorder: string
   fontFamily: string
 }
 
-const DEFAULT_THEME: ChartThemeTokens = {
-  ink: '#0f172a',
-  muted: '#475569',
-  subtle: '#64748b',
-  line: '#e2e8f0',
-  lineSubtle: '#edf1f7',
+const LIGHT_DEFAULT_THEME: ChartThemeTokens = {
+  ink: '#111113',
+  muted: '#52525b',
+  subtle: '#71717a',
+  line: '#e4e4e7',
+  lineSubtle: '#efefef',
   surfaceRaised: '#ffffff',
-  tooltipBg: 'rgba(15, 23, 42, 0.94)',
-  tooltipText: '#f8fafc',
-  tooltipMuted: '#cbd5e1',
-  tooltipBorder: 'rgba(148, 163, 184, 0.25)',
+  tooltipBg: 'rgba(24, 24, 27, 0.94)',
+  tooltipSolidBg: '#18181b',
+  tooltipText: '#f4f4f5',
+  tooltipMuted: '#d4d4d8',
+  tooltipBorder: 'rgba(255, 255, 255, 0.14)',
+  fontFamily: 'Inter, "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif',
+}
+
+const DARK_DEFAULT_THEME: ChartThemeTokens = {
+  ink: '#f4f4f5',
+  muted: '#a1a1aa',
+  subtle: '#8b8b94',
+  line: '#242428',
+  lineSubtle: '#1c1c20',
+  surfaceRaised: '#111113',
+  tooltipBg: 'rgba(24, 24, 27, 0.96)',
+  tooltipSolidBg: '#18181b',
+  tooltipText: '#f4f4f5',
+  tooltipMuted: '#d4d4d8',
+  tooltipBorder: 'rgba(255, 255, 255, 0.14)',
   fontFamily: 'Inter, "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif',
 }
 
@@ -37,25 +55,33 @@ function readCssToken(style: CSSStyleDeclaration, name: string, fallback: string
   return value || fallback
 }
 
-export function readChartTheme(): ChartThemeTokens {
+export function readChartTheme(resolved: ResolvedTheme = getResolvedTheme()): ChartThemeTokens {
+  const fallback = resolved === 'dark' ? DARK_DEFAULT_THEME : LIGHT_DEFAULT_THEME
   if (typeof window === 'undefined' || typeof document === 'undefined' || typeof window.getComputedStyle !== 'function') {
-    return DEFAULT_THEME
+    return fallback
   }
   const style = window.getComputedStyle(document.documentElement)
-  const fontFamily = style.fontFamily?.trim() || DEFAULT_THEME.fontFamily
+  const fontFamily = style.fontFamily?.trim() || fallback.fontFamily
   return {
-    ink: readCssToken(style, '--ink', DEFAULT_THEME.ink),
-    muted: readCssToken(style, '--muted', DEFAULT_THEME.muted),
-    subtle: readCssToken(style, '--subtle', DEFAULT_THEME.subtle),
-    line: readCssToken(style, '--line', DEFAULT_THEME.line),
-    lineSubtle: readCssToken(style, '--line-subtle', DEFAULT_THEME.lineSubtle),
-    surfaceRaised: readCssToken(style, '--surface-raised', DEFAULT_THEME.surfaceRaised),
-    tooltipBg: DEFAULT_THEME.tooltipBg,
-    tooltipText: DEFAULT_THEME.tooltipText,
-    tooltipMuted: DEFAULT_THEME.tooltipMuted,
-    tooltipBorder: DEFAULT_THEME.tooltipBorder,
+    ink: readCssToken(style, '--ink', fallback.ink),
+    muted: readCssToken(style, '--muted', fallback.muted),
+    subtle: readCssToken(style, '--subtle', fallback.subtle),
+    line: readCssToken(style, '--line', fallback.line),
+    lineSubtle: readCssToken(style, '--line-subtle', fallback.lineSubtle),
+    surfaceRaised: readCssToken(style, '--surface-raised', fallback.surfaceRaised),
+    tooltipBg: readCssToken(style, '--chart-tooltip-bg', fallback.tooltipBg),
+    tooltipSolidBg: readCssToken(style, '--chart-tooltip-solid-bg', fallback.tooltipSolidBg),
+    tooltipText: readCssToken(style, '--chart-tooltip-ink', fallback.tooltipText),
+    tooltipMuted: readCssToken(style, '--chart-tooltip-muted', fallback.tooltipMuted),
+    tooltipBorder: readCssToken(style, '--chart-tooltip-border', fallback.tooltipBorder),
     fontFamily,
   }
+}
+
+export function useChartTheme(): { theme: ChartThemeTokens; resolvedTheme: ResolvedTheme } {
+  const { resolved } = useTheme()
+  const theme = useMemo(() => readChartTheme(resolved), [resolved])
+  return { theme, resolvedTheme: resolved }
 }
 
 function subscribeReducedMotion(callback: () => void): () => void {
