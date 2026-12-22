@@ -3,15 +3,15 @@
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
-      "sha256": "7bd1952d446b928c80aad3d8916006c561b8d7209d5ae0484cc17eb099c36f93"
+      "sha256": "1a0714cb55c30dd564e57b2000c138540820d075596a98a92bfff63fff5899f4"
     },
     {
       "url": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-      "sha256": "40e6df2a85ebee22a958e467f3027d8fcf528f04de77f3c7f119e7a2a2b30336"
+      "sha256": "40c0063ec513c364855f88d8c7292bd4c17f0bb8796fa14740c9144ea1dd1047"
     },
     {
       "url": "https://openrouter.ai/api/v1/models",
-      "sha256": "570bb73670440314064cbc5859fa880e03885b5024f141ac5be3216a1f47a16f"
+      "sha256": "6004f602fd39996dce467a2ba6d54e3bdca2ba2d04eedee00e61bc6a407db69f"
     }
   ],
   "price_policy": "Always use official first-party vendor standard list USD prices (current or historical official publication when retired on first-party API; never substitute third-party reseller rates or temporary promotional discounts). When cache_write has multiple TTL durations (e.g., 5m vs 1h, 30m vs 12h), select the shorter TTL. Use models.dev or LiteLLM USD reference rates only when the vendor has not published a standard USD pay-as-you-go token price; null means unknown.",
@@ -29,15 +29,16 @@
     "2026-12-15: add MiniMax-M4-Highspeed and Qwen4-35B-A3B at official standard USD rates. Map us.openai.gpt-6.3-astra to gpt-6.3-astra and the DeepSeek-V4.1-Flash-1214 snapshot to deepseek-v4.1-flash. DeepSeek's December 14 update keeps the same API route and prices.",
     "2026-12-17: add Doubao Seed 2.2 Turbo, GPT-OSS 120B, ten OpenAI and Gemini image models and Gemini Transcribe 1. Use one standard output rate per image model for aggregate output tokens. Map 20 additional aliases to their base models, including documented DeepSeek V4.1 Flash community variants. Keep all existing rates unchanged.",
     "2026-12-19: add gemini-helium (Google Gemini Helium, released 2026-12-18) using the official first-party model ID gemini-helium (Google dropped the '4' prefix used by sibling Gemini 4 models) with cross-channel alias gemini-4-helium (LiteLLM / nano-gpt), pre-GA alias gemini-4-helium-eap (LiteLLM), and all five official thinking-level aliases (minimal, low, medium, high, xhigh). Standard/Flex/Priority list USD rates match Gemini 4 Hydrogen across the unified 1M-token context window: $1.50/$7.50/$0.075 (default), $0.75/$3.75/$0.0375 (flex), and $2.70/$13.50/$0.135 (priority) per 1M tokens, with cache_write null because implicit caching has no separate write fee today (planned 1.25x Gemini 4 cache write pricing takes effect 2027-01-12). Gemini API pricing, Google Cloud Model Garden pricing, models.dev, LiteLLM, and OpenRouter agree on the rates. No other shipped model was re-priced or re-aliased in this change.",
-    "2026-12-22: add claude-opus-5-6 (Claude Opus 5.6) and claude-sonnet-5-6 (Claude Sonnet 5.6), both released 2026-12-21, at official first-party Anthropic standard list USD rates across the 1M-token context window: $4 input / $20 output / $0.20 cached input (0.05x) / $5 cache write (5m TTL) per 1M tokens for claude-opus-5-6, and $2 input / $10 output / $0.10 cached input (0.05x) / $2.50 cache write (5m TTL) per 1M tokens for claude-sonnet-5-6 (matching the claude-opus-5-5 and claude-sonnet-5-5 rate cards). Include cross-channel dot-notation aliases (claude-opus-5.6, claude-sonnet-5.6) and Amazon Bedrock aliases (anthropic.* and global.anthropic.*). Anthropic pricing docs, models.dev, and OpenRouter agree on the rates; LiteLLM has no 5.6 entries yet. No other shipped model was re-priced or re-aliased in this change."
+    "2026-12-22: add claude-opus-5-6 (Claude Opus 5.6) and claude-sonnet-5-6 (Claude Sonnet 5.6), both released 2026-12-21, at official first-party Anthropic standard list USD rates across the 1M-token context window: $4 input / $20 output / $0.20 cached input (0.05x) / $5 cache write (5m TTL) per 1M tokens for claude-opus-5-6, and $2 input / $10 output / $0.10 cached input (0.05x) / $2.50 cache write (5m TTL) per 1M tokens for claude-sonnet-5-6 (matching the claude-opus-5-5 and claude-sonnet-5-5 rate cards). Include cross-channel dot-notation aliases (claude-opus-5.6, claude-sonnet-5.6) and Amazon Bedrock aliases (anthropic.* and global.anthropic.*). Anthropic pricing docs, models.dev, and OpenRouter agree on the rates; LiteLLM has no 5.6 entries yet. No other shipped model was re-priced or re-aliased in this change.",
+    "2026-12-22: add kimi-k3.2-flash (Moonshot AI Kimi K3.2 Flash, released 2026-12-22) at official first-party Moonshot AI standard list USD rates across the 1M-token context window: $0.30 input / $1.20 output / $0.006 cached input / $0.30 cache write (5m TTL; 1h TTL is $0.60) per 1M tokens, published on platform.kimi.ai/docs/pricing/chat and www.kimi.ai/blog/kimi-k3-2-flash. Include title-case alias Kimi-K3.2-Flash, cross-channel hyphen alias kimi-k3-2-flash, and Kimi Code plan alias k3.2-flash (models.dev kimi-code-plan-global / kimi-code-plan-cn); subscription-included $0 rates on Kimi For Coding stay excluded per the catalog price policy. LiteLLM and OpenRouter have no kimi-k3.2-flash entries yet. No other shipped model was re-priced or re-aliased in this change."
   ],
   "counts": {
-    "models": 162,
-    "aliases": 460,
-    "models_with_official_prices": 156,
+    "models": 163,
+    "aliases": 463,
+    "models_with_official_prices": 157,
     "models_with_reference_fallback_prices": 6,
     "models_with_all_prices_unknown": 0,
-    "non_null_price_fields": 758,
+    "non_null_price_fields": 762,
     "groups": {
       "anthropic": 17,
       "cohere": 1,
@@ -46,7 +47,7 @@
       "glm": 11,
       "google": 23,
       "hunyuan": 2,
-      "kimi": 7,
+      "kimi": 8,
       "meta": 6,
       "minimax": 6,
       "mistral": 8,
@@ -4566,6 +4567,41 @@
           "output": "20",
           "cache_read": "0.2",
           "cache_write": "4"
+        }
+      }
+    },
+    "kimi-k3.2-flash": {
+      "price_source_key": "official:https://platform.kimi.ai/docs/pricing/chat",
+      "source_keys": [
+        "kimi-k3.2-flash",
+        "Kimi-K3.2-Flash",
+        "kimi-k3-2-flash",
+        "k3.2-flash"
+      ],
+      "official_url": "https://platform.kimi.ai/docs/pricing/chat",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://platform.kimi.ai/docs/pricing/chat",
+        "https://www.kimi.ai/blog/kimi-k3-2-flash",
+        "https://models.dev/models/moonshotai/kimi-k3.2-flash/",
+        "https://models.dev/api.json"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1.2",
+          "cache_read": "0.006",
+          "cache_write": "0.3"
+        }
+      },
+      "detail": "5m cache write TTL (1h writes $0.60); 1M context window. Official PAYG USD list rates published on platform.kimi.ai/docs/pricing/chat and www.kimi.ai/blog/kimi-k3-2-flash.",
+      "source_group": "kimi",
+      "accepted_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1.2",
+          "cache_read": "0.006",
+          "cache_write": "0.3"
         }
       }
     },
