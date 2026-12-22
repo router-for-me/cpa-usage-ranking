@@ -4,6 +4,7 @@ import { BrandMark } from './Brand'
 import { LeaderboardBentoGrid, LeaderboardTable } from './LeaderboardTable'
 import { PodiumBento } from './PodiumBento'
 import { TelemetryInspector } from './TelemetryInspector'
+import { UpdatedTime } from './UpdatedTime'
 import { useSlidingIndicator } from '../hooks/useKineticMotion'
 import { useLeaderboard } from '../hooks/useLeaderboard'
 import type { Board, Entry, Period } from '../api/leaderboards'
@@ -164,7 +165,20 @@ export function LeaderboardView({
                     {m.panel.heading(m.periods[sheetData.period], m.boards[sheetData.board].label)}
                     {previous && !(quietSwitch && (loading || tableLagging)) && <span className="previous-label">{m.panel.previousBadge}</span>}
                   </h2>
-                  <p>{m.panel.utcRange(sheetData.start, sheetData.end)}</p>
+                  {headingAction ? (
+                    <p>{m.panel.utcRange(sheetData.start, sheetData.end)}</p>
+                  ) : (
+                    <div className="board-heading-meta">
+                      <p>{m.panel.utcRange(sheetData.start, sheetData.end)}</p>
+                      {sheetData.generated_at && (
+                        <UpdatedTime
+                          generatedAt={sheetData.generated_at}
+                          basisDate={sheetData.start}
+                          className="board-updated-time"
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -173,69 +187,64 @@ export function LeaderboardView({
                   {headingAction}
                   <p className="board-cached-at">{cachedLabel}</p>
                 </div>
-              ) : (
+              ) : isPublicArena && sheetData.entries.length > 0 ? (
                 <div className="sheet-command-cluster">
-                  {isPublicArena && sheetData.entries.length > 0 && (
-                    <>
-                      <div className="contender-search">
-                        <SearchIcon className="contender-search-icon" />
-                        <input
-                          ref={searchInputRef}
-                          type="search"
-                          value={filterQuery}
-                          onChange={(event) => setFilterQuery(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Escape' && filterQuery) {
-                              event.stopPropagation()
-                              setFilterQuery('')
-                            }
-                          }}
-                          placeholder={m.panel.filterPlaceholder}
-                          aria-label={m.panel.filterAria}
-                        />
-                        {filterQuery ? (
-                          <button
-                            type="button"
-                            className="contender-search-clear"
-                            aria-label={m.panel.clearFilterAria}
-                            onClick={() => setFilterQuery('')}
-                          >
-                            <CloseIcon />
-                          </button>
-                        ) : (
-                          <kbd className="contender-search-kbd" aria-hidden="true">/</kbd>
-                        )}
-                      </div>
-
-                      <div
-                        ref={viewModeRef}
-                        className="view-mode-switch"
-                        role="group"
-                        aria-label={m.panel.viewModeLegend}
+                  <div className="contender-search">
+                    <SearchIcon className="contender-search-icon" />
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      value={filterQuery}
+                      onChange={(event) => setFilterQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape' && filterQuery) {
+                          event.stopPropagation()
+                          setFilterQuery('')
+                        }
+                      }}
+                      placeholder={m.panel.filterPlaceholder}
+                      aria-label={m.panel.filterAria}
+                    />
+                    {filterQuery ? (
+                      <button
+                        type="button"
+                        className="contender-search-clear"
+                        aria-label={m.panel.clearFilterAria}
+                        onClick={() => setFilterQuery('')}
                       >
-                        <span ref={viewModeThumbRef} className="sliding-thumb view-mode-thumb" aria-hidden="true" />
-                        <button
-                          type="button"
-                          aria-pressed={viewMode === 'stream'}
-                          onClick={() => setViewMode('stream')}
-                        >
-                          <StreamViewIcon />
-                          {m.panel.viewStream}
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={viewMode === 'bento'}
-                          onClick={() => setViewMode('bento')}
-                        >
-                          <BentoGridIcon />
-                          {m.panel.viewBento}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  <p className="board-cached-chip">{cachedLabel}</p>
+                        <CloseIcon />
+                      </button>
+                    ) : (
+                      <kbd className="contender-search-kbd" aria-hidden="true">/</kbd>
+                    )}
+                  </div>
+
+                  <div
+                    ref={viewModeRef}
+                    className="view-mode-switch"
+                    role="group"
+                    aria-label={m.panel.viewModeLegend}
+                  >
+                    <span ref={viewModeThumbRef} className="sliding-thumb view-mode-thumb" aria-hidden="true" />
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === 'stream'}
+                      onClick={() => setViewMode('stream')}
+                    >
+                      <StreamViewIcon />
+                      {m.panel.viewStream}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === 'bento'}
+                      onClick={() => setViewMode('bento')}
+                    >
+                      <BentoGridIcon />
+                      {m.panel.viewBento}
+                    </button>
+                  </div>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {sheetData.entries.length === 0 ? (

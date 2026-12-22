@@ -35,7 +35,11 @@ describe('live leaderboard', () => {
     expect(fallback?.getAttribute('src')).toBe('/avatars/images/001.webp')
     fireEvent.error(fallback!)
     expect(container.querySelector('.avatar img')).toBeNull()
-    expect(screen.getByText(/Cached at 2026-12-31 12:00:00 UTC/)).toBeVisible()
+    const updated = container.querySelector('.board-updated-time') as HTMLElement
+    expect(updated).toBeVisible()
+    expect(updated).toHaveAttribute('title', '2026-12-31 12:00:00 UTC')
+    expect(updated).toHaveTextContent('Updated Dec 31 at 12:00 UTC')
+    expect(updated.querySelector('.sr-only')?.textContent).toBe('Updated 2026-12-31 at 12:00:00 UTC')
   })
 
   it('prefers the GitHub avatar by default and falls back smoothly to catalog avatars even if catalog loads later', async () => {
@@ -160,9 +164,9 @@ describe('live leaderboard', () => {
     const costCells = Array.from(container.querySelectorAll<HTMLElement>('td.metric-value'))
     expect(costCells.map((cell) => cell.style.getPropertyValue('--metric-ratio'))).toEqual(['1.000', '0.500', '0.060', '0.060'])
     const normalSpenderRow = screen.getByRole('row', { name: /NormalSpender/ })
-    expect(Array.from(normalSpenderRow.querySelectorAll('.metric-unit')).map((el) => el.textContent)).toEqual(['$'])
+    expect(normalSpenderRow.querySelectorAll('.metric-unit')).toHaveLength(0)
     const bigSpenderRow = screen.getByRole('row', { name: /BigSpender/ })
-    expect(Array.from(bigSpenderRow.querySelectorAll('.metric-unit')).map((el) => el.textContent)).toEqual(['$'])
+    expect(bigSpenderRow.querySelectorAll('.metric-unit')).toHaveLength(0)
     act(() => setLocale('zh'))
     expect(screen.getByRole('heading', { name: '今日 · 价格' })).toBeVisible()
     expect(screen.getByRole('columnheader', { name: '预估总价' })).toBeVisible()

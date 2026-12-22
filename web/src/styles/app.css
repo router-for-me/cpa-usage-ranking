@@ -484,7 +484,7 @@
 
 .overview h1 {
   margin-top: 9px;
-  font-size: clamp(25px, 2vw, 31px);
+  font-size: clamp(25px, 2.2vw, 32px);
   font-weight: 800;
   letter-spacing: -0.95px;
   line-height: 1.18;
@@ -701,9 +701,9 @@
   display: flex;
   margin: 0;
   padding: 3px;
-  border: 1px solid var(--line-subtle);
+  border: 1px solid var(--line);
   background: var(--surface-soft);
-  border-radius: var(--radius-control);
+  border-radius: 999px;
   gap: 2px;
 }
 
@@ -716,7 +716,7 @@
 }
 
 .period-sliding-thumb {
-  border-radius: 9px;
+  border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
@@ -725,7 +725,7 @@
   position: relative;
   z-index: 1;
   border: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   min-width: 68px;
@@ -733,6 +733,11 @@
   padding: 6px 10px;
   font-size: 12.5px;
   font-weight: 560;
+}
+
+.arena-rail .period-control .period-sliding-thumb,
+.arena-rail .period-control button {
+  border-radius: 9px;
 }
 
 .arena-rail .period-control button {
@@ -761,6 +766,13 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* 与 Insights KPI 卡一致：内容置于光斑伪元素之上，避免鼠标光斑冲淡文字与头像。 */
+.rail-pulse-card > *,
+.podium-card > * {
+  position: relative;
+  z-index: 1;
 }
 
 .rail-pulse-head {
@@ -935,7 +947,7 @@
     #ffffff;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .podium-card:hover {
     transform: translate3d(0, -4px, 0);
   }
@@ -1196,17 +1208,18 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px 20px;
+  gap: 12px 16px;
   margin: 0;
-  padding: 16px 20px;
+  padding: 18px 20px 14px;
   border-bottom: 1px solid var(--line-subtle);
-  background: radial-gradient(ellipse 44% 130% at 0% 0%, var(--board-wash), transparent 74%), var(--surface-raised);
+  background: var(--surface-raised);
 }
 
 .board-heading-main {
   display: flex;
   align-items: center;
   gap: 13px;
+  flex: 1 1 260px;
   min-width: 0;
 }
 
@@ -1232,7 +1245,7 @@
 }
 
 .board-heading h2 {
-  font-size: 17.5px;
+  font-size: 16.5px;
   font-weight: 740;
   letter-spacing: -0.3px;
   color: var(--ink);
@@ -1247,19 +1260,52 @@
   font-variant-numeric: tabular-nums;
 }
 
+.board-heading-meta {
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 15px;
+  overflow: clip;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-heading-meta p {
+  margin-top: 0;
+}
+
+.board-updated-time {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* 与 Insights kpi-basis 相同的分隔点：同排显示中点，折行后不在行首露出。 */
+.board-updated-time::before {
+  content: '·';
+  position: absolute;
+  right: 100%;
+  width: 15px;
+  text-align: center;
+}
+
 .sheet-command-cluster {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-left: auto;
 }
 
 .contender-search {
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-width: 196px;
+  min-width: 180px;
 }
 
 .contender-search-icon {
@@ -1368,21 +1414,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-.board-heading .board-cached-chip {
-  margin-top: 0;
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 550;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .previous-label {
   display: inline-block;
   margin-left: 10px;
@@ -1472,19 +1503,19 @@
 .leaderboard-table th {
   padding-block: 10px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 11.5px;
+  font-weight: 660;
   letter-spacing: 0.01em;
 }
 
 .leaderboard-table th:first-child,
 .leaderboard-table .rank-cell {
-  padding-left: 18px;
+  padding-left: 20px;
 }
 
 .leaderboard-table th:last-child,
 .leaderboard-table td:last-child {
-  padding-right: 18px;
+  padding-right: 20px;
 }
 
 .leaderboard-group:last-child {
@@ -1706,9 +1737,13 @@
 }
 
 .metric-unit {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: var(--subtle);
+}
+
+.bento-card-metric .metric-unit {
   color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 400;
 }
 
 .metric-missing {
@@ -1752,8 +1787,13 @@
 
 @media (hover: hover) {
   .bento-contender-card:hover {
-    transform: translate3d(0, -3px, 0);
     border-color: var(--board-border);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .bento-contender-card:hover {
+    transform: translate3d(0, -3px, 0);
   }
 }
 
@@ -2239,6 +2279,12 @@
     display: flex;
     gap: 2px;
     padding: 3px;
+    border-radius: 999px;
+  }
+
+  .arena-rail .period-control .period-sliding-thumb,
+  .arena-rail .period-control button {
+    border-radius: 999px;
   }
 
   .arena-rail .period-control button {
@@ -2562,10 +2608,6 @@
     padding: 2px 2px 0;
   }
 
-  .overview h1 {
-    font-size: 32px;
-  }
-
   .arena-rail .ranking-toolbar.arena-switchboard,
   .ranking-toolbar {
     flex-direction: column;
@@ -2603,25 +2645,21 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 12px;
-    padding: 16px;
+    padding: 15px 16px 12px;
+  }
+
+  .board-heading-main {
+    flex: none;
+    width: 100%;
   }
 
   .sheet-command-cluster {
     width: 100%;
-    margin-left: 0;
   }
 
   .contender-search {
     flex: 1 1 180px;
     min-width: 0;
-  }
-
-  .board-heading h2 {
-    font-size: 17px;
-  }
-
-  .board-heading .board-cached-chip {
-    white-space: normal;
   }
 
   .leaderboard-table {
@@ -2757,6 +2795,10 @@
   .inspector-primary-score {
     align-items: flex-start;
   }
+
+  .footer-links {
+    margin-left: 0;
+  }
 }
 
 /* 英文导航含管理入口时，为语言切换和滚动条留出空间。 */
@@ -2788,10 +2830,6 @@
 
   .site-footer {
     padding: 8px 0 8px;
-  }
-
-  .footer-links {
-    margin-left: 0;
   }
 
   .board-icon-badge {
