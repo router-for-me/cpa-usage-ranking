@@ -2199,6 +2199,22 @@
       }
     },
     {
+      "model_name": "kimi-k3.2-flash",
+      "alias": [
+        "Kimi-K3.2-Flash",
+        "kimi-k3-2-flash",
+        "k3.2-flash"
+      ],
+      "prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1.2",
+          "cache_read": "0.006",
+          "cache_write": "0.3"
+        }
+      }
+    },
+    {
       "model_name": "MiniMax-M2.7",
       "alias": [
         "minimax-m2.7"
