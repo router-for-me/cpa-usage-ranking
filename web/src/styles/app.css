@@ -37,14 +37,13 @@
   inset: 0;
   background-image:
     linear-gradient(to bottom, transparent 42%, var(--surface) 100%),
-    radial-gradient(circle, rgba(100, 116, 139, 0.14) 1px, transparent 1.2px);
+    radial-gradient(circle, var(--grid-dot) 1px, transparent 1.2px);
   background-size: 100% 100%, 24px 24px;
 }
 
+/* 明暗主题统一隐藏彩色极光球，保持纯中性极简画布与点阵质感一致。 */
 .aurora-orb {
-  position: absolute;
-  border-radius: 50%;
-  transition: transform 420ms var(--ease-snappy), opacity 420ms ease;
+  display: none;
 }
 
 .aurora-orb--1 {
@@ -479,7 +478,7 @@
   gap: 5px;
   padding: 4px 8px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--surface-raised);
   border: 1px solid var(--line);
 }
 
@@ -529,9 +528,9 @@
   margin-bottom: 18px;
   padding: 8px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--surface-panel-glass);
   border: 1px solid var(--line);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--shadow-sm);
+  box-shadow: inset 0 1px 0 var(--surface-panel-inset), var(--shadow-sm);
 }
 
 .arena-rail .ranking-toolbar.arena-switchboard {
@@ -564,7 +563,7 @@
   border-radius: 13px;
   background: var(--board-soft);
   border: 1px solid var(--board-border);
-  box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--shadow-board-thumb);
 }
 
 .board-control button {
@@ -708,7 +707,7 @@
 }
 
 .board-control button[aria-pressed="true"] .board-icon-badge {
-  background: #ffffff;
+  background: var(--surface-raised);
   border-color: var(--option-border, var(--accent-border));
   transform: scale(1.05);
 }
@@ -745,8 +744,8 @@
 
 .period-sliding-thumb {
   border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  background: var(--surface-control);
+  box-shadow: var(--shadow-thumb);
 }
 
 .period-control button {
@@ -778,7 +777,7 @@
 }
 
 .period-control button[aria-pressed="true"] {
-  background: #ffffff;
+  background: var(--surface-control);
   color: var(--ink);
   font-weight: 670;
   box-shadow: var(--shadow-sm);
@@ -788,9 +787,9 @@
 .rail-pulse-card {
   padding: 15px 16px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--surface-panel-glass);
   border: 1px solid var(--line);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--shadow-sm);
+  box-shadow: inset 0 1px 0 var(--surface-panel-inset), var(--shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -954,25 +953,25 @@
 }
 
 .podium-card--slot-1 {
-  border-color: #fcd34d;
+  border-color: var(--medal-1-border);
   background:
-    radial-gradient(ellipse 80% 65% at 50% -10%, rgba(254, 243, 199, 0.85), transparent 72%),
-    #ffffff;
-  box-shadow: 0 16px 34px -16px rgba(180, 83, 9, 0.2), 0 2px 6px rgba(15, 23, 42, 0.04);
+    radial-gradient(ellipse 80% 65% at 50% -10%, var(--medal-1-wash), transparent 72%),
+    var(--surface-raised);
+  box-shadow: var(--medal-1-shadow);
 }
 
 .podium-card--slot-2 {
-  border-color: #cbd5e1;
+  border-color: var(--medal-2-border);
   background:
-    radial-gradient(ellipse 80% 65% at 50% -10%, rgba(241, 245, 249, 0.92), transparent 72%),
-    #ffffff;
+    radial-gradient(ellipse 80% 65% at 50% -10%, var(--medal-2-wash), transparent 72%),
+    var(--surface-raised);
 }
 
 .podium-card--slot-3 {
-  border-color: #fdba74;
+  border-color: var(--medal-3-border);
   background:
-    radial-gradient(ellipse 80% 65% at 50% -10%, rgba(255, 237, 213, 0.78), transparent 72%),
-    #ffffff;
+    radial-gradient(ellipse 80% 65% at 50% -10%, var(--medal-3-wash), transparent 72%),
+    var(--surface-raised);
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -1008,21 +1007,21 @@
 }
 
 .podium-medal--1 {
-  background: #fef3c7;
-  color: #9a4a06;
-  border: 1px solid #fcd34d;
+  background: var(--medal-1-bg);
+  color: var(--medal-1-ink);
+  border: 1px solid var(--medal-1-border);
 }
 
 .podium-medal--2 {
-  background: #f1f5f9;
-  color: #334155;
-  border: 1px solid #cbd5e1;
+  background: var(--medal-2-bg);
+  color: var(--medal-2-ink);
+  border: 1px solid var(--medal-2-border);
 }
 
 .podium-medal--3 {
-  background: #ffedd5;
-  color: #9a3412;
-  border: 1px solid #fdba74;
+  background: var(--medal-3-bg);
+  color: var(--medal-3-ink);
+  border: 1px solid var(--medal-3-border);
 }
 
 .podium-tier-tag {
@@ -1052,7 +1051,7 @@
   background: linear-gradient(135deg, #fde68a, #f59e0b);
 }
 .podium-avatar-halo--2 {
-  background: linear-gradient(135deg, #e2e8f0, #94a3b8);
+  background: linear-gradient(135deg, #e4e4e7, #a1a1aa);
 }
 .podium-avatar-halo--3 {
   background: linear-gradient(135deg, #fed7aa, #fb923c);
@@ -1062,7 +1061,7 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  border: 2px solid #ffffff;
+  border: 2px solid var(--surface-raised);
 }
 
 .podium-card--slot-1 .podium-avatar-halo .avatar {
@@ -1140,8 +1139,8 @@
   max-width: calc(100vw - 16px);
   padding: 5px 10px;
   border-radius: 9px;
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
+  background: var(--surface-popover);
+  border: 1px solid var(--tooltip-border);
   color: var(--ink);
   font-size: 11.5px;
   font-weight: 600;
@@ -1173,6 +1172,14 @@
 
 .client-mark-omc-accent {
   fill: #1c6ba3;
+}
+
+:root[data-theme="dark"] .client-mark-omc-ink {
+  fill: #e3e3e4;
+}
+
+:root[data-theme="dark"] .client-mark-omc-accent {
+  fill: #00a2fb;
 }
 
 .podium-client-badges .client-mark,
@@ -1303,7 +1310,7 @@
 }
 
 .retry-button:hover {
-  background: #e0e7ff;
+  background: var(--accent-hover-bg);
 }
 
 .leaderboard-result {
@@ -1453,7 +1460,7 @@
 
 .contender-search input:focus {
   outline: none;
-  background: #ffffff;
+  background: var(--surface-raised);
   border-color: var(--board-border);
   box-shadow: 0 0 0 3px var(--board-soft);
 }
@@ -1464,7 +1471,7 @@
   padding: 1px 6px;
   border-radius: 5px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--surface-raised);
   color: var(--subtle);
   font-family: inherit;
   font-size: 10.5px;
@@ -1505,8 +1512,8 @@
 
 .view-mode-thumb {
   border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  background: var(--surface-control);
+  box-shadow: var(--shadow-thumb);
 }
 
 .view-mode-switch button {
@@ -1528,7 +1535,7 @@
 }
 
 .view-mode-switch button[aria-pressed="true"] {
-  background: #ffffff;
+  background: var(--surface-control);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
 }
@@ -1665,9 +1672,9 @@
 .col-dot--ttft { background: var(--prism-sapphire-dot); }
 
 /* Top-3 & Inspected Row Highlights */
-.leaderboard-group--rank-1 { background: #fffdf7; box-shadow: inset 3px 0 0 #f59e0b; }
-.leaderboard-group--rank-2 { background: #fcfdff; box-shadow: inset 3px 0 0 #94a3b8; }
-.leaderboard-group--rank-3 { background: #fffcfa; box-shadow: inset 3px 0 0 #fb923c; }
+.leaderboard-group--rank-1 { background: var(--medal-1-row); box-shadow: inset 3px 0 0 #f59e0b; }
+.leaderboard-group--rank-2 { background: var(--medal-2-row); box-shadow: inset 3px 0 0 #94a3b8; }
+.leaderboard-group--rank-3 { background: var(--medal-3-row); box-shadow: inset 3px 0 0 #fb923c; }
 
 .leaderboard-group--inspected {
   background: var(--board-soft);
@@ -1676,16 +1683,16 @@
 
 @media (hover: hover) {
   .leaderboard-group:hover {
-    background: var(--surface-subtle);
+    background: var(--surface-hover);
   }
   .leaderboard-group--rank-1:hover {
-    background: #fef9eb;
+    background: var(--medal-1-row-hover);
   }
   .leaderboard-group--rank-2:hover {
-    background: #f4f7fb;
+    background: var(--medal-2-row-hover);
   }
   .leaderboard-group--rank-3:hover {
-    background: #fff5ed;
+    background: var(--medal-3-row-hover);
   }
   .leaderboard-group--inspected:hover {
     background: var(--board-soft);
@@ -1711,24 +1718,24 @@
 }
 
 .rank-1 {
-  color: #9a4a06;
-  background: #fef3c7;
-  border-color: #fcd34d;
-  box-shadow: 0 1px 2px rgba(154, 74, 6, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  color: var(--medal-1-ink);
+  background: var(--medal-1-bg);
+  border-color: var(--medal-1-border);
+  box-shadow: var(--medal-1-badge-shadow);
 }
 
 .rank-2 {
-  color: #334155;
-  background: #f1f5f9;
-  border-color: #cbd5e1;
-  box-shadow: 0 1px 2px rgba(51, 65, 85, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  color: var(--medal-2-ink);
+  background: var(--medal-2-bg);
+  border-color: var(--medal-2-border);
+  box-shadow: var(--medal-2-badge-shadow);
 }
 
 .rank-3 {
-  color: #9a3412;
-  background: #ffedd5;
-  border-color: #fdba74;
-  box-shadow: 0 1px 2px rgba(154, 52, 18, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  color: var(--medal-3-ink);
+  background: var(--medal-3-bg);
+  border-color: var(--medal-3-border);
+  box-shadow: var(--medal-3-badge-shadow);
 }
 
 .participant {
@@ -1897,7 +1904,7 @@
   gap: 12px;
   padding: 16px;
   border-radius: 18px;
-  background: #ffffff;
+  background: var(--surface-raised);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
   cursor: pointer;
@@ -1907,9 +1914,9 @@
   transition: transform 200ms var(--ease-snappy);
 }
 
-.bento-contender-card--rank-1 { border-color: #fcd34d; }
-.bento-contender-card--rank-2 { border-color: #cbd5e1; }
-.bento-contender-card--rank-3 { border-color: #fdba74; }
+.bento-contender-card--rank-1 { border-color: var(--medal-1-border); }
+.bento-contender-card--rank-2 { border-color: var(--medal-2-border); }
+.bento-contender-card--rank-3 { border-color: var(--medal-3-border); }
 .bento-contender-card--selected { outline: 2px solid var(--board-dot); outline-offset: 2px; }
 
 @media (hover: hover) {
@@ -1966,7 +1973,7 @@
 
 .bento-card-metric .metric-bar {
   width: 100%;
-  background: rgba(15, 23, 42, 0.08);
+  background: var(--track-muted);
 }
 
 .bento-card-metric .metric-bar-fill {
@@ -1994,7 +2001,7 @@
 }
 
 .telemetry-inspector-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.34);
+  background: var(--dialog-backdrop);
 }
 
 .telemetry-inspector {
@@ -2004,7 +2011,7 @@
   overflow: hidden;
   padding: 0;
   border-radius: 24px;
-  background: rgba(255, 255, 255, 0.98);
+  background: var(--dialog-surface);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-dialog);
   display: flex;
@@ -2070,14 +2077,14 @@
   place-items: center;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
   transition: background-color 140ms ease, transform 160ms var(--ease-snappy);
 }
 
 .inspector-icon-btn:hover:not(:disabled) {
-  background: var(--surface-subtle);
+  background: var(--surface-hover);
 }
 
 .inspector-icon-btn:disabled {
@@ -2157,7 +2164,7 @@
 .inspector-radar-card {
   padding: 14px;
   border-radius: 18px;
-  background: #ffffff;
+  background: var(--surface-raised);
   border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -2248,7 +2255,7 @@
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--surface-raised);
   border: 1px solid var(--line);
   color: var(--ink);
   font-size: 10.5px;
@@ -2309,7 +2316,7 @@
 .inspector-benchmark-card {
   padding: 16px;
   border-radius: 16px;
-  background: #ffffff;
+  background: var(--surface-raised);
   border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -2482,7 +2489,7 @@
   position: absolute;
   width: 14px;
   height: 14px;
-  border: 3px solid #ffffff;
+  border: 3px solid var(--surface-raised);
   border-radius: 50%;
   right: -4px;
   bottom: 2px;
@@ -2667,7 +2674,7 @@
 
 .footer-github:hover {
   color: var(--board-accent, var(--ink));
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--hover-tint);
 }
 
 .footer-github svg {
@@ -2933,25 +2940,33 @@
 /* 英文导航含管理入口时，为语言切换和滚动条留出空间。 */
 @media (max-width: 420px) {
   .header-actions {
-    gap: 6px;
+    gap: 5px;
     flex-wrap: wrap;
   }
 
+  .theme-switch,
+  .lang-switch {
+    padding: 2px;
+    gap: 1px;
+  }
+
   .site-header nav {
-    gap: 4px;
+    gap: 3px;
   }
 
   .site-header nav a {
-    font-size: 12.5px;
-    padding: 6px 10px;
+    font-size: 12px;
+    min-height: 34px;
+    padding: 6px 9px;
   }
 
   .theme-switch button {
-    width: 26px;
+    width: 24px;
     height: 26px;
   }
 
   .lang-switch button {
+    min-height: 26px;
     padding: 4px 7px;
     font-size: 11px;
   }

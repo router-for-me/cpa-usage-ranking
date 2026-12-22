@@ -8,7 +8,7 @@
   display: flex;
   flex-direction: column;
   background-color: var(--surface, #f6f8fb);
-  background-image: radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+  background-image: radial-gradient(var(--admin-grid-dot, rgba(15, 23, 42, 0.055)) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -24,9 +24,7 @@
 }
 
 .admin-aurora-orb {
-  position: absolute;
-  border-radius: 50%;
-  opacity: 0.9;
+  display: none;
 }
 
 .admin-aurora-orb--1 {
@@ -180,7 +178,7 @@
   padding: 28px;
   background: var(--surface-raised, #ffffff);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 var(--surface-panel-inset, rgba(255, 255, 255, 0.9)),
     var(--shadow-card, 0 1px 3px rgba(15, 23, 42, 0.04), 0 16px 36px -14px rgba(15, 23, 42, 0.08));
 }
 
@@ -337,7 +335,7 @@
   outline: none;
   border-color: var(--prism-violet-border, #ddd2fe);
   background: var(--surface-raised, #ffffff);
-  box-shadow: 0 0 0 4px rgba(99, 56, 202, 0.11), var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
+  box-shadow: 0 0 0 4px var(--prism-violet-soft, rgba(99, 56, 202, 0.11)), var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
 }
 
 .admin-main .admin-check {
@@ -378,7 +376,7 @@
 
 .admin-button:hover:not(:disabled) {
   border-color: var(--line-strong, #cbd5e1);
-  background: var(--surface-subtle, #f3f5f9);
+  background: var(--surface-hover, #f7f7f8);
 }
 
 .admin-button:disabled {
@@ -484,7 +482,7 @@
 }
 
 .confirm-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.34);
+  background: var(--dialog-backdrop, rgba(15, 23, 42, 0.34));
 }
 
 .confirm-dialog-body {
@@ -578,13 +576,12 @@
   gap: 10px 16px;
   margin-bottom: 26px;
   padding: 6px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--line, #e2e8f0);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--surface-panel-glass, rgba(255, 255, 255, 0.94));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    0 0 0 1px rgba(15, 23, 42, 0.065),
-    0 12px 24px -14px rgba(15, 23, 42, 0.11);
+    inset 0 1px 0 var(--surface-panel-inset, rgba(255, 255, 255, 0.98)),
+    var(--shadow-card);
 }
 
 .admin-nav-wrap[data-active-tab="users"] {
@@ -616,11 +613,10 @@
   z-index: 0;
   border-radius: 999px;
   border: 1px solid var(--dock-border);
-  background: #ffffff;
+  background: var(--surface-control, #ffffff);
   box-shadow:
     0 4px 14px -3px var(--dock-glow),
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    var(--shadow-sm);
   pointer-events: none;
   opacity: 0;
   transform-origin: top left;
@@ -663,7 +659,7 @@
 }
 
 .admin-nav a:not([aria-current="page"]):hover {
-  background: rgba(15, 23, 42, 0.035);
+  background: var(--hover-tint, rgba(15, 23, 42, 0.035));
   color: var(--ink, #0f172a);
 }
 
@@ -785,8 +781,8 @@
 
 .admin-shell button:is(.admin-refresh, .admin-button--moderation, .logout-link):hover:not(:disabled) {
   border-color: var(--line-strong, #cbd5e1);
-  background: var(--surface-raised, #ffffff);
-  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.11), 0 1px 2px rgba(15, 23, 42, 0.05);
+  background: var(--surface-hover, #f8fafc);
+  box-shadow: var(--shadow-thumb, 0 4px 12px -2px rgba(15, 23, 42, 0.11), 0 1px 2px rgba(15, 23, 42, 0.05));
 }
 
 .admin-shell button:is(.admin-button--danger.admin-button--moderation, .logout-link):hover:not(:disabled) {
@@ -815,8 +811,8 @@
   padding: 4px;
   border: 1px solid var(--line, #e2e8f0);
   border-radius: 999px;
-  background: rgba(238, 241, 246, 0.94);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 1px 2px rgba(15, 23, 42, 0.04);
+  background: var(--surface-soft, #eef1f6);
+  box-shadow: inset 0 1px 0 var(--surface-panel-inset, rgba(255, 255, 255, 0.8));
 }
 
 .admin-view-glider {
@@ -826,8 +822,8 @@
   z-index: 0;
   border-radius: 999px;
   border: 1px solid var(--line, #e2e8f0);
-  background: var(--surface-raised, #ffffff);
-  box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.04);
+  background: var(--surface-control, #ffffff);
+  box-shadow: var(--shadow-thumb, 0 3px 10px -2px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.04));
   pointer-events: none;
   opacity: 0;
   transform-origin: top left;
@@ -851,13 +847,13 @@
 }
 
 .admin-shell .admin-view-control button:not([aria-pressed="true"]):hover {
-  background: #e5e9f0;
+  background: var(--hover-tint, #e5e9f0);
   color: var(--ink, #0f172a);
 }
 
 .admin-shell .admin-view-control button[aria-pressed="true"] {
   border-color: var(--line, #e2e8f0);
-  background: var(--surface-raised, #ffffff);
+  background: var(--surface-control, #ffffff);
   color: var(--ink, #0f172a);
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
   font-weight: 650;
@@ -886,13 +882,12 @@
   gap: 10px 16px;
   margin-bottom: 20px;
   padding: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--line, #e2e8f0);
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--surface-panel-glass, rgba(255, 255, 255, 0.92));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 0 0 1px rgba(15, 23, 42, 0.06),
-    0 10px 26px -14px rgba(15, 23, 42, 0.09);
+    inset 0 1px 0 var(--surface-panel-inset, rgba(255, 255, 255, 0.96)),
+    var(--shadow-card);
 }
 
 .admin-board-stage .admin-board-pills {
@@ -1003,8 +998,8 @@
   left: 0;
   z-index: 0;
   border-radius: 999px;
-  background: #ffffff;
-  box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
+  background: var(--surface-control, #ffffff);
+  box-shadow: var(--shadow-thumb, 0 1px 2px rgba(15, 23, 42, 0.04));
   pointer-events: none;
   opacity: 0;
   transform-origin: top left;
@@ -1026,7 +1021,7 @@
 }
 
 .admin-board-stage .admin-period-pills button[aria-pressed="true"] {
-  background: #ffffff;
+  background: var(--surface-control, #ffffff);
   color: var(--ink, #0f172a);
   font-weight: 650;
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
@@ -1127,9 +1122,9 @@
   border-radius: 16px;
   background:
     radial-gradient(ellipse 80% 70px at 0% 0%, var(--tile-soft), transparent 76%),
-    rgba(255, 255, 255, 0.9);
+    var(--surface-panel-glass, rgba(255, 255, 255, 0.9));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 1px 0 var(--surface-panel-inset, rgba(255, 255, 255, 0.95)),
     var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
 }
 
@@ -1241,7 +1236,8 @@
   padding: 7px 14px 7px 37px;
   border: 1px solid var(--line, #e2e8f0);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--surface-panel-glass, rgba(255, 255, 255, 0.92));
+  color: var(--ink, #0f172a);
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
   font-size: 14px;
 }
@@ -1264,7 +1260,7 @@
 
 .admin-search .admin-button:hover:not(:disabled) {
   border-color: var(--line-strong, #cbd5e1);
-  background: var(--surface-subtle, #f3f5f9);
+  background: var(--surface-hover, #f7f7f8);
 }
 
 /* Elevated Spotlight Sheet for Users & Data Tables */
@@ -1276,7 +1272,7 @@
   border-radius: 22px;
   background: var(--surface-raised, #ffffff);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 var(--surface-panel-inset, rgba(255, 255, 255, 0.9)),
     var(--shadow-card, 0 1px 3px rgba(15, 23, 42, 0.04), 0 16px 36px -14px rgba(15, 23, 42, 0.08));
 }
 
@@ -1410,7 +1406,7 @@
 
 @media (hover: hover) {
   .admin-table tbody tr:hover td {
-    background: #f8fafc;
+    background: var(--surface-hover, #f8fafc);
   }
 }
 
@@ -1474,7 +1470,7 @@
 }
 
 .status-pill--neutral {
-  background: #f1f5f9;
+  background: var(--surface-soft, #f1f5f9);
   border-color: var(--line, #e2e8f0);
   color: var(--muted, #475569);
 }

@@ -12,20 +12,32 @@
   --ease-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
   --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Sunlit Alabaster & Frosted Glass Surfaces (~88%+ neutral clarity) */
-  --surface: #f5f7fb;
+  /* Neutral Daylight Surfaces (exact mirror of Neutral Carbon dark theme, zero blue cast) */
+  --surface: #f7f7f8;
   --surface-raised: #ffffff;
-  --surface-soft: #eef1f6;
-  --surface-subtle: #f3f5f9;
-  --glass-bg: rgba(255, 255, 255, 0.78);
-  --glass-bg-strong: rgba(255, 255, 255, 0.90);
-  --glass-border: rgba(255, 255, 255, 0.88);
-  --ink: #0f172a;
-  --muted: #475569;
-  --subtle: #64748b;
-  --line: #e2e8f0;
-  --line-subtle: #edf1f7;
-  --line-strong: #cbd5e1;
+  --surface-soft: #f0f0f2;
+  --surface-subtle: #f5f5f7;
+  --surface-control: #ffffff;
+  --surface-popover: #ffffff;
+  --tooltip-border: #e4e4e7;
+  --surface-hover: #f7f7f8;
+  --surface-panel-glass: rgba(255, 255, 255, 0.94);
+  --surface-panel-inset: rgba(255, 255, 255, 0.96);
+  --dialog-surface: rgba(255, 255, 255, 0.98);
+  --dialog-backdrop: rgba(0, 0, 0, 0.34);
+  --track-muted: rgba(0, 0, 0, 0.08);
+  --hover-tint: rgba(0, 0, 0, 0.05);
+  --grid-dot: rgba(0, 0, 0, 0.075);
+  --admin-grid-dot: rgba(0, 0, 0, 0.055);
+  --glass-bg: rgba(255, 255, 255, 0.80);
+  --glass-bg-strong: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.90);
+  --ink: #111113;
+  --muted: #52525b;
+  --subtle: #71717a;
+  --line: #e4e4e7;
+  --line-subtle: #efefef;
+  --line-strong: #d4d4d8;
 
   /* Five-Board Chromatic Prism Palette (opaque soft HEX, WCAG AA >= 5.35:1) */
   --prism-coral: #b83512;
@@ -60,9 +72,36 @@
 
   --prism-amber-dot: #f59e0b;
 
+  /* Podium & Rank Medal Palette */
+  --medal-1-border: #fcd34d;
+  --medal-1-wash: rgba(254, 243, 199, 0.85);
+  --medal-1-bg: #fef3c7;
+  --medal-1-ink: #9a4a06;
+  --medal-1-row: #fffdf7;
+  --medal-1-row-hover: #fef9eb;
+  --medal-1-shadow: 0 16px 34px -16px rgba(180, 83, 9, 0.18), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --medal-1-badge-shadow: 0 1px 2px rgba(154, 74, 6, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
+  --medal-2-border: #d4d4d8;
+  --medal-2-wash: rgba(244, 244, 245, 0.92);
+  --medal-2-bg: #f4f4f5;
+  --medal-2-ink: #3f3f46;
+  --medal-2-row: #fafafa;
+  --medal-2-row-hover: #f4f4f5;
+  --medal-2-badge-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  --medal-3-border: #fdba74;
+  --medal-3-wash: rgba(255, 237, 213, 0.78);
+  --medal-3-bg: #ffedd5;
+  --medal-3-ink: #9a3412;
+  --medal-3-row: #fffcfa;
+  --medal-3-row-hover: #fff5ed;
+  --medal-3-badge-shadow: 0 1px 2px rgba(154, 52, 18, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
   /* Default primary accent (Prism Indigo-Violet, WCAG AA >= 7.0:1 on white & soft) */
   --accent: #4338ca;
   --accent-soft: #eef2ff;
+  --accent-hover-bg: #e0e7ff;
   --accent-border: #c7d2fe;
   --accent-ink: #ffffff;
   --electric: #6338ca;
@@ -78,12 +117,22 @@
   --success-soft: #ecfdf3;
   --success-border: #b7f0d0;
 
+  /* Chart.js Canvas Tooltip Tokens */
+  --chart-tooltip-bg: rgba(24, 24, 27, 0.94);
+  --chart-tooltip-solid-bg: #18181b;
+  --chart-tooltip-ink: #f4f4f5;
+  --chart-tooltip-muted: #d4d4d8;
+  --chart-tooltip-border: rgba(255, 255, 255, 0.14);
+
   --prism-gradient: linear-gradient(90deg, #8b5cf6 0%, #f05228 28%, #06b6d4 55%, #10b981 78%, #3b82f6 100%);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 1px rgba(15, 23, 42, 0.02);
-  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 12px 26px -14px rgba(15, 23, 42, 0.08);
-  --shadow-island: 0 10px 24px -10px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --shadow-tooltip: 0 10px 24px -8px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --shadow-dialog: 0 22px 48px -16px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.08);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 1px 1px rgba(0, 0, 0, 0.02);
+  --shadow-thumb: 0 2px 6px rgba(0, 0, 0, 0.07);
+  --shadow-board-thumb: 0 4px 14px -4px rgba(0, 0, 0, 0.07);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 12px 26px -14px rgba(0, 0, 0, 0.08);
+  --shadow-card-hover: 0 1px 3px rgba(0, 0, 0, 0.05), 0 18px 32px -16px rgba(0, 0, 0, 0.14);
+  --shadow-island: 0 10px 24px -10px rgba(0, 0, 0, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-tooltip: 0 10px 24px -8px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --shadow-dialog: 0 22px 48px -16px rgba(0, 0, 0, 0.20), 0 4px 16px rgba(0, 0, 0, 0.07);
   --radius-panel: 22px;
   --radius-control: 12px;
 
@@ -93,6 +142,130 @@
   --board-border: var(--prism-violet-border);
   --board-dot: var(--prism-violet-dot);
   --board-wash: var(--prism-violet-wash);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Neutral Carbon Surfaces (zero blue cast, layered monochrome elevation, WCAG AA >= 5.5:1) */
+  --surface: #09090b;
+  --surface-raised: #111113;
+  --surface-soft: #18181b;
+  --surface-subtle: #0d0d0f;
+  --surface-control: #27272a;
+  --surface-popover: #1c1c1f;
+  --tooltip-border: #323236;
+  --surface-hover: #18181b;
+  --surface-panel-glass: rgba(17, 17, 19, 0.92);
+  --surface-panel-inset: rgba(255, 255, 255, 0.045);
+  --dialog-surface: rgba(17, 17, 19, 0.98);
+  --dialog-backdrop: rgba(0, 0, 0, 0.72);
+  --track-muted: rgba(255, 255, 255, 0.10);
+  --hover-tint: rgba(255, 255, 255, 0.08);
+  --grid-dot: rgba(255, 255, 255, 0.055);
+  --admin-grid-dot: rgba(255, 255, 255, 0.045);
+  --glass-bg: rgba(17, 17, 19, 0.80);
+  --glass-bg-strong: rgba(17, 17, 19, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --ink: #f4f4f5;
+  --muted: #a1a1aa;
+  --subtle: #8b8b94;
+  --line: #242428;
+  --line-subtle: #1c1c20;
+  --line-strong: #3a3a40;
+
+  /* Five-Board Chromatic Prism Palette (Crisp Accents on Neutral Carbon) */
+  --prism-coral: #ff9473;
+  --prism-coral-soft: rgba(240, 82, 40, 0.15);
+  --prism-coral-border: rgba(251, 146, 114, 0.32);
+  --prism-coral-dot: #fb7149;
+  --prism-coral-wash: rgba(240, 82, 40, 0.18);
+
+  --prism-violet: #b69eff;
+  --prism-violet-soft: rgba(139, 92, 246, 0.15);
+  --prism-violet-border: rgba(167, 139, 250, 0.32);
+  --prism-violet-dot: #a78bfa;
+  --prism-violet-wash: rgba(139, 92, 246, 0.18);
+
+  --prism-teal: #5eead4;
+  --prism-teal-soft: rgba(6, 182, 212, 0.14);
+  --prism-teal-border: rgba(34, 211, 238, 0.30);
+  --prism-teal-dot: #22d3ee;
+  --prism-teal-wash: rgba(6, 182, 212, 0.17);
+
+  --prism-emerald: #5ee9b5;
+  --prism-emerald-soft: rgba(16, 185, 129, 0.14);
+  --prism-emerald-border: rgba(52, 211, 153, 0.30);
+  --prism-emerald-dot: #34d399;
+  --prism-emerald-wash: rgba(16, 185, 129, 0.17);
+
+  --prism-sapphire: #7cb3ff;
+  --prism-sapphire-soft: rgba(59, 130, 246, 0.15);
+  --prism-sapphire-border: rgba(96, 165, 250, 0.32);
+  --prism-sapphire-dot: #60a5fa;
+  --prism-sapphire-wash: rgba(59, 130, 246, 0.18);
+
+  --prism-amber-dot: #fbbf24;
+
+  /* Podium & Rank Medal Palette (Carbon Metallic Accents) */
+  --medal-1-border: rgba(251, 191, 36, 0.38);
+  --medal-1-wash: rgba(245, 158, 11, 0.12);
+  --medal-1-bg: rgba(245, 158, 11, 0.16);
+  --medal-1-ink: #fcd34d;
+  --medal-1-row: rgba(245, 158, 11, 0.06);
+  --medal-1-row-hover: rgba(245, 158, 11, 0.11);
+  --medal-1-shadow: 0 16px 36px -16px rgba(245, 158, 11, 0.18), 0 2px 8px rgba(0, 0, 0, 0.55);
+  --medal-1-badge-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(251, 191, 36, 0.16);
+
+  --medal-2-border: rgba(212, 212, 216, 0.30);
+  --medal-2-wash: rgba(212, 212, 216, 0.09);
+  --medal-2-bg: rgba(212, 212, 216, 0.12);
+  --medal-2-ink: #e4e4e7;
+  --medal-2-row: rgba(212, 212, 216, 0.045);
+  --medal-2-row-hover: rgba(212, 212, 216, 0.09);
+  --medal-2-badge-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  --medal-3-border: rgba(251, 146, 60, 0.34);
+  --medal-3-wash: rgba(251, 146, 60, 0.11);
+  --medal-3-bg: rgba(251, 146, 60, 0.15);
+  --medal-3-ink: #fdba74;
+  --medal-3-row: rgba(251, 146, 60, 0.055);
+  --medal-3-row-hover: rgba(251, 146, 60, 0.105);
+  --medal-3-badge-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(251, 146, 60, 0.16);
+
+  /* Primary Accent & Semantic Status */
+  --accent: #a5b4fc;
+  --accent-soft: rgba(129, 140, 248, 0.16);
+  --accent-hover-bg: rgba(129, 140, 248, 0.24);
+  --accent-border: rgba(165, 180, 252, 0.32);
+  --accent-ink: #09090b;
+  --electric: #a78bfa;
+
+  --warning: #fbbf24;
+  --warning-soft: rgba(245, 158, 11, 0.15);
+  --warning-border: rgba(251, 191, 36, 0.32);
+  --danger: #fda4af;
+  --danger-soft: rgba(244, 63, 94, 0.15);
+  --danger-border: rgba(251, 113, 133, 0.32);
+  --success: #4ade80;
+  --success-soft: rgba(16, 185, 129, 0.15);
+  --success-border: rgba(52, 211, 153, 0.32);
+
+  /* Chart.js Canvas Tooltip Tokens */
+  --chart-tooltip-bg: rgba(24, 24, 27, 0.96);
+  --chart-tooltip-solid-bg: #18181b;
+  --chart-tooltip-ink: #f4f4f5;
+  --chart-tooltip-muted: #d4d4d8;
+  --chart-tooltip-border: rgba(255, 255, 255, 0.14);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-thumb: 0 2px 6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-board-thumb: 0 4px 14px -4px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.45), 0 12px 28px -16px rgba(0, 0, 0, 0.7);
+  --shadow-card-hover: 0 1px 3px rgba(0, 0, 0, 0.5), 0 18px 34px -16px rgba(0, 0, 0, 0.82);
+  --shadow-island: 0 10px 24px -10px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-tooltip: 0 12px 28px -8px rgba(0, 0, 0, 0.72), 0 2px 6px rgba(0, 0, 0, 0.45);
+  --shadow-dialog: 0 24px 56px -14px rgba(0, 0, 0, 0.84), 0 6px 20px rgba(0, 0, 0, 0.5);
 }
 
 /* 将五榜主题色 CSS 变量限定到真正使用它们的独立局部容器，避免切榜时在根级 .app-shell 引发整棵 DOM 树全量样式重算。 */

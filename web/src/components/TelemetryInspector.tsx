@@ -583,7 +583,7 @@ export function TelemetryInspector({
                       cy={y}
                       r="4.2"
                       fill={RADAR_AXES[idx].color}
-                      stroke="#ffffff"
+                      stroke="var(--surface-raised)"
                       strokeWidth="1.8"
                     />
                   )
