@@ -42,7 +42,7 @@ describe('application shell', () => {
     render(<App />)
     expect(document.documentElement.lang).toBe('en')
     expect(screen.getByRole('main')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Usage')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Rankings')
     expect(screen.queryByText('每一次调用，都将在这里被看见。')).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Waiting for first usage report' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
@@ -62,7 +62,7 @@ describe('application shell', () => {
     await user.click(screen.getByRole('button', { name: 'Switch language to Chinese' }))
     expect(document.documentElement.lang).toBe('zh-CN')
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('用量榜')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('排行榜')
     expect(screen.getByRole('heading', { name: '今日 · Token 用量' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '等待第一份真实数据' })).toBeVisible()
     expect(Array.from(container.querySelectorAll('.board-control button')).map((btn) => btn.textContent)).toEqual([
@@ -77,7 +77,7 @@ describe('application shell', () => {
     await user.click(screen.getByRole('button', { name: '切换为英文' }))
     expect(document.documentElement.lang).toBe('en')
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Usage')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Rankings')
     expect(screen.getByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
   })
 
