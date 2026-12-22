@@ -256,14 +256,15 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: var(--board-soft);
-  border: 1px solid var(--board-border);
-  color: var(--board-accent);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.9px;
+  padding: 2px 0 2px 12px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   line-height: 1;
   white-space: nowrap;
 }
@@ -272,7 +273,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--board-dot);
+  background: var(--prism-emerald-dot);
   contain: strict;
 }
 
@@ -394,28 +395,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  padding: 7px 14px;
-  border: 1px solid transparent;
+  min-height: 34px;
+  padding: 6px 13px;
+  border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 560;
   text-decoration: none;
   white-space: nowrap;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  transition: color 140ms ease, background-color 140ms ease;
 }
 
 .site-header nav a:not(.nav-current):hover {
-  background: var(--surface-soft);
+  background: var(--hover-tint);
   color: var(--ink);
 }
 
 .site-header nav .nav-current {
-  color: var(--board-accent, var(--accent));
-  background: var(--board-soft, var(--accent-soft));
-  border-color: var(--board-border, var(--accent-border));
+  color: var(--ink);
+  background: var(--nav-active-bg);
+  font-weight: 650;
   transition: none;
 }
 
