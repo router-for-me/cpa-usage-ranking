@@ -8,7 +8,24 @@
     <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/assets/brand/favicon.ico?v=2" />
     <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=2" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/brand/project-icon-180.png" />
-    <meta name="theme-color" content="#fdfdfe" />
+    <meta name="theme-color" content="#f7f7f8" />
+    <script>
+      (function () {
+        var pref = 'auto';
+        try {
+          var stored = window.localStorage.getItem('ranking_theme');
+          if (stored === 'light' || stored === 'dark' || stored === 'auto') pref = stored;
+        } catch (e) {}
+        var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var resolved = dark ? 'dark' : 'light';
+        var root = document.documentElement;
+        root.dataset.theme = resolved;
+        root.dataset.themePreference = pref;
+        root.style.colorScheme = resolved;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = dark ? '#09090b' : '#f7f7f8';
+      })();
+    </script>
     <title>CPA Usage Ranking</title>
   </head>
   <body>

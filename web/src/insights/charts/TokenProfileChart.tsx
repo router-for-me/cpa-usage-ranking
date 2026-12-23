@@ -10,7 +10,7 @@ import {
   formatBucketTooltipTitle,
   formatRatioAxisPercent,
   formatShortBucketLabel,
-  readChartTheme,
+  useChartTheme,
 } from './theme'
 
 export interface TokenProfileChartProps {
@@ -36,7 +36,7 @@ export function TokenProfileChart({
   inProgressLabel,
   ariaLabel,
 }: TokenProfileChartProps) {
-  const theme = useMemo(() => readChartTheme(), [])
+  const { theme, resolvedTheme } = useChartTheme()
 
   const data = useMemo<ChartData<'line', (number | null)[]>>(() => ({
     labels: starts.map((start, idx) => {
@@ -55,12 +55,12 @@ export function TokenProfileChart({
         spanGaps: false,
         pointRadius: metric.values.map((val, idx) => (val === null ? 0 : partial[idx] ? 3.5 : 2)),
         pointHoverRadius: 4.5,
-        pointBackgroundColor: partial.map((isPartial) => (isPartial ? '#ffffff' : metric.color)),
+        pointBackgroundColor: partial.map((isPartial) => (isPartial ? theme.surfaceRaised : metric.color)),
         pointBorderColor: metric.color,
         pointBorderWidth: partial.map((isPartial) => (isPartial ? 2 : 1.5)),
       },
     ],
-  }), [granularity, label, metric.color, metric.values, partial, starts])
+  }), [granularity, label, metric.color, metric.values, partial, starts, theme.surfaceRaised])
 
   const options = useMemo<ChartOptions<'line'>>(() => ({
     responsive: true,
@@ -174,7 +174,7 @@ export function TokenProfileChart({
         data={data}
         options={options}
         animationKey={animationKey}
-        visualKey={visualKey}
+        visualKey={`${visualKey}:${resolvedTheme}`}
         aria-label={ariaLabel}
       />
     </div>

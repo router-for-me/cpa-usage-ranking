@@ -15,7 +15,7 @@ import {
   formatAxisNumber,
   formatBucketTooltipTitle,
   formatShortBucketLabel,
-  readChartTheme,
+  useChartTheme,
 } from './theme'
 
 const TOKENS_BAR_COLOR = '#7c3aed'
@@ -42,7 +42,7 @@ export function ModelTokensBarChart({
   inProgressLabel,
   ariaLabel,
 }: ModelTokensBarChartProps) {
-  const theme = useMemo(() => readChartTheme(), [])
+  const { theme, resolvedTheme } = useChartTheme()
 
   const data = useMemo<ChartData<'bar', (number | null)[]>>(() => ({
     labels: series.starts.map((start, idx) => {
@@ -145,7 +145,7 @@ export function ModelTokensBarChart({
         data={data}
         options={options}
         animationKey={animationKey}
-        visualKey={visualKey}
+        visualKey={`${visualKey}:${resolvedTheme}`}
         aria-label={ariaLabel}
       />
     </div>
@@ -175,7 +175,7 @@ export function ModelLatencyLineChart({
   ariaLabel,
   legendAriaLabel,
 }: ModelLatencyLineChartProps) {
-  const theme = useMemo(() => readChartTheme(), [])
+  const { theme, resolvedTheme } = useChartTheme()
 
   const data = useMemo<ChartData<'line', (number | null)[]>>(() => ({
     labels: series.starts.map((start, idx) => {
@@ -193,7 +193,7 @@ export function ModelLatencyLineChart({
         spanGaps: false,
         pointRadius: series.ttftValues.map((val, idx) => (val === null ? 0 : series.partial[idx] ? 3.5 : 2.2)),
         pointHoverRadius: 4.5,
-        pointBackgroundColor: series.partial.map((isPartial) => (isPartial ? '#ffffff' : TTFT_LINE_COLOR)),
+        pointBackgroundColor: series.partial.map((isPartial) => (isPartial ? theme.surfaceRaised : TTFT_LINE_COLOR)),
         pointBorderColor: TTFT_LINE_COLOR,
         pointBorderWidth: series.partial.map((isPartial) => (isPartial ? 2 : 1.5)),
       },
@@ -207,12 +207,12 @@ export function ModelLatencyLineChart({
         spanGaps: false,
         pointRadius: series.latencyValues.map((val, idx) => (val === null ? 0 : series.partial[idx] ? 3.5 : 2.2)),
         pointHoverRadius: 4.5,
-        pointBackgroundColor: series.partial.map((isPartial) => (isPartial ? '#ffffff' : LATENCY_LINE_COLOR)),
+        pointBackgroundColor: series.partial.map((isPartial) => (isPartial ? theme.surfaceRaised : LATENCY_LINE_COLOR)),
         pointBorderColor: LATENCY_LINE_COLOR,
         pointBorderWidth: series.partial.map((isPartial) => (isPartial ? 2 : 1.5)),
       },
     ],
-  }), [granularity, latencyLabel, series.latencyValues, series.partial, series.starts, series.ttftValues, ttftLabel])
+  }), [granularity, latencyLabel, series.latencyValues, series.partial, series.starts, series.ttftValues, theme.surfaceRaised, ttftLabel])
 
   const options = useMemo<ChartOptions<'line'>>(() => ({
     responsive: true,
@@ -288,7 +288,7 @@ export function ModelLatencyLineChart({
           data={data}
           options={options}
           animationKey={animationKey}
-          visualKey={visualKey}
+          visualKey={`${visualKey}:${resolvedTheme}`}
           aria-label={ariaLabel}
         />
       </div>
@@ -325,7 +325,7 @@ export function ModelSuccessRateLineChart({
   inProgressLabel,
   ariaLabel,
 }: ModelSuccessRateLineChartProps) {
-  const theme = useMemo(() => readChartTheme(), [])
+  const { theme, resolvedTheme } = useChartTheme()
 
   const data = useMemo<ChartData<'line', (number | null)[]>>(() => ({
     labels: series.starts.map((start, idx) => {
@@ -344,12 +344,12 @@ export function ModelSuccessRateLineChart({
         spanGaps: false,
         pointRadius: series.values.map((val, idx) => (val === null ? 0 : series.partial[idx] ? 3.5 : 2.2)),
         pointHoverRadius: 4.5,
-        pointBackgroundColor: series.partial.map((isPartial) => (isPartial ? '#ffffff' : SUCCESS_LINE_COLOR)),
+        pointBackgroundColor: series.partial.map((isPartial) => (isPartial ? theme.surfaceRaised : SUCCESS_LINE_COLOR)),
         pointBorderColor: SUCCESS_LINE_COLOR,
         pointBorderWidth: series.partial.map((isPartial) => (isPartial ? 2 : 1.5)),
       },
     ],
-  }), [granularity, metricLabel, series.partial, series.starts, series.values])
+  }), [granularity, metricLabel, series.partial, series.starts, series.values, theme.surfaceRaised])
 
   const options = useMemo<ChartOptions<'line'>>(() => ({
     responsive: true,
@@ -430,7 +430,7 @@ export function ModelSuccessRateLineChart({
         data={data}
         options={options}
         animationKey={animationKey}
-        visualKey={visualKey}
+        visualKey={`${visualKey}:${resolvedTheme}`}
         aria-label={ariaLabel}
       />
     </div>

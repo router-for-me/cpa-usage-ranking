@@ -13,6 +13,8 @@ export function VendorLogo({ vendor, size = 16, label }: VendorLogoProps) {
   return (
     <img
       className="insights-vendor-logo"
+      data-monochrome={vendor.monochrome ? 'true' : undefined}
+      data-dark-lift={vendor.darkLift ? 'true' : undefined}
       src={vendor.logo}
       width={dimension}
       height={dimension}

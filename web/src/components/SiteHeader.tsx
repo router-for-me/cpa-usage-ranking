@@ -3,6 +3,7 @@ import { AdminEntry } from '../admin/AdminEntry'
 import { useI18n } from '../i18n'
 import { Link } from '../Link'
 import { LanguageSwitcher } from './LanguageSwitcher'
+import { ThemeSwitcher } from './ThemeSwitcher'
 
 export type SitePage = 'leaderboards' | 'insights' | 'admin'
 
@@ -32,6 +33,7 @@ export function SiteHeader({ admin = false, current, board }: { admin?: boolean;
           </span>
         </div>
         <div className="header-actions">
+          <ThemeSwitcher />
           <LanguageSwitcher />
           <nav aria-label={m.nav.pageNav}>
             {activePage === 'leaderboards' ? (
