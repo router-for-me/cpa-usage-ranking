@@ -130,7 +130,16 @@ describe('insights routing and state retention', () => {
     const prevAnimate = HTMLElement.prototype.animate
     HTMLElement.prototype.animate = animateSpy
 
-    const scrollToSpy = vi.fn()
+    const scrollSnapshots: Array<{ options: ScrollToOptions; leaderboardsHidden: boolean; insightsHidden: boolean | null }> = []
+    const scrollToSpy = vi.fn((options: ScrollToOptions) => {
+      const lbView = document.querySelector('#main')?.closest('.route-view')
+      const insView = document.querySelector('#insights-main')?.closest('.route-view')
+      scrollSnapshots.push({
+        options,
+        leaderboardsHidden: Boolean(lbView?.hasAttribute('hidden')),
+        insightsHidden: insView ? insView.hasAttribute('hidden') : null,
+      })
+    })
     const prevScrollingElement = Object.getOwnPropertyDescriptor(document, 'scrollingElement')
     Object.defineProperty(document, 'scrollingElement', {
       value: { scrollTo: scrollToSpy },
@@ -152,17 +161,30 @@ describe('insights routing and state retention', () => {
 
       act(() => navigate('/insights'))
       expect(await screen.findByRole('heading', { name: 'Insights' })).toBeVisible()
-      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' })
+      expect(scrollSnapshots.at(-1)).toEqual({
+        options: { top: 0, behavior: 'instant' },
+        leaderboardsHidden: true,
+        insightsHidden: false,
+      })
       expect(animateSpy).toHaveBeenCalledTimes(1)
 
       currentScrollY = 180
       act(() => navigate('/'))
-      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 420, behavior: 'instant' })
+      // 返回更长的排行榜页时，scrollTo 必须在目标路由可见后执行，避免被切出前的较短页面高度截断。
+      expect(scrollSnapshots.at(-1)).toEqual({
+        options: { top: 420, behavior: 'instant' },
+        leaderboardsHidden: false,
+        insightsHidden: true,
+      })
       expect(animateSpy).toHaveBeenCalledTimes(2)
 
       currentScrollY = 0
       act(() => navigate('/insights'))
-      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 180, behavior: 'instant' })
+      expect(scrollSnapshots.at(-1)).toEqual({
+        options: { top: 180, behavior: 'instant' },
+        leaderboardsHidden: true,
+        insightsHidden: false,
+      })
     } finally {
       HTMLElement.prototype.animate = prevAnimate
       if (prevScrollingElement) Object.defineProperty(document, 'scrollingElement', prevScrollingElement)

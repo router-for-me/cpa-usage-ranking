@@ -3,12 +3,13 @@ import App from './App'
 import AdminApp from './admin/AdminApp'
 import { SessionProvider } from './admin/SessionProvider'
 import InsightsApp from './insights/InsightsApp'
-import { usePathname } from './navigation'
+import { consumePendingScrollTop, useNavigationVersion, usePathname } from './navigation'
 
 type RouteGroup = 'leaderboards' | 'insights' | 'admin'
 
 export default function RootApp() {
   const pathname = usePathname()
+  const navVersion = useNavigationVersion()
   const admin = pathname.startsWith('/admin/')
   const insights = pathname === '/insights'
   const routeGroup: RouteGroup = admin ? 'admin' : insights ? 'insights' : 'leaderboards'
@@ -30,6 +31,14 @@ export default function RootApp() {
       window.history.replaceState({}, '', `${pathname}${window.location.search}${window.location.hash}`)
     }
   }, [pathname])
+
+  // 在目标路由的 hidden 切换提交到 DOM 之后、浏览器绘制之前恢复滚动位置，避免被切出前的较短页面高度截断。
+  useLayoutEffect(() => {
+    const top = consumePendingScrollTop()
+    if (top !== null) {
+      document.scrollingElement?.scrollTo?.({ top, behavior: 'instant' })
+    }
+  }, [pathname, navVersion])
 
   // 仅在跨页面切换时对正文 <main> 执行纯合成层淡入轻浮（170ms），顶栏保持纹丝不动；首屏冷启动不触发以免影响 LCP。
   useLayoutEffect(() => {
