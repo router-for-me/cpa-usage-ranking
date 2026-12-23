@@ -71,20 +71,13 @@
 }
 
 .insights-granularity-control {
-  background: var(--surface-panel-glass);
-  box-shadow: var(--shadow-sm);
+  background: var(--surface-soft);
 }
 
 .insights-seg-thumb {
   border-radius: 999px;
   background: var(--surface-control);
   box-shadow: var(--shadow-thumb);
-}
-
-.insights-granularity-control .insights-seg-thumb {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  box-shadow: var(--shadow-board-thumb);
 }
 
 .insights-segmented button {
@@ -125,8 +118,7 @@
 }
 
 .insights-granularity-control button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  font-weight: 670;
 }
 
 .insights-segmented[data-glider-ready="true"] button[aria-pressed="true"] {

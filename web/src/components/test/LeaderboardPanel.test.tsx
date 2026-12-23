@@ -649,6 +649,12 @@ describe('live leaderboard', () => {
     expect(Array.from(slot2.querySelectorAll<HTMLElement>('.podium-name-wrap [data-reporting-client]')).map((el) => el.dataset.reportingClient))
       .toEqual(['easy-cliproxyapi'])
     expect(slot3.querySelector('[data-reporting-clients]')).toBeNull()
+    expect((slot1 as HTMLElement).style.getPropertyValue('--podium-ratio')).toBe('1.000')
+    expect((slot2 as HTMLElement).style.getPropertyValue('--podium-ratio')).toBe('0.777')
+    expect((slot3 as HTMLElement).style.getPropertyValue('--podium-ratio')).toBe('0.555')
+    expect(slot1.querySelector('.podium-gauge-fill')).not.toBeNull()
+    expect(slot2.querySelector('.podium-gauge-fill')).not.toBeNull()
+    expect(slot3.querySelector('.podium-gauge-fill')).not.toBeNull()
 
     // 悬停领奖台图标立即弹出客户端名称提示。
     const podiumEcpa = slot2.querySelector<HTMLElement>('[data-reporting-client="easy-cliproxyapi"]')!

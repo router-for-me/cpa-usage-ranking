@@ -70,7 +70,7 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
   const hoverPrefetchTimerRef = useRef<number | null>(null)
   const pendingPrefetchesRef = useRef<Map<string, () => void>>(new Map())
 
-  useSlidingIndicator(granularityRef, granularityThumbRef, activeSelection.granularity, locale)
+  useSlidingIndicator(granularityRef, granularityThumbRef, activeSelection.granularity, `${locale}:${active}`)
 
   const cancelHoverPrefetch = useCallback(() => {
     if (hoverPrefetchTimerRef.current !== null) {

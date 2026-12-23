@@ -36,8 +36,8 @@ export default function App({ active = true }: { active?: boolean }) {
   const periodThumbRef = useRef<HTMLSpanElement | null>(null)
   const hoverPrefetchTimerRef = useRef<number | null>(null)
 
-  useSlidingIndicator(boardRef, boardThumbRef, activeSelection.board, locale)
-  useSlidingIndicator(periodRef, periodThumbRef, activeSelection.period, locale)
+  useSlidingIndicator(boardRef, boardThumbRef, activeSelection.board, `${locale}:${active}`)
+  useSlidingIndicator(periodRef, periodThumbRef, activeSelection.period, `${locale}:${active}`)
 
   const cancelHoverPrefetch = useCallback(() => {
     if (hoverPrefetchTimerRef.current !== null) {
@@ -119,25 +119,50 @@ export default function App({ active = true }: { active?: boolean }) {
       <SiteHeader board={activeSelection.board} />
 
       <main id="main" className="page-width arena-main">
+        <section id="overview" className="overview ranking-masthead" aria-labelledby="page-title">
+          <div className="overview-lead">
+            <div className="eyebrow-row">
+              <span className="prism-dots" aria-hidden="true">
+                {BOARD_ORDER.map((item) => (
+                  <span
+                    key={item}
+                    className={`prism-dot prism-dot--${item}${activeSelection.board === item ? ' prism-dot--active' : ''}`}
+                  />
+                ))}
+              </span>
+              <p className="eyebrow">{m.publicPage.eyebrow}</p>
+            </div>
+            <h1 id="page-title">{m.publicPage.title}</h1>
+          </div>
+
+          <div className="ranking-masthead-controls">
+            <fieldset ref={periodRef} className="period-control">
+              <legend className="sr-only">{m.publicPage.periodLegend}</legend>
+              <span ref={periodThumbRef} className="sliding-thumb period-sliding-thumb" aria-hidden="true" />
+              {PERIOD_ORDER.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={activeSelection.period === item}
+                  onPointerEnter={() => {
+                    if (item !== activeSelection.period) schedulePrefetch(activeSelection.board, item)
+                  }}
+                  onPointerLeave={cancelHoverPrefetch}
+                  onFocus={() => {
+                    if (item !== activeSelection.period) schedulePrefetch(activeSelection.board, item)
+                  }}
+                  onBlur={cancelHoverPrefetch}
+                  onClick={() => select({ period: item })}
+                >
+                  {m.periods[item]}
+                </button>
+              ))}
+            </fieldset>
+          </div>
+        </section>
+
         <div className="arena-layout">
           <aside className="arena-rail" data-board={activeSelection.board}>
-            <section id="overview" className="overview" aria-labelledby="page-title">
-              <div className="overview-lead">
-                <div className="eyebrow-row">
-                  <span className="prism-dots" aria-hidden="true">
-                    {BOARD_ORDER.map((item) => (
-                      <span
-                        key={item}
-                        className={`prism-dot prism-dot--${item}${activeSelection.board === item ? ' prism-dot--active' : ''}`}
-                      />
-                    ))}
-                  </span>
-                  <p className="eyebrow">{m.publicPage.eyebrow}</p>
-                </div>
-                <h1 id="page-title">{m.publicPage.title}</h1>
-              </div>
-            </section>
-
             <div className="ranking-toolbar arena-switchboard">
               <fieldset ref={boardRef} className="board-control">
                 <legend className="sr-only">{m.publicPage.boardLegend}</legend>
@@ -168,29 +193,6 @@ export default function App({ active = true }: { active?: boolean }) {
                     </span>
                     {m.boards[item].label}
                     <span className="board-active-pip" aria-hidden="true" />
-                  </button>
-                ))}
-              </fieldset>
-
-              <fieldset ref={periodRef} className="period-control">
-                <legend className="sr-only">{m.publicPage.periodLegend}</legend>
-                <span ref={periodThumbRef} className="sliding-thumb period-sliding-thumb" aria-hidden="true" />
-                {PERIOD_ORDER.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-pressed={activeSelection.period === item}
-                    onPointerEnter={() => {
-                      if (item !== activeSelection.period) schedulePrefetch(activeSelection.board, item)
-                    }}
-                    onPointerLeave={cancelHoverPrefetch}
-                    onFocus={() => {
-                      if (item !== activeSelection.period) schedulePrefetch(activeSelection.board, item)
-                    }}
-                    onBlur={cancelHoverPrefetch}
-                    onClick={() => select({ period: item })}
-                  >
-                    {m.periods[item]}
                   </button>
                 ))}
               </fieldset>

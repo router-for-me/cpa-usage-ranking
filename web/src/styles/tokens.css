@@ -27,6 +27,7 @@
   --dialog-backdrop: rgba(0, 0, 0, 0.34);
   --track-muted: rgba(0, 0, 0, 0.08);
   --hover-tint: rgba(0, 0, 0, 0.05);
+  --nav-active-bg: rgba(0, 0, 0, 0.075);
   --grid-dot: rgba(0, 0, 0, 0.075);
   --admin-grid-dot: rgba(0, 0, 0, 0.055);
   --glass-bg: rgba(255, 255, 255, 0.80);
@@ -162,6 +163,7 @@
   --dialog-backdrop: rgba(0, 0, 0, 0.72);
   --track-muted: rgba(255, 255, 255, 0.10);
   --hover-tint: rgba(255, 255, 255, 0.08);
+  --nav-active-bg: rgba(255, 255, 255, 0.11);
   --grid-dot: rgba(255, 255, 255, 0.055);
   --admin-grid-dot: rgba(255, 255, 255, 0.045);
   --glass-bg: rgba(17, 17, 19, 0.80);

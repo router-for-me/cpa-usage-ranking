@@ -27,7 +27,7 @@ export const en = {
   },
   publicPage: {
     eyebrow: 'LEADERBOARDS',
-    title: 'Usage',
+    title: 'Rankings',
     sectionAria: 'Leaderboards',
     boardLegend: 'Leaderboard type',
     periodLegend: 'Time period',
@@ -417,7 +417,7 @@ export const zh: Messages = {
   },
   publicPage: {
     eyebrow: 'LEADERBOARDS',
-    title: '用量榜',
+    title: '排行榜',
     sectionAria: '排行榜',
     boardLegend: '榜单类型',
     periodLegend: '时间范围',
