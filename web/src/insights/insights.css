@@ -2,6 +2,16 @@
    Insights Page — Lazy-Loaded Dashboard Styles (Scoped to Insights Chunk)
    ========================================================================== */
 
+/* Insights 页头与页脚统一使用页面主强调色（--accent），避免顶栏导航与下方粒度切换出现蓝紫色差。 */
+.insights-shell .header-wrap,
+.insights-shell .site-footer {
+  --board-accent: var(--accent);
+  --board-soft: var(--accent-soft);
+  --board-border: var(--accent-border);
+  --board-dot: var(--accent);
+  --board-wash: var(--accent-soft);
+}
+
 /* Insights 页面（含详情弹窗）的图表与表格卡片不显示鼠标光斑高亮，避免遮挡图表、表格和数字；
    顶部 KPI 卡保留光斑并在悬停时轻微上浮。 */
 .insights-shell .spotlight-card:not(.insights-kpi-card)::after {
@@ -137,7 +147,7 @@
 
 .insights-panel-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 16px;
@@ -380,9 +390,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 前缀为含圆点 ::before 的 inline-flex，使用 center 避免按圆点底边合成基线导致数值偏高。 */
 .insights-kpi-today-text {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 2px 7px;
 }
@@ -744,7 +755,6 @@
   font-size: 0.82em;
   font-weight: 500;
   color: var(--subtle);
-  opacity: 0.8;
 }
 
 .insights-sort-btn {
@@ -1045,7 +1055,7 @@
 
 .insights-profile-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
@@ -1463,7 +1473,7 @@
 
 .insights-model-dialog-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 16px;
@@ -1846,6 +1856,7 @@
 
   .insights-kpi-card--compact .insights-kpi-today-text {
     flex-direction: column;
+    align-items: flex-start;
   }
 
   .insights-kpi-card--compact .insights-kpi-today-value {

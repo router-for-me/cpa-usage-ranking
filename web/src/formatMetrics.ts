@@ -91,3 +91,19 @@ export function exactMetric(value: string | null | undefined, kind: MetricKind, 
   }
   return `${value}${kind === 'duration' ? ' ms' : kind === 'percent' ? ' %' : ` ${getMessages(locale).table.pointsUnit}`}`
 }
+
+export function formatUtcDay(day: string, locale: Locale, relativeTo?: string | null): string {
+  const date = new Date(`${day}T00:00:00Z`)
+  if (!Number.isFinite(date.getTime())) return day
+  const includeYear = day.slice(0, 4) !== relativeTo?.slice(0, 4)
+  if (locale === 'zh') {
+    const year = includeYear ? `${date.getUTCFullYear()} 年 ` : ''
+    return `${year}${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日`
+  }
+  return date.toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    year: includeYear ? 'numeric' : undefined,
+    month: 'short',
+    day: 'numeric',
+  })
+}

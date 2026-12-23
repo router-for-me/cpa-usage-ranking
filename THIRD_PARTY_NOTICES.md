@@ -67,3 +67,20 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## EasyCLIProxyAPI Icon
+
+`web/src/assets/ecpa-mark.webp` is derived from the application icon of
+[`router-for-me/EasyCLIProxyAPI`](https://github.com/router-for-me/EasyCLIProxyAPI).
+
+- Copyright (c) 2026 Router-For.ME
+- License: MIT
+
+## Oh-My-CPA Icon
+
+The inline SVG mark for `oh-my-cpa` in `web/src/components/ReportingClientBadges.tsx`
+is derived from `web/public/favicon.svg` in
+[`WizisCool/oh-my-cpa`](https://github.com/WizisCool/oh-my-cpa).
+
+- Copyright (c) 2026 JUNZE
+- License: MIT

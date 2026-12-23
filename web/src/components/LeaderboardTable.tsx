@@ -1,12 +1,13 @@
 import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { BrandMark } from './Brand'
+import { ReportingClientBadges } from './ReportingClientBadges'
 import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents, type MetricKind } from '../formatMetrics'
 import { useI18n, type Locale } from '../i18n'
 import { BOARD_METRIC_KINDS } from '../leaderboardLabels'
 
-const unitSplitPattern = /(pts|ms|[$KMBT%分dhms])/
-const unitTokenPattern = /^(pts|ms|[$KMBT%分dhms])$/
+const unitSplitPattern = /(pts|ms|[KMBT%分dhms])/
+const unitTokenPattern = /^(pts|ms|[KMBT%分dhms])$/
 const BENTO_RING_CIRCUMFERENCE = 2 * Math.PI * 13
 
 // 计算当前全量榜单条目主指标的归一化比例映射 client_id -> ratio 字符串：
@@ -156,22 +157,33 @@ const LeaderboardTableRow = memo(function LeaderboardTableRow({
         <div className="participant">
           <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
           {interactive && <span className="row-inspect-spark" aria-hidden="true" />}
-          {interactive && onInspect ? (
-            <button
-              id={`participant-${entry.client_id}`}
-              type="button"
-              className="participant-inspect-btn"
-              aria-pressed={isInspected}
-              onClick={(event) => {
-                event.stopPropagation()
-                onInspect(entry.client_id)
-              }}
-            >
-              {entry.display_name}
-            </button>
-          ) : (
-            <span id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}>{entry.display_name}</span>
-          )}
+          <div className="participant-identity">
+            {interactive && onInspect ? (
+              <button
+                id={`participant-${entry.client_id}`}
+                type="button"
+                className="participant-inspect-btn"
+                aria-pressed={isInspected}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onInspect(entry.client_id)
+                }}
+              >
+                {entry.display_name}
+              </button>
+            ) : (
+              <span
+                id={`${renderAction ? 'admin-' : ''}participant-${entry.client_id}`}
+                className="participant-name-text"
+              >
+                {entry.display_name}
+              </span>
+            )}
+            <ReportingClientBadges
+              clients={entry.reporting_clients}
+              className="participant-client-badges"
+            />
+          </div>
         </div>
       </td>
       <td
@@ -195,7 +207,6 @@ const LeaderboardTableRow = memo(function LeaderboardTableRow({
 const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
   entry,
   board,
-  metricLabel,
   locale,
   ratioStr,
   index,
@@ -205,7 +216,6 @@ const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
 }: {
   entry: Entry
   board: Board
-  metricLabel: string
   locale: Locale
   ratioStr: string
   index: number
@@ -258,7 +268,10 @@ const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
           >
             {entry.display_name}
           </button>
-          <span className="bento-metric-label">{metricLabel}</span>
+          <ReportingClientBadges
+            clients={entry.reporting_clients}
+            className="bento-client-badges"
+          />
         </div>
       </div>
 
@@ -342,9 +355,8 @@ export const LeaderboardBentoGrid = memo(function LeaderboardBentoGrid({
   inspectedId: string | null
   onInspect: (clientId: string) => void
 }) {
-  const { locale, m } = useI18n()
+  const { locale } = useI18n()
   const ratioMap = useMemo(() => computeMetricRatioMap(data.board, data.entries), [data.board, data.entries])
-  const metricLabel = m.boards[data.board].metric
 
   return (
     <div className="bento-standings-grid" role="list">
@@ -353,7 +365,6 @@ export const LeaderboardBentoGrid = memo(function LeaderboardBentoGrid({
           key={index}
           entry={entry}
           board={data.board}
-          metricLabel={metricLabel}
           locale={locale}
           ratioStr={ratioMap.get(entry.client_id) ?? '0'}
           index={index}

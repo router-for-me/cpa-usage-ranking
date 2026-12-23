@@ -7,6 +7,7 @@ import { BOARD_METRIC_KINDS } from '../leaderboardLabels'
 import { PodiumCrestIcon, RadarSparkIcon } from './BoardIcons'
 import { AnimatedMetric, SpotlightCard } from './KineticPrimitives'
 import { Avatar } from './LeaderboardTable'
+import { ReportingClientBadges } from './ReportingClientBadges'
 
 // 使用 BigInt 精确计算 usage/cost 与 #1 榜首的占比，避免超大 Token 或 USD 金额损失精度。
 function computePaceChip(board: Board, entry: Entry, leader: Entry, m: Messages): string {
@@ -86,7 +87,11 @@ export const PodiumBento = memo(function PodiumBento({
               </div>
               <div className="podium-name-wrap">
                 <span className="podium-name" title={entry.display_name}>{entry.display_name}</span>
-                <span className="podium-metric-caption">{m.boards[data.board].metric}</span>
+                <ReportingClientBadges
+                  clients={entry.reporting_clients}
+                  className="podium-client-badges"
+                  decorative
+                />
               </div>
             </div>
 
