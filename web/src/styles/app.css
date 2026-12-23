@@ -430,6 +430,9 @@
 
 .arena-main {
   padding-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .arena-layout {
@@ -454,17 +457,32 @@
   contain: layout style;
 }
 
-/* Editorial Masthead directly on Canvas inside Rail */
+/* Editorial Full-Width Masthead (Aligned 1:1 with Insights Masthead) */
 .overview {
-  padding: 4px 4px 2px;
+  padding: 4px 2px 2px;
   background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
 
+.ranking-masthead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+}
+
 .overview-lead {
   min-width: 0;
+}
+
+.ranking-masthead-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
 }
 
 .eyebrow-row {
@@ -722,25 +740,19 @@
   transform: scale(1);
 }
 
-/* 4-Way Spring-Sliding Period Capsule */
+/* 4-Way Spring-Sliding Period Capsule (Mirrors Insights Granularity Capsule) */
 .period-control {
   position: relative;
   overflow: hidden;
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   margin: 0;
   padding: 3px;
   border: 1px solid var(--line);
   background: var(--surface-soft);
   border-radius: 999px;
   gap: 2px;
-}
-
-.arena-rail .period-control {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  padding: 4px;
-  border-radius: 13px;
+  flex-shrink: 0;
 }
 
 .period-sliding-thumb {
@@ -756,21 +768,13 @@
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  min-width: 68px;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-width: 64px;
+  min-height: 32px;
+  padding: 6px 14px;
   font-size: 12.5px;
-  font-weight: 560;
-}
-
-.arena-rail .period-control .period-sliding-thumb,
-.arena-rail .period-control button {
-  border-radius: 9px;
-}
-
-.arena-rail .period-control button {
-  min-width: 0;
-  min-height: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 .period-control button:not([aria-pressed="true"]):hover {
@@ -914,18 +918,15 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1fr);
   gap: 14px;
   align-items: end;
-  margin-bottom: 18px;
-  padding-top: 4px;
+  margin-bottom: 16px;
 }
 
 .podium-bento--count-1 {
   grid-template-columns: minmax(0, 1fr);
-  padding-top: 0;
 }
 
 .podium-bento--count-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding-top: 0;
 }
 
 .podium-card {
@@ -940,9 +941,9 @@
 
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 18px 14px;
-  border-radius: 20px;
+  gap: 11px;
+  padding: 14px 17px 12px;
+  border-radius: 19px;
   background:
     radial-gradient(115% 120% at 6% 0%, var(--podium-glow) 0%, transparent 62%),
     radial-gradient(95% 95% at 100% 100%, var(--podium-glow-2) 0%, transparent 64%),
@@ -956,11 +957,11 @@
 
 @media (min-width: 860px) {
   .podium-bento--count-3 .podium-card--slot-2 { order: 1; }
-  /* 使用静态 margin-bottom 抬高冠军卡位，保持静态 transform 为 none，彻底根除入场/切换结束时的 10px 跳动。 */
+  /* 使用静态 margin-bottom 轻微抬高冠军卡位，保持静态 transform 为 none 并控制总高度与洞察 KPI 区视觉平衡。 */
   .podium-bento--count-3 .podium-card--slot-1 {
     order: 2;
-    padding: 19px 20px 16px;
-    margin-bottom: 10px;
+    padding: 16px 19px 13px;
+    margin-bottom: 6px;
   }
   .podium-bento--count-3 .podium-card--slot-3 { order: 3; }
 }
@@ -1092,16 +1093,16 @@
 }
 
 .podium-avatar-halo .avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   border: 2px solid var(--surface-raised);
 }
 
 .podium-card--slot-1 .podium-avatar-halo .avatar {
-  width: 50px;
-  height: 50px;
-  border-radius: 13px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
 }
 
 .podium-name-wrap {
@@ -1233,7 +1234,7 @@
 .podium-hero {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -1253,7 +1254,7 @@
 .podium-score-block {
   min-width: 0;
   flex: 1 0 auto;
-  height: 32px;
+  height: 30px;
   display: flex;
   align-items: center;
   /* 隔离领奖台数字滚动插值的布局边界，避免每帧 textContent 更新向上冒泡触发布局重算。 */
@@ -1261,11 +1262,11 @@
 }
 
 .podium-card--slot-1 .podium-score-block {
-  height: 36px;
+  height: 34px;
 }
 
 .podium-score-value {
-  font-size: 27px;
+  font-size: 26px;
   font-weight: 840;
   letter-spacing: -0.8px;
   color: var(--ink);
@@ -1275,7 +1276,7 @@
 }
 
 .podium-card--slot-1 .podium-score-value {
-  font-size: 31px;
+  font-size: 30px;
 }
 
 .podium-bento[data-board="cost"] .podium-score-value {
@@ -1335,7 +1336,7 @@
 
 .podium-inspect-footer {
   margin-top: auto;
-  padding-top: 9px;
+  padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--podium-g1) 14%, var(--line-subtle));
   display: flex;
   align-items: center;
@@ -2481,22 +2482,6 @@
     display: none;
   }
 
-  .arena-rail .period-control {
-    display: flex;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 999px;
-  }
-
-  .arena-rail .period-control .period-sliding-thumb,
-  .arena-rail .period-control button {
-    border-radius: 999px;
-  }
-
-  .arena-rail .period-control button {
-    min-width: 72px;
-  }
-
   .rail-pulse-card {
     display: none;
   }
@@ -2820,6 +2805,10 @@
     padding: 2px 2px 0;
   }
 
+  .ranking-masthead-controls {
+    width: 100%;
+  }
+
   .arena-rail .ranking-toolbar.arena-switchboard,
   .ranking-toolbar {
     flex-direction: column;
@@ -2841,12 +2830,11 @@
     font-size: 12.5px;
   }
 
-  .arena-rail .period-control,
   .period-control {
+    display: flex;
     width: 100%;
   }
 
-  .arena-rail .period-control button,
   .period-control button {
     flex: 1;
     min-width: 0;
