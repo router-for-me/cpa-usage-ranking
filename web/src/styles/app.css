@@ -1279,12 +1279,26 @@
   font-size: 30px;
 }
 
+.podium-bento[data-board="cost"] .podium-score-block {
+  flex: 1 1 auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+}
+
+.podium-bento[data-board="cost"] .podium-card--slot-1 .podium-score-block {
+  min-height: 34px;
+}
+
 .podium-bento[data-board="cost"] .podium-score-value {
-  font-size: clamp(19px, 8.2cqi, 26px);
+  font-size: clamp(18px, 8.2cqi, 26px);
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .podium-bento[data-board="cost"] .podium-card--slot-1 .podium-score-value {
-  font-size: clamp(21px, 9cqi, 30px);
+  font-size: clamp(20px, 9cqi, 30px);
 }
 
 .podium-chip {
