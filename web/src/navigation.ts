@@ -2,6 +2,14 @@ import { useSyncExternalStore } from 'react'
 
 const routes = new Set(['/', '/insights', '/admin/login', '/admin/leaderboards', '/admin/users', '/admin/accounts'])
 const changed = 'ranking:navigation'
+const savedGroupScrollY = new Map<string, number>()
+
+function routeGroupOf(pathname: string): 'leaderboards' | 'insights' | 'admin' {
+  if (pathname === '/insights') return 'insights'
+  if (pathname.startsWith('/admin/')) return 'admin'
+  return 'leaderboards'
+}
+
 const subscribe = (listener: () => void) => {
   window.addEventListener('popstate', listener)
   window.addEventListener(changed, listener)
@@ -32,12 +40,23 @@ export function usePathname() {
 export function navigate(path: string, replace = false) {
   const parsed = parseAppTarget(path)
   if (!parsed) throw new Error('Unknown application route')
-  const current = `${normalizePathname(window.location.pathname)}${window.location.search}${window.location.hash}`
+  const currentPathname = normalizePathname(window.location.pathname)
+  const current = `${currentPathname}${window.location.search}${window.location.hash}`
   if (current !== parsed.href || window.location.pathname !== parsed.pathname) {
+    const fromGroup = routeGroupOf(currentPathname)
+    const toGroup = routeGroupOf(parsed.pathname)
+    if (fromGroup !== toGroup) {
+      savedGroupScrollY.set(fromGroup, window.scrollY)
+    }
     window.history[replace ? 'replaceState' : 'pushState']({}, '', parsed.href)
     window.dispatchEvent(new Event(changed))
-    document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' })
+    const targetY = fromGroup !== toGroup ? (savedGroupScrollY.get(toGroup) ?? 0) : 0
+    document.scrollingElement?.scrollTo?.({ top: targetY, behavior: 'instant' })
   }
+}
+
+export function resetSavedScrollPositions() {
+  savedGroupScrollY.clear()
 }
 
 export function isAppRoute(path: string) { return parseAppTarget(path) !== null }

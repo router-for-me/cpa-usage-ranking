@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import RootApp from '../RootApp'
+import { clearInsightsCache } from '../insights/cache'
+import { navigate } from '../navigation'
 
 const insightsSpy = vi.hoisted(() => ({
   mounts: 0,
@@ -40,7 +42,9 @@ const catalog = { default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/
 afterEach(() => {
   insightsSpy.mounts = 0
   insightsSpy.unmounts = 0
+  clearInsightsCache()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   window.history.replaceState({}, '', '/')
 })
 
@@ -110,5 +114,93 @@ describe('insights routing and state retention', () => {
     expect(await screen.findByRole('heading', { name: 'Insights' })).toBeVisible()
     await waitFor(() => expect(window.location.pathname).toBe('/insights'))
     expect(fetcher.mock.calls.map(([path]) => String(path))).toEqual(['/v1/admin/session'])
+  })
+
+  it('preserves per-route scroll positions and animates only on cross-route transitions', async () => {
+    const fetcher = vi.fn((path: RequestInfo | URL) => {
+      const url = String(path)
+      if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json(emptyBoard))
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    const cancel = vi.fn()
+    const animateSpy = vi.fn(() => ({ cancel } as unknown as Animation))
+    const prevAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animateSpy
+
+    const scrollToSpy = vi.fn()
+    const prevScrollingElement = Object.getOwnPropertyDescriptor(document, 'scrollingElement')
+    Object.defineProperty(document, 'scrollingElement', {
+      value: { scrollTo: scrollToSpy },
+      configurable: true,
+    })
+
+    let currentScrollY = 420
+    const prevScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    Object.defineProperty(window, 'scrollY', {
+      get: () => currentScrollY,
+      configurable: true,
+    })
+
+    try {
+      render(<RootApp />)
+      await screen.findByRole('heading', { name: 'Today · Token Usage' })
+      // 首屏冷启动不触发入场过渡，保证零 LCP 延迟。
+      expect(animateSpy).not.toHaveBeenCalled()
+
+      act(() => navigate('/insights'))
+      expect(await screen.findByRole('heading', { name: 'Insights' })).toBeVisible()
+      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' })
+      expect(animateSpy).toHaveBeenCalledTimes(1)
+
+      currentScrollY = 180
+      act(() => navigate('/'))
+      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 420, behavior: 'instant' })
+      expect(animateSpy).toHaveBeenCalledTimes(2)
+
+      currentScrollY = 0
+      act(() => navigate('/insights'))
+      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 180, behavior: 'instant' })
+    } finally {
+      HTMLElement.prototype.animate = prevAnimate
+      if (prevScrollingElement) Object.defineProperty(document, 'scrollingElement', prevScrollingElement)
+      else delete (document as unknown as Record<string, unknown>).scrollingElement
+      if (prevScrollY) Object.defineProperty(window, 'scrollY', prevScrollY)
+    }
+  })
+
+  it('prefetches Insights overview and models only after sustained hover on the Insights link', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const fetcher = vi.fn((path: RequestInfo | URL) => {
+        const url = String(path)
+        if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+        if (url.includes('avatars')) return Promise.resolve(json(catalog))
+        return Promise.resolve(json(emptyBoard))
+      })
+      vi.stubGlobal('fetch', fetcher)
+
+      render(<RootApp />)
+      await screen.findByRole('heading', { name: 'Today · Token Usage' })
+      const insightsLink = within(screen.getByRole('navigation', { name: 'Page navigation' })).getByRole('link', { name: 'Insights' })
+
+      // 快速划过导航链接不发请求。
+      fireEvent.pointerEnter(insightsLink)
+      await act(async () => { await vi.advanceTimersByTimeAsync(30) })
+      fireEvent.pointerLeave(insightsLink)
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(fetcher.mock.calls.some(([p]) => String(p).includes('/v1/insights/'))).toBe(false)
+
+      // 悬停超过防抖阈值后静默预热洞察首屏数据。
+      fireEvent.pointerEnter(insightsLink)
+      await act(async () => { await vi.advanceTimersByTimeAsync(80) })
+      const insightsUrls = fetcher.mock.calls.map(([p]) => String(p)).filter((u) => u.includes('/v1/insights/'))
+      expect(insightsUrls).toContain('/v1/insights/overview')
+      expect(insightsUrls.some((u) => u.startsWith('/v1/insights/models?'))).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
