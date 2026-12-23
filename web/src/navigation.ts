@@ -2,15 +2,8 @@ import { useSyncExternalStore } from 'react'
 
 const routes = new Set(['/', '/insights', '/admin/login', '/admin/leaderboards', '/admin/users', '/admin/accounts'])
 const changed = 'ranking:navigation'
-const savedGroupScrollY = new Map<string, number>()
 let navVersion = 0
-let pendingScrollTop: number | null = null
-
-function routeGroupOf(pathname: string): 'leaderboards' | 'insights' | 'admin' {
-  if (pathname === '/insights') return 'insights'
-  if (pathname.startsWith('/admin/')) return 'admin'
-  return 'leaderboards'
-}
+let pendingScrollReset = false
 
 const subscribe = (listener: () => void) => {
   window.addEventListener('popstate', listener)
@@ -43,10 +36,10 @@ export function useNavigationVersion() {
   return useSyncExternalStore(subscribe, () => navVersion)
 }
 
-export function consumePendingScrollTop(): number | null {
-  const top = pendingScrollTop
-  pendingScrollTop = null
-  return top
+export function consumePendingScrollReset(): boolean {
+  const shouldReset = pendingScrollReset
+  pendingScrollReset = false
+  return shouldReset
 }
 
 export function navigate(path: string, replace = false) {
@@ -55,21 +48,15 @@ export function navigate(path: string, replace = false) {
   const currentPathname = normalizePathname(window.location.pathname)
   const current = `${currentPathname}${window.location.search}${window.location.hash}`
   if (current !== parsed.href || window.location.pathname !== parsed.pathname) {
-    const fromGroup = routeGroupOf(currentPathname)
-    const toGroup = routeGroupOf(parsed.pathname)
-    if (fromGroup !== toGroup) {
-      savedGroupScrollY.set(fromGroup, window.scrollY)
-    }
-    pendingScrollTop = fromGroup !== toGroup ? (savedGroupScrollY.get(toGroup) ?? 0) : 0
+    pendingScrollReset = true
     navVersion += 1
     window.history[replace ? 'replaceState' : 'pushState']({}, '', parsed.href)
     window.dispatchEvent(new Event(changed))
   }
 }
 
-export function resetSavedScrollPositions() {
-  savedGroupScrollY.clear()
-  pendingScrollTop = null
+export function resetPendingScrollReset() {
+  pendingScrollReset = false
 }
 
 export function isAppRoute(path: string) { return parseAppTarget(path) !== null }

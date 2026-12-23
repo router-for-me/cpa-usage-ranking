@@ -116,7 +116,7 @@ describe('insights routing and state retention', () => {
     expect(fetcher.mock.calls.map(([path]) => String(path))).toEqual(['/v1/admin/session'])
   })
 
-  it('preserves per-route scroll positions and animates only on cross-route transitions', async () => {
+  it('resets scroll to top after route visibility commits and animates only on cross-route transitions', async () => {
     const fetcher = vi.fn((path: RequestInfo | URL) => {
       const url = String(path)
       if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
@@ -146,13 +146,6 @@ describe('insights routing and state retention', () => {
       configurable: true,
     })
 
-    let currentScrollY = 420
-    const prevScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
-    Object.defineProperty(window, 'scrollY', {
-      get: () => currentScrollY,
-      configurable: true,
-    })
-
     try {
       render(<RootApp />)
       await screen.findByRole('heading', { name: 'Today · Token Usage' })
@@ -168,28 +161,17 @@ describe('insights routing and state retention', () => {
       })
       expect(animateSpy).toHaveBeenCalledTimes(1)
 
-      currentScrollY = 180
       act(() => navigate('/'))
-      // 返回更长的排行榜页时，scrollTo 必须在目标路由可见后执行，避免被切出前的较短页面高度截断。
       expect(scrollSnapshots.at(-1)).toEqual({
-        options: { top: 420, behavior: 'instant' },
+        options: { top: 0, behavior: 'instant' },
         leaderboardsHidden: false,
         insightsHidden: true,
       })
       expect(animateSpy).toHaveBeenCalledTimes(2)
-
-      currentScrollY = 0
-      act(() => navigate('/insights'))
-      expect(scrollSnapshots.at(-1)).toEqual({
-        options: { top: 180, behavior: 'instant' },
-        leaderboardsHidden: true,
-        insightsHidden: false,
-      })
     } finally {
       HTMLElement.prototype.animate = prevAnimate
       if (prevScrollingElement) Object.defineProperty(document, 'scrollingElement', prevScrollingElement)
       else delete (document as unknown as Record<string, unknown>).scrollingElement
-      if (prevScrollY) Object.defineProperty(window, 'scrollY', prevScrollY)
     }
   })
 

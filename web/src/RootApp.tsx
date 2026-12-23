@@ -3,7 +3,7 @@ import App from './App'
 import AdminApp from './admin/AdminApp'
 import { SessionProvider } from './admin/SessionProvider'
 import InsightsApp from './insights/InsightsApp'
-import { consumePendingScrollTop, useNavigationVersion, usePathname } from './navigation'
+import { consumePendingScrollReset, useNavigationVersion, usePathname } from './navigation'
 
 type RouteGroup = 'leaderboards' | 'insights' | 'admin'
 
@@ -32,11 +32,10 @@ export default function RootApp() {
     }
   }, [pathname])
 
-  // 在目标路由的 hidden 切换提交到 DOM 之后、浏览器绘制之前恢复滚动位置，避免被切出前的较短页面高度截断。
+  // 在目标路由的 hidden 切换提交到 DOM 之后、浏览器绘制之前回顶，保持顶栏链接跳转落点一致且无滚动监听开销。
   useLayoutEffect(() => {
-    const top = consumePendingScrollTop()
-    if (top !== null) {
-      document.scrollingElement?.scrollTo?.({ top, behavior: 'instant' })
+    if (consumePendingScrollReset()) {
+      document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' })
     }
   }, [pathname, navVersion])
 
