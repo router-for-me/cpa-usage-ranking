@@ -12,11 +12,8 @@
   --board-wash: var(--accent-soft);
 }
 
-/* Insights 页面（含详情弹窗）的图表与表格卡片不显示鼠标光斑高亮，避免遮挡图表、表格和数字；
-   顶部 KPI 卡保留光斑并在悬停时轻微上浮。 */
-.insights-shell .spotlight-card:not(.insights-kpi-card)::after {
-  content: none;
-}
+/* Insights 顶部 KPI 卡保留鼠标光斑与轻浮悬停反馈；图表与表格面板不再挂载 SpotlightCard 指针追踪，
+   避免鼠标在画布上移动时反复改写祖先 CSS 变量引发整卡样式重算。 */
 
 .insights-main {
   padding-top: 18px;
@@ -128,6 +125,9 @@
 
 /* Shared Panel Card */
 .insights-panel {
+  position: relative;
+  overflow: hidden;
+  contain: layout style paint;
   background: var(--surface-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
@@ -437,6 +437,11 @@
   min-width: 0;
 }
 
+.insights-chart-canvas > canvas {
+  position: relative;
+  z-index: 1;
+}
+
 .insights-chart-canvas--bar {
   flex: 1 1 340px;
   min-height: 340px;
@@ -446,6 +451,89 @@
 .insights-chart-canvas--bar > canvas {
   position: absolute;
   inset: 0;
+  z-index: 1;
+}
+
+/* 柱状图悬停列光带：置于透明 Canvas 下层，纯 GPU transform 滑动，零画布重绘。 */
+.insights-chart-hover-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 6px;
+  background: rgba(17, 17, 19, 0.055);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+}
+
+:root[data-theme="dark"] .insights-chart-hover-band {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.insights-chart-hover-band[data-visible="true"] {
+  opacity: 1;
+}
+
+/* 折线图悬停准星与高亮数据点：置于 Canvas 上层，纯 GPU transform 滑动，零画布重绘。 */
+.insights-chart-hover-guide {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.insights-chart-hover-guide[data-visible="true"] {
+  opacity: 1;
+}
+
+.insights-chart-hover-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  background: var(--line-strong);
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.insights-chart-hover-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  border: 2px solid var(--surface-raised);
+  box-shadow: 0 0 0 1.5px rgba(17, 17, 19, 0.1);
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.insights-chart-hover-dot[hidden] {
+  display: none;
+}
+
+:root[data-theme="dark"] .insights-chart-hover-dot {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.16);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .insights-chart-hover-band {
+    transition: transform 75ms var(--ease-snappy), opacity 90ms ease-out;
+  }
+
+  .insights-chart-hover-guide {
+    transition: opacity 90ms ease-out;
+  }
+
+  .insights-chart-hover-line,
+  .insights-chart-hover-dot {
+    transition: transform 75ms var(--ease-snappy);
+  }
 }
 
 .insights-bar-wrap {
@@ -1290,14 +1378,206 @@
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(-3px);
-  transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+  transform: translate3d(0, -3px, 0);
 }
 
 .insights-savings-hint-tip.is-open {
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .insights-savings-hint-tip {
+    transition: opacity 110ms ease-out, transform 130ms var(--ease-snappy), visibility 0ms linear 110ms;
+  }
+
+  .insights-savings-hint-tip.is-open {
+    transition: opacity 110ms ease-out, transform 130ms var(--ease-snappy), visibility 0ms linear 0ms;
+  }
+}
+
+/* GPU-Composited External Chart Tooltip (Zero canvas redraw during glide) */
+.insights-chart-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+  contain: layout style;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  visibility: hidden;
+}
+
+.insights-chart-tooltip[data-visible="true"] {
+  visibility: visible;
+}
+
+.insights-chart-tooltip-card {
+  min-width: 148px;
+  max-width: min(340px, calc(100vw - 20px));
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--chart-tooltip-bg);
+  border: 1px solid var(--chart-tooltip-border);
+  color: var(--chart-tooltip-ink);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  transform: scale(0.97);
+  transform-origin: left center;
+  will-change: opacity, transform;
+}
+
+.insights-chart-tooltip[data-side="left"] .insights-chart-tooltip-card {
+  transform-origin: right center;
+}
+
+.insights-chart-tooltip[data-solid="true"] .insights-chart-tooltip-card {
+  background: var(--chart-tooltip-solid-bg);
+}
+
+.insights-chart-tooltip[data-visible="true"] .insights-chart-tooltip-card {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .insights-chart-tooltip {
+    transition:
+      transform 90ms var(--ease-snappy),
+      visibility 0ms linear 100ms;
+  }
+
+  .insights-chart-tooltip[data-visible="true"] {
+    transition:
+      transform 90ms var(--ease-snappy),
+      visibility 0ms linear 0ms;
+  }
+
+  .insights-chart-tooltip-card {
+    transition:
+      opacity 90ms ease-out,
+      transform 105ms var(--ease-snappy);
+  }
+
+  .insights-chart-tooltip[data-visible="true"] .insights-chart-tooltip-card {
+    transition:
+      opacity 100ms ease-out,
+      transform 115ms var(--ease-snappy);
+  }
+}
+
+.insights-chart-tooltip-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.insights-chart-tooltip-title[hidden],
+.insights-chart-tooltip-title-sub[hidden],
+.insights-chart-tooltip-body[hidden],
+.insights-chart-tooltip-row[hidden],
+.insights-chart-tooltip-swatch[hidden],
+.insights-chart-tooltip-label[hidden],
+.insights-chart-tooltip-footer[hidden],
+.insights-chart-tooltip-footer-row[hidden],
+.insights-chart-tooltip-footer-label[hidden] {
+  display: none;
+}
+
+.insights-chart-tooltip-title-main {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--chart-tooltip-ink);
+}
+
+.insights-chart-tooltip-title-sub {
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.3;
+  color: var(--chart-tooltip-muted);
+}
+
+.insights-chart-tooltip-body {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.insights-chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.insights-chart-tooltip-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.insights-chart-tooltip-label {
+  color: var(--chart-tooltip-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.insights-chart-tooltip-value {
+  color: var(--chart-tooltip-ink);
+  font-weight: 620;
+  white-space: nowrap;
+  flex: none;
+  margin-left: 8px;
+}
+
+.insights-chart-tooltip-row--solo .insights-chart-tooltip-value {
+  margin-left: 0;
+}
+
+.insights-chart-tooltip-footer {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.insights-chart-tooltip-footer-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.insights-chart-tooltip-footer-label {
+  color: var(--chart-tooltip-muted);
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.insights-chart-tooltip-footer-value {
+  color: var(--chart-tooltip-ink);
+  font-weight: 720;
+  white-space: nowrap;
 }
 
 .insights-savings-empty-detail {
@@ -1459,6 +1739,8 @@
 }
 
 .insights-model-dialog-panel {
+  position: relative;
+  contain: layout style paint;
   width: 100%;
   max-height: calc(100vh - 40px);
   max-height: calc(100dvh - 40px);

@@ -10,6 +10,7 @@ import {
   type InsightsRankBy,
 } from './api'
 import type { ScaleMode, ValueMode } from './derive'
+import { dismissAllExternalTooltips } from './charts/externalTooltip'
 import { KpiSection } from './sections/KpiSection'
 import { ModelDetailDialog } from './sections/ModelDetailDialog'
 import { ModelRankingSection } from './sections/ModelRankingSection'
@@ -108,14 +109,16 @@ export default function InsightsApp({ active = true, onSelectModel }: InsightsAp
     [active, cancelHoverPrefetch, runModelsPrefetch],
   )
 
-  // 离开 Insights（active 变为 false）或卸载时，清除悬停定时器并取消本页发起且无人等待的预取请求。
+  // 离开 Insights（active 变为 false）或卸载时，清除悬停定时器、收起图表浮层并取消本页发起且无人等待的预取请求。
   useEffect(() => {
     if (!active) {
+      dismissAllExternalTooltips()
       cancelHoverPrefetch()
       cancelPendingPrefetches()
       return
     }
     return () => {
+      dismissAllExternalTooltips()
       cancelHoverPrefetch()
       cancelPendingPrefetches()
     }

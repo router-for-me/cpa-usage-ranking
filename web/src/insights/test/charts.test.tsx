@@ -4,6 +4,14 @@ import { Chart as ChartJS, type BarElement, type ChartOptions, type Plugin, type
 import { useEffect, type Ref } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setThemePreference } from '../../theme'
+import {
+  computeTooltipPosition,
+  destroyExternalTooltip,
+  dismissAllExternalTooltips,
+  insightsExternalTooltip,
+  parseTooltipRow,
+  type ExternalTooltipChart,
+} from '../charts/externalTooltip'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
 import {
   computeLogAxisMin,
@@ -26,6 +34,7 @@ type MockChartInstance = {
 const captured = vi.hoisted(() => ({
   calls: [] as Array<{ options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
   lineCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; ariaLabel?: string }>,
+  doughnutCalls: [] as Array<{ data: Record<string, unknown>; options: Record<string, unknown>; updateMode: unknown; plugins: unknown[] }>,
   barChart: null as MockChartInstance | null,
 }))
 
@@ -89,10 +98,25 @@ vi.mock('react-chartjs-2', () => ({
     })
     return <canvas data-testid="mock-line" aria-label={props['aria-label']} />
   },
-  Doughnut: () => <canvas data-testid="mock-doughnut" />,
+  Doughnut: (props: {
+    data?: Record<string, unknown>
+    options?: Record<string, unknown>
+    updateMode?: unknown
+    plugins?: unknown[]
+  }) => {
+    captured.doughnutCalls.push({
+      data: props.data ?? {},
+      options: props.options ?? {},
+      updateMode: props.updateMode,
+      plugins: props.plugins ?? [],
+    })
+    return <canvas data-testid="mock-doughnut" />
+  },
 }))
 
+import { DonutChart } from '../charts/DonutChart'
 import { InsightsBar } from '../charts/lifecycle'
+import { Sparkline } from '../charts/LineChart'
 import {
   ModelLatencyLineChart,
   ModelSuccessRateLineChart,
@@ -162,7 +186,9 @@ function createStubCanvas(): HTMLCanvasElement {
 afterEach(() => {
   captured.calls.length = 0
   captured.lineCalls.length = 0
+  captured.doughnutCalls.length = 0
   captured.barChart = null
+  dismissAllExternalTooltips()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -1410,5 +1436,291 @@ describe('insights chart registry, theme and lifecycle', () => {
     expect(after.updateMode).toBe('none')
     expect(((after.data.datasets as Array<{ pointBackgroundColor: string[] }>)[0]).pointBackgroundColor[1]).toBe('#111113')
     expect((after.options.scales as { x: { border: { color: string } } }).x.border.color).toBe('#242428')
+  })
+
+  it('routes interactive charts through the GPU external tooltip while skipping canvas hover redraws on cartesian charts', () => {
+    const sampleData: TopModelsChartData = {
+      starts: ['2026-12-01', '2026-12-02'],
+      partial: [false, true],
+      series: [
+        { key: 'alpha', label: 'alpha', color: '#7c3aed', isOther: false, values: [10, 20], rawValues: ['10', '20'] },
+      ],
+      bucketTotalsRaw: ['10', '20'],
+      bucketTotalsNumeric: [10, 20],
+      hasAnyData: true,
+    }
+
+    render(
+      <>
+        <StackedBar
+          chartData={sampleData}
+          granularity="day"
+          rankBy="tokens"
+          valueMode="value"
+          scaleMode="linear"
+          animationKey="day:tokens:hover"
+          visualKey="value:linear:en"
+          inProgressLabel="Today"
+          totalLabel="Total"
+          ariaLabel="Top models"
+          legendAriaLabel="Toggle model series"
+        />
+        <DonutChart
+          slices={[
+            { key: 'alpha', label: 'alpha', color: '#7c3aed', isOther: false, numericValue: 100, rawValue: '100', sharePercent: 100 },
+          ]}
+          rankBy="tokens"
+          centerLabel="Total"
+          centerValue="100"
+          animationKey="day:tokens:hover"
+          visualKey="en"
+          ariaLabel="Period share"
+        />
+        <Sparkline
+          labels={['12-01', '12-02']}
+          values={[10, 20]}
+          color="#7c3aed"
+          animationKey="overview:t1"
+          ariaLabel="KPI sparkline"
+        />
+      </>,
+    )
+
+    // 柱状图：启用外置浮层、关闭 canvas tooltip 与 hover.mode，并在 afterEvent 清除 args.changed 避免悬停整画布重绘。
+    const barCall = captured.calls.at(-1)!
+    const barTooltip = (barCall.options.plugins as { tooltip: { enabled: boolean; external?: unknown } }).tooltip
+    expect(barTooltip.enabled).toBe(false)
+    expect(barTooltip.external).toBe(insightsExternalTooltip)
+    expect((barCall.options.hover as { mode: unknown }).mode).toBeNull()
+    const barLifecycle = barCall.plugins.at(-1) as { afterEvent: (chart: unknown, args: { changed?: boolean }) => void }
+    const barEventArgs = { changed: true }
+    barLifecycle.afterEvent({}, barEventArgs)
+    expect(barEventArgs.changed).toBe(false)
+
+    // 环形图：同样启用外置浮层，但保留原生扇区 hoverOffset 外扩交互，不拦截 afterEvent。
+    const donutCall = captured.doughnutCalls.at(-1)!
+    const donutTooltip = (donutCall.options.plugins as { tooltip: { enabled: boolean; external?: unknown } }).tooltip
+    expect(donutTooltip.enabled).toBe(false)
+    expect(donutTooltip.external).toBe(insightsExternalTooltip)
+    expect(donutCall.options.hover).toBeUndefined()
+    const donutLifecycle = donutCall.plugins.at(-1) as { afterEvent: (chart: unknown, args: { changed?: boolean }) => void }
+    const donutEventArgs = { changed: true }
+    donutLifecycle.afterEvent({}, donutEventArgs)
+    expect(donutEventArgs.changed).toBe(true)
+
+    // KPI Sparkline 显式关闭 tooltip，不挂载外置浮层处理器。
+    const sparkCall = captured.lineCalls.at(-1)!
+    const sparkTooltip = (sparkCall.options.plugins as { tooltip: { enabled: boolean; external?: unknown } }).tooltip
+    expect(sparkTooltip.enabled).toBe(false)
+    expect(sparkTooltip.external).toBeUndefined()
+  })
+
+  it('parses tooltip labels and computes viewport-clamped placement with side hysteresis', () => {
+    expect(parseTooltipRow([' vendor/model-beta:v1+test: 300.00 K'])).toEqual({
+      label: 'vendor/model-beta:v1+test',
+      value: '300.00 K',
+    })
+    expect(parseTooltipRow([' model-beta:', ' 50.0% ($1,234,567.89)'])).toEqual({
+      label: 'model-beta',
+      value: '50.0% ($1,234,567.89)',
+    })
+    expect(parseTooltipRow([' 1.00 M (60.0%)'])).toEqual({
+      label: null,
+      value: '1.00 M (60.0%)',
+    })
+    expect(parseTooltipRow(['合计：102.80 M'])).toEqual({
+      label: '合计',
+      value: '102.80 M',
+    })
+
+    const canvasRect = { left: 100, right: 800, top: 120, bottom: 460, width: 700, height: 340 }
+    // 左侧柱子默认放右侧。
+    const rightSide = computeTooltipPosition({
+      anchorX: 300, anchorY: 280, tipWidth: 220, tipHeight: 160,
+      canvasRect, viewportWidth: 1440, viewportHeight: 900,
+      chartType: 'bar', caretX: 200, wasVisible: false, lastSide: 'right',
+    })
+    expect(rightSide.side).toBe('right')
+    expect(rightSide.x).toBe(314)
+
+    // 右侧柱子空间不足时翻转到左侧。
+    const flippedLeft = computeTooltipPosition({
+      anchorX: 700, anchorY: 280, tipWidth: 220, tipHeight: 160,
+      canvasRect, viewportWidth: 1440, viewportHeight: 900,
+      chartType: 'bar', caretX: 600, wasVisible: true, lastSide: 'right',
+    })
+    expect(flippedLeft.side).toBe('left')
+    expect(flippedLeft.x).toBe(466)
+
+    // 停留在左侧且右侧余量小于滞回阈值时保持左侧，避免相邻柱子左右跳动。
+    const stickyLeft = computeTooltipPosition({
+      anchorX: 560, anchorY: 280, tipWidth: 220, tipHeight: 160,
+      canvasRect, viewportWidth: 1440, viewportHeight: 900,
+      chartType: 'bar', caretX: 460, wasVisible: true, lastSide: 'left',
+    })
+    expect(stickyLeft.side).toBe('left')
+
+    // 环形图左半扇区优先贴左、右半扇区优先贴右，避开中心汇总数值。
+    const donutRect = { left: 900, right: 1120, top: 200, bottom: 420, width: 220, height: 220 }
+    expect(computeTooltipPosition({
+      anchorX: 940, anchorY: 310, tipWidth: 180, tipHeight: 64,
+      canvasRect: donutRect, viewportWidth: 1440, viewportHeight: 900,
+      chartType: 'doughnut', caretX: 40, wasVisible: false, lastSide: 'right',
+    }).side).toBe('left')
+    expect(computeTooltipPosition({
+      anchorX: 1080, anchorY: 310, tipWidth: 180, tipHeight: 64,
+      canvasRect: donutRect, viewportWidth: 1440, viewportHeight: 900,
+      chartType: 'doughnut', caretX: 180, wasVisible: false, lastSide: 'right',
+    }).side).toBe('right')
+  })
+
+  it('reuses pooled tooltip DOM nodes, mounts inside <dialog> top layer, enforces single active tooltip, and cleans up on destroy', () => {
+    const wrapA = document.createElement('div')
+    const canvasA = wrapA.appendChild(createStubCanvas())
+    document.body.appendChild(wrapA)
+
+    const dialog = document.createElement('dialog')
+    const wrapB = document.createElement('div')
+    const canvasB = wrapB.appendChild(createStubCanvas())
+    dialog.appendChild(wrapB)
+    document.body.appendChild(dialog)
+
+    const chartA: ExternalTooltipChart = {
+      canvas: canvasA,
+      ctx: canvasA.getContext('2d'),
+      config: { type: 'bar' },
+      data: { labels: ['12-01', '12-02'] },
+      chartArea: { left: 40, right: 380, top: 10, bottom: 210 },
+      getActiveElements: () => [],
+      setActiveElements: vi.fn(),
+      draw: vi.fn(),
+      tooltip: { getActiveElements: () => [], setActiveElements: vi.fn() },
+    }
+    const chartB: ExternalTooltipChart = {
+      canvas: canvasB,
+      ctx: canvasB.getContext('2d'),
+      config: { type: 'line' },
+      data: { labels: ['12-01', '12-02'] },
+      chartArea: { left: 40, right: 380, top: 10, bottom: 210 },
+      getActiveElements: () => [],
+      setActiveElements: vi.fn(),
+      draw: vi.fn(),
+      tooltip: { getActiveElements: () => [], setActiveElements: vi.fn() },
+    }
+
+    try {
+      // 首次显示：立即无过渡定位并挂载列高亮光带。
+      insightsExternalTooltip({
+        chart: chartA,
+        tooltip: {
+          opacity: 1,
+          caretX: 120,
+          caretY: 100,
+          title: ['2026-12-01 UTC'],
+          body: [{ before: [], lines: [' alpha: 100'], after: [] }],
+          footer: ['Total: 100'],
+          labelColors: [{ backgroundColor: '#7c3aed', borderColor: 'transparent' }],
+          dataPoints: [{ element: { width: 20 } }],
+          options: { displayColors: true },
+        } as never,
+      })
+
+      const tipA = document.body.querySelector<HTMLDivElement>(':scope > .insights-chart-tooltip')!
+      expect(tipA).toBeTruthy()
+      expect(tipA.dataset.visible).toBe('true')
+      expect(tipA.style.transition).toBe('none')
+      expect(tipA.textContent).toContain('2026-12-01 UTC')
+      expect(tipA.textContent).toContain('alpha')
+      expect(tipA.textContent).toContain('Total')
+      expect(wrapA.querySelector('.insights-chart-hover-band')).toHaveAttribute('data-visible', 'true')
+
+      // 切换到下一柱：复用同一个行 DOM 节点并恢复 CSS 合成层平滑过渡。
+      const firstRowEl = tipA.querySelector('.insights-chart-tooltip-row')
+      insightsExternalTooltip({
+        chart: chartA,
+        tooltip: {
+          opacity: 1,
+          caretX: 220,
+          caretY: 90,
+          title: ['2026-12-02 UTC', 'Today · In progress'],
+          body: [{ before: [], lines: [' beta: 250'], after: [] }],
+          footer: ['Total: 250'],
+          labelColors: [{ backgroundColor: 'rgba(6, 182, 212, 0.42)', borderColor: 'rgba(6, 182, 212, 0.92)' }],
+          dataPoints: [{ element: { width: 20 } }],
+          options: { displayColors: true },
+        } as never,
+      })
+      expect(tipA.querySelector('.insights-chart-tooltip-row')).toBe(firstRowEl)
+      expect(tipA.style.transition).toBe('')
+      expect(tipA.textContent).toContain('Today · In progress')
+      expect(tipA.textContent).toContain('beta')
+
+      // 弹窗内图表（chartB）将浮层挂入 <dialog> 顶层，且自动收起上一张图（chartA）的浮层。
+      insightsExternalTooltip({
+        chart: chartB,
+        tooltip: {
+          opacity: 1,
+          caretX: 160,
+          caretY: 80,
+          title: ['2026-12-02 UTC'],
+          body: [{ before: [], lines: [' Cache Hit Rate: 45.0%'], after: [] }],
+          footer: [],
+          labelColors: [{ backgroundColor: '#ffffff', borderColor: '#06b6d4' }],
+          dataPoints: [{ element: { x: 160, y: 80 } }],
+          options: { displayColors: true },
+        } as never,
+      })
+      expect(tipA.dataset.visible).toBe('false')
+      const tipB = dialog.querySelector<HTMLDivElement>(':scope > .insights-chart-tooltip')!
+      expect(tipB).toBeTruthy()
+      expect(tipB.dataset.visible).toBe('true')
+      expect(wrapB.querySelector('.insights-chart-hover-guide')).toHaveAttribute('data-visible', 'true')
+      expect(wrapB.querySelectorAll('.insights-chart-hover-dot')).toHaveLength(1)
+
+      // 悬停到无有效坐标的空桶（caretX/caretY 为 NaN）时收起浮层而非跳到画布中心。
+      insightsExternalTooltip({
+        chart: chartB,
+        tooltip: {
+          opacity: 1,
+          caretX: Number.NaN,
+          caretY: Number.NaN,
+          title: ['2026-11-28 UTC'],
+          body: [{ before: [], lines: [' Cache Hit Rate: —'], after: [] }],
+          footer: [],
+          labelColors: [],
+          dataPoints: [],
+          options: { displayColors: true },
+        } as never,
+      })
+      expect(tipB.dataset.visible).toBe('false')
+
+      // 重新打开后按 Escape 收起。
+      insightsExternalTooltip({
+        chart: chartB,
+        tooltip: {
+          opacity: 1,
+          caretX: 160,
+          caretY: 80,
+          title: ['2026-12-02 UTC'],
+          body: [{ before: [], lines: [' Cache Hit Rate: 45.0%'], after: [] }],
+          footer: [],
+          labelColors: [{ backgroundColor: '#06b6d4', borderColor: '#06b6d4' }],
+          dataPoints: [{ element: { x: 160, y: 80 } }],
+          options: { displayColors: true },
+        } as never,
+      })
+      expect(tipB.dataset.visible).toBe('true')
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      expect(tipB.dataset.visible).toBe('false')
+    } finally {
+      destroyExternalTooltip(chartA)
+      destroyExternalTooltip(chartB)
+      wrapA.remove()
+      dialog.remove()
+    }
+
+    expect(document.querySelector('.insights-chart-tooltip')).toBeNull()
+    expect(document.querySelector('.insights-chart-hover-band')).toBeNull()
+    expect(document.querySelector('.insights-chart-hover-guide')).toBeNull()
   })
 })

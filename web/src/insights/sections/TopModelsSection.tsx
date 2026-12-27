@@ -1,5 +1,4 @@
 import { memo, useMemo, useRef } from 'react'
-import { SpotlightCard } from '../../components/KineticPrimitives'
 import { useSlidingIndicator } from '../../hooks/useKineticMotion'
 import { useI18n } from '../../i18n'
 import type { InsightsGranularity, InsightsRankBy, ModelsResponse } from '../api'
@@ -77,7 +76,7 @@ export const TopModelsSection = memo(function TopModelsSection({
   const topModelName = chartData.series.find((s) => !s.isOther)?.label ?? null
 
   return (
-    <SpotlightCard className="insights-panel insights-top-models-card" aria-labelledby="insights-top-models-title">
+    <div className="insights-panel insights-top-models-card" aria-labelledby="insights-top-models-title">
       <div className="insights-panel-head">
         <div className="insights-panel-copy">
           <h2 id="insights-top-models-title">{m.insights.topModelsTitle}</h2>
@@ -174,6 +173,6 @@ export const TopModelsSection = memo(function TopModelsSection({
       ) : (
         <div className="insights-chart-placeholder" aria-hidden="true" />
       )}
-    </SpotlightCard>
+    </div>
   )
 })

@@ -1,5 +1,4 @@
 import { memo, useMemo } from 'react'
-import { SpotlightCard } from '../../components/KineticPrimitives'
 import { useI18n } from '../../i18n'
 import type { InsightsRankBy, ModelsResponse } from '../api'
 import { DonutChart } from '../charts/DonutChart'
@@ -39,7 +38,7 @@ export const PeriodShareSection = memo(function PeriodShareSection({
   const animationKey = models ? `${models.granularity}:${models.rank_by}:${models.generated_at}` : 'empty'
 
   return (
-    <SpotlightCard className="insights-panel insights-share-card" aria-labelledby="insights-share-title">
+    <div className="insights-panel insights-share-card" aria-labelledby="insights-share-title">
       <div className="insights-panel-head insights-panel-head--compact">
         <div className="insights-panel-copy">
           <h2 id="insights-share-title">{m.insights.shareTitle}</h2>
@@ -97,6 +96,6 @@ export const PeriodShareSection = memo(function PeriodShareSection({
       ) : (
         <div className="insights-chart-placeholder insights-chart-placeholder--donut" aria-hidden="true" />
       )}
-    </SpotlightCard>
+    </div>
   )
 })

@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CloseIcon } from '../../components/BoardIcons'
-import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount } from '../../formatMetrics'
 import { useSlidingIndicator } from '../../hooks/useKineticMotion'
 import { useI18n } from '../../i18n'
@@ -180,7 +179,7 @@ export function ModelDetailDialog({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <SpotlightCard className="insights-model-dialog-panel">
+      <div className="insights-model-dialog-panel">
         <div className="insights-model-dialog-header">
           <div className="insights-model-dialog-identity">
             <VendorLogo vendor={vendor} size={24} />
@@ -445,7 +444,7 @@ export function ModelDetailDialog({
             <div className="insights-dialog-placeholder" aria-hidden="true" />
           )}
         </div>
-      </SpotlightCard>
+      </div>
     </dialog>
   )
 }
