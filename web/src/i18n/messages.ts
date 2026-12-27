@@ -22,7 +22,7 @@ export const en = {
     liveBadge: 'UTC LIVE',
   },
   footer: {
-    tagline: 'Router Telemetry Leaderboard',
+    tagline: 'Community AI Leaderboard',
     githubAria: 'GitHub repository',
   },
   publicPage: {
@@ -412,7 +412,7 @@ export const zh: Messages = {
     liveBadge: 'UTC 实时',
   },
   footer: {
-    tagline: 'AI 用量遥测排行榜',
+    tagline: '社区 AI 用量排行',
     githubAria: 'GitHub 仓库',
   },
   publicPage: {

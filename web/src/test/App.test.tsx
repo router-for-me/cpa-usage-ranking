@@ -209,7 +209,7 @@ describe('application shell', () => {
     expect(left.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(left.querySelector('.footer-brand')).toHaveTextContent(/^© 2026 CPA Usage Ranking$/)
     expect(left.querySelector('img')).toHaveAttribute('src', '/assets/brand/logo.svg')
-    expect(left.querySelector('.footer-tagline')).toHaveTextContent(/^Router Telemetry Leaderboard$/)
+    expect(left.querySelector('.footer-tagline')).toHaveTextContent(/^Community AI Leaderboard$/)
     const license = within(links as HTMLElement).getByRole('link', { name: 'License' })
     expect(license).toHaveClass('footer-license')
     expect(license).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking/blob/main/LICENSE')
@@ -223,7 +223,7 @@ describe('application shell', () => {
     expect(footer.querySelector('p')).not.toBeInTheDocument()
     await screen.findByRole('heading', { name: 'Today · Token Usage' })
     await user.click(screen.getByRole('button', { name: 'Switch language to Chinese' }))
-    expect(left.querySelector('.footer-tagline')).toHaveTextContent(/^AI 用量遥测排行榜$/)
+    expect(left.querySelector('.footer-tagline')).toHaveTextContent(/^社区 AI 用量排行$/)
     expect(within(links as HTMLElement).getByRole('link', { name: 'GitHub 仓库' })).toHaveAttribute('href', 'https://github.com/router-for-me/cpa-usage-ranking')
   })
 
