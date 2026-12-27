@@ -243,8 +243,10 @@ describe('live leaderboard', () => {
     expect(screen.getByText('50.0% of #1')).toBeVisible()
 
     // Inspect Beta (client_id '2'): ranked on 4 boards, absent on cache.
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 2 Beta telemetry' }))
-    const inspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const betaTrigger = screen.getByRole('button', { name: 'Inspect rank 2 Beta metrics' })
+    expect(betaTrigger.querySelector('.podium-inspect-link')).toHaveTextContent(/^Inspect metrics$/)
+    await user.click(betaTrigger)
+    const inspector = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     expect(await within(inspector).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
     const standingTiles = Array.from(inspector.querySelectorAll<HTMLElement>('[data-standing-board]'))
     expect(standingTiles.map((el) => el.dataset.standingBoard)).toEqual(['usage', 'cost', 'cache', 'success', 'ttft'])
@@ -258,8 +260,8 @@ describe('live leaderboard', () => {
     // Reopening inspector with warm sibling cache renders the 5-axis radar immediately with zero extra sibling fetches.
     await user.keyboard('{Escape}')
     const fetchesBeforeReopen = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
-    const reopenedInspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha metrics' }))
+    const reopenedInspector = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     expect(within(reopenedInspector).getByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
     expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(fetchesBeforeReopen)
 
@@ -269,8 +271,8 @@ describe('live leaderboard', () => {
     view.unmount()
     render(<LeaderboardPanel board="cost" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
-    const fallbackInspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha metrics' }))
+    const fallbackInspector = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     expect(await within(fallbackInspector).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
     expect(within(fallbackInspector).queryByRole('img', { name: 'Five-axis performance radar chart' })).not.toBeInTheDocument()
   })
@@ -301,22 +303,22 @@ describe('live leaderboard', () => {
     const streamTrigger = screen.getByRole('button', { name: 'Delta' })
     streamTrigger.focus()
     await user.keyboard('{Enter}')
-    const streamDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const streamDialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     expect(within(streamDialog).getByRole('heading', { name: 'Delta' })).toBeVisible()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
     expect(streamTrigger).toHaveFocus()
 
     await user.click(screen.getByRole('button', { name: 'Bento' }))
     const bentoTrigger = screen.getByRole('button', { name: 'Delta' })
     bentoTrigger.focus()
     await user.keyboard('{Enter}')
-    expect(within(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).getByRole('heading', { name: 'Delta' })).toBeVisible()
+    expect(within(screen.getByRole('dialog', { name: 'Participant metrics inspector' })).getByRole('heading', { name: 'Delta' })).toBeVisible()
     await user.keyboard('{Escape}')
 
     // Clicking the button directly must not double-toggle the dialog shut.
     await user.click(bentoTrigger)
-    expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: 'Participant metrics inspector' })).toBeVisible()
   })
 
   it('falls back to single-board benchmark with true even-count median when sibling boards roll into a new UTC window', async () => {
@@ -349,9 +351,9 @@ describe('live leaderboard', () => {
 
       const view = render(<LeaderboardPanel board="usage" period="today" arena />)
       await screen.findByRole('region', { name: 'Top 3 podium' })
-      await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
+      await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha metrics' }))
 
-      const usageDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+      const usageDialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
       expect(await within(usageDialog).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
       await waitFor(() => {
         const boardCalls = fetcher.mock.calls.filter(([input]) => String(input).includes('leaderboards/'))
@@ -374,8 +376,8 @@ describe('live leaderboard', () => {
     }))
     const sameWindowView = render(<LeaderboardPanel board="usage" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
-    const sameWindowDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha metrics' }))
+    const sameWindowDialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     expect(await within(sameWindowDialog).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
     sameWindowView.unmount()
 
@@ -397,8 +399,8 @@ describe('live leaderboard', () => {
     }))
     const costView = render(<LeaderboardPanel board="cost" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
-    const costDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha metrics' }))
+    const costDialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     const costMedianRow = within(costDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
     expect(within(costMedianRow).getByText('$1,800.38')).toBeVisible()
 
@@ -421,8 +423,8 @@ describe('live leaderboard', () => {
     }))
     render(<LeaderboardPanel board="ttft" period="today" arena />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha telemetry' }))
-    const ttftDialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha metrics' }))
+    const ttftDialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     const ttftMedianRow = within(ttftDialog).getByText('Field Median').closest('.benchmark-row') as HTMLElement
     expect(within(ttftMedianRow).getByText('200 ms')).toBeVisible()
   })
@@ -480,7 +482,7 @@ describe('live leaderboard', () => {
 
     for (const rank of [7, 14, 28]) {
       await user.click(screen.getByRole('button', { name: `Node ${rank}` }))
-      const dialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+      const dialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
       expect(within(dialog).getByText(`Top ${rank}%`)).toBeVisible()
       await user.keyboard('{Escape}')
     }
@@ -559,7 +561,7 @@ describe('live leaderboard', () => {
     // Open inspector from Alpha in the list, then swap #1/#2 while open.
     alphaListBtn.focus()
     await user.keyboard('{Enter}')
-    const dialog = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const dialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     expect(within(dialog).getByRole('heading', { name: 'Alpha' })).toBeVisible()
     // 顶栏固定在滚动区之外，避免手机端下滚后关闭与切换按钮滚出视口。
     expect(dialog.querySelector('.telemetry-inspector > .inspector-topbar')).not.toBeNull()
@@ -578,7 +580,7 @@ describe('live leaderboard', () => {
 
     // Closing the inspector must focus Alpha (now at rank #2), not the reused slot #1 button (now Beta).
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus()
     expect(screen.getByRole('button', { name: 'Beta' })).not.toHaveFocus()
   })
@@ -619,7 +621,7 @@ describe('live leaderboard', () => {
     // Clicking a non-button cell in Beta's row restores focus to Beta's button on Escape.
     const betaRow = screen.getByRole('button', { name: 'Beta' }).closest('tr')!
     await user.click(betaRow.querySelector('.rank-cell') as HTMLElement)
-    expect(within(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).getByRole('heading', { name: 'Beta' })).toBeVisible()
+    expect(within(screen.getByRole('dialog', { name: 'Participant metrics inspector' })).getByRole('heading', { name: 'Beta' })).toBeVisible()
     await user.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: 'Beta' })).toHaveFocus()
   })

@@ -22,7 +22,7 @@ export const en = {
     liveBadge: 'UTC LIVE',
   },
   footer: {
-    tagline: 'Router Telemetry Leaderboard',
+    tagline: 'Community AI Leaderboard',
     githubAria: 'GitHub repository',
   },
   publicPage: {
@@ -198,12 +198,12 @@ export const en = {
     rank3Badge: 'Third Place',
     paceLeader: 'Pace Setter',
     ofLeader: (pct: string) => `${pct}% of #1`,
-    inspectHint: 'Inspect telemetry',
-    inspectCardAria: (rank: number, name: string) => `Inspect rank ${rank} ${name} telemetry`,
+    inspectHint: 'Inspect metrics',
+    inspectCardAria: (rank: number, name: string) => `Inspect rank ${rank} ${name} metrics`,
   },
   inspector: {
-    regionAria: 'Participant telemetry inspector',
-    closeAria: 'Close telemetry inspector',
+    regionAria: 'Participant metrics inspector',
+    closeAria: 'Close metrics inspector',
     prevAria: 'Inspect previous participant',
     nextAria: 'Inspect next participant',
     percentileChip: (pct: number) => `Top ${pct}%`,
@@ -412,7 +412,7 @@ export const zh: Messages = {
     liveBadge: 'UTC 实时',
   },
   footer: {
-    tagline: 'AI 用量遥测排行榜',
+    tagline: '社区 AI 用量排行',
     githubAria: 'GitHub 仓库',
   },
   publicPage: {
