@@ -73,16 +73,16 @@ export const KpiSection = memo(function KpiSection({
       </div>
 
       {error && !overview ? (
-        <SpotlightCard className="insights-panel insights-card-state" role="alert">
+        <div className="insights-panel insights-card-state" role="alert">
           <p className="insights-state-error">{error}</p>
           <button type="button" className="retry-button insights-retry-btn" onClick={onRetry}>
             {m.insights.retryButton}
           </button>
-        </SpotlightCard>
+        </div>
       ) : !loading && !error && overview && !kpis.hasAnyData ? (
-        <SpotlightCard className="insights-panel insights-card-state insights-kpi-empty">
+        <div className="insights-panel insights-card-state insights-kpi-empty">
           <p className="insights-empty-detail">{m.insights.kpiEmpty}</p>
-        </SpotlightCard>
+        </div>
       ) : (
         <div className="insights-kpi-grid">
           {cards.map((card) => {

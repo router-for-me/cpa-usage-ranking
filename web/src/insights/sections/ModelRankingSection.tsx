@@ -1,5 +1,4 @@
 import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { ModelsResponse } from '../api'
@@ -266,7 +265,7 @@ export const ModelRankingSection = memo(function ModelRankingSection({
   }
 
   return (
-    <SpotlightCard className="insights-panel insights-ranking-card" aria-labelledby="insights-ranking-title">
+    <div className="insights-panel insights-ranking-card" aria-labelledby="insights-ranking-title">
       <div className="insights-panel-head">
         <div className="insights-panel-copy">
           <h2 id="insights-ranking-title">{m.insights.rankingTitle}</h2>
@@ -375,6 +374,6 @@ export const ModelRankingSection = memo(function ModelRankingSection({
       ) : (
         <div className="insights-chart-placeholder insights-chart-placeholder--table" aria-hidden="true" />
       )}
-    </SpotlightCard>
+    </div>
   )
 })

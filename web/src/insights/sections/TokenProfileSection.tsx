@@ -1,5 +1,4 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { SpotlightCard } from '../../components/KineticPrimitives'
 import { exactMetric, formatCount } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { InsightsGranularity, ModelsResponse } from '../api'
@@ -153,7 +152,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
       className="insights-composition-grid"
       aria-labelledby="insights-profile-title"
     >
-      <SpotlightCard className="insights-panel insights-profile-card">
+      <div className="insights-panel insights-profile-card">
         <div className="insights-panel-head insights-panel-head--compact">
           <div className="insights-panel-copy">
             <h2 id="insights-profile-title">{m.insights.tokenProfileTitle}</h2>
@@ -217,9 +216,9 @@ export const TokenProfileSection = memo(function TokenProfileSection({
         ) : (
           <div className="insights-chart-placeholder" aria-hidden="true" />
         )}
-      </SpotlightCard>
+      </div>
 
-      <SpotlightCard
+      <div
         className="insights-panel insights-savings-card"
         aria-labelledby="insights-savings-title"
       >
@@ -327,7 +326,7 @@ export const TokenProfileSection = memo(function TokenProfileSection({
         ) : (
           <div className="insights-chart-placeholder insights-chart-placeholder--donut" aria-hidden="true" />
         )}
-      </SpotlightCard>
+      </div>
     </section>
   )
 })
