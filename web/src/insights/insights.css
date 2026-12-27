@@ -603,6 +603,7 @@
 }
 
 .insights-donut-stage {
+  --donut-hole-max-width: 118px;
   position: relative;
   isolation: isolate;
   width: 100%;
@@ -629,34 +630,39 @@
   padding: 24px;
 }
 
-.insights-donut-stage[data-metric="cost"] {
-  height: auto;
-  max-width: none;
-}
-
-.insights-donut-stage[data-metric="cost"] .insights-chart-canvas--donut {
-  height: 214px;
-}
-
-.insights-donut-stage[data-metric="cost"] .insights-donut-center {
-  position: static;
-  padding: 6px 0 0;
-  overflow-wrap: anywhere;
-}
-
 .insights-donut-center-label {
+  max-width: min(100%, var(--donut-hole-max-width));
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.25;
   color: var(--muted);
 }
 
 .insights-donut-center-value {
+  max-width: min(100%, var(--donut-hole-max-width));
   margin-top: 2px;
   font-size: 18px;
   font-weight: 780;
+  line-height: 1.2;
   letter-spacing: -0.4px;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* 完整美元金额等较长总量按长度逐级收紧字号，保持与 Tokens / 请求一致的居中环形图几何，避免切换指标时容器跳变。 */
+.insights-donut-center-value[data-value-size="compact"] {
+  font-size: 16px;
+}
+
+.insights-donut-center-value[data-value-size="tight"] {
+  font-size: 14px;
+  letter-spacing: -0.3px;
+}
+
+.insights-donut-center-value[data-value-size="dense"] {
+  font-size: 12px;
+  letter-spacing: -0.2px;
 }
 
 .insights-share-legend {
@@ -1920,6 +1926,7 @@
 }
 
 .insights-detail-donut-layout .insights-donut-stage {
+  --donut-hole-max-width: 96px;
   max-width: 196px;
   height: 176px;
 }
