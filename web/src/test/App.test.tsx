@@ -333,14 +333,14 @@ describe('application shell', () => {
     vi.stubGlobal('fetch', fetcher)
     const user = userEvent.setup()
     const { container } = render(<App />)
-    await screen.findByRole('button', { name: 'Inspect rank 1 Usage King telemetry' })
+    await screen.findByRole('button', { name: 'Inspect rank 1 Usage King metrics' })
 
     const top1CardBefore = container.querySelector('.podium-card--slot-1')!
     const boardFetchesAfterInit = fetcher.mock.calls.filter(([u]) => String(u).includes('/v1/leaderboards/')).length
     expect(boardFetchesAfterInit).toBe(1)
 
     await user.click(screen.getByRole('button', { name: 'Total Cost' }))
-    await screen.findByRole('button', { name: 'Inspect rank 1 Cost Queen telemetry' })
+    await screen.findByRole('button', { name: 'Inspect rank 1 Cost Queen metrics' })
     // 切换榜首为不同 client_id 时复用同一槽位 DOM 节点，彻底避免卸载重建导致 Top1 跳动。
     expect(container.querySelector('.podium-card--slot-1')).toBe(top1CardBefore)
     const boardFetchesAfterCost = fetcher.mock.calls.filter(([u]) => String(u).includes('/v1/leaderboards/')).length
@@ -391,10 +391,10 @@ describe('application shell', () => {
     await user.click(screen.getByRole('button', { name: 'Stream' }))
     expect(container.querySelectorAll('.leaderboard-group')).toHaveLength(2)
 
-    const podiumTrigger = screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node telemetry' })
+    const podiumTrigger = screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node metrics' })
     await user.click(podiumTrigger)
-    const inspector = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
-    expect(within(inspector).getByRole('button', { name: 'Close telemetry inspector' })).toHaveFocus()
+    const inspector = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
+    expect(within(inspector).getByRole('button', { name: 'Close metrics inspector' })).toHaveFocus()
     await user.keyboard('/')
     expect(searchbox).not.toHaveFocus()
     expect(await within(inspector).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
@@ -408,13 +408,13 @@ describe('application shell', () => {
     expect(altBack.defaultPrevented).toBe(false)
     expect(within(inspector).getByRole('heading', { name: 'Beta Relay' })).toBeVisible()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
     expect(podiumTrigger).toHaveFocus()
 
     await user.click(podiumTrigger)
-    const reopened = screen.getByRole('dialog', { name: 'Participant telemetry inspector' })
+    const reopened = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
     await user.click(reopened)
-    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
     expect(podiumTrigger).toHaveFocus()
   })
 
@@ -430,11 +430,11 @@ describe('application shell', () => {
     const user = userEvent.setup()
     const { rerender } = render(<App active />)
     await screen.findByRole('region', { name: 'Top 3 podium' })
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node telemetry' }))
-    expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 1 Alpha Node metrics' }))
+    expect(screen.getByRole('dialog', { name: 'Participant metrics inspector' })).toBeVisible()
 
     rerender(<App active={false} />)
-    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
 
     const outsideButton = document.createElement('button')
     document.body.appendChild(outsideButton)
@@ -448,7 +448,7 @@ describe('application shell', () => {
 
     // Returning from admin routes must not resurrect the previously dismissed inspector.
     rerender(<App active />)
-    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
   })
 
   it('does not reopen inspector after the inspected participant vanishes during a board switch', async () => {
@@ -476,19 +476,19 @@ describe('application shell', () => {
 
     // Start switching to Cost (pending), then open Delta on the still-visible Usage snapshot.
     await user.click(screen.getByRole('button', { name: /Cost/ }))
-    await user.click(screen.getByRole('button', { name: 'Inspect rank 2 Delta Node telemetry' }))
-    expect(screen.getByRole('dialog', { name: 'Participant telemetry inspector' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Inspect rank 2 Delta Node metrics' }))
+    expect(screen.getByRole('dialog', { name: 'Participant metrics inspector' })).toBeVisible()
 
     // Cost arrives without Delta -> dialog closes and clears inspectedId.
     releaseCost()
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
     })
 
     // Switching to Cache (which does include Delta) must keep the dialog closed.
     await user.click(screen.getByRole('button', { name: /Cache/ }))
-    await screen.findByRole('button', { name: 'Inspect rank 2 Delta Node telemetry' })
-    expect(screen.queryByRole('dialog', { name: 'Participant telemetry inspector' })).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Inspect rank 2 Delta Node metrics' })
+    expect(screen.queryByRole('dialog', { name: 'Participant metrics inspector' })).not.toBeInTheDocument()
   })
 
   it('interpolates AnimatedMetric directly in the DOM to the exact formatted value without React re-render storms', () => {
