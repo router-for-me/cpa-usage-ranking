@@ -16,6 +16,24 @@ export interface DonutChartProps {
   ariaLabel: string
 }
 
+type CenterValueSize = 'default' | 'compact' | 'tight' | 'dense'
+
+function getCenterValueSize(value: string): CenterValueSize {
+  const len = value.length
+  if (len <= 9) return 'default'
+  if (len <= 10) return 'compact'
+  if (len <= 13) return 'tight'
+  return 'dense'
+}
+
+// 完整美元等带千分位的长数值优先在逗号后折行，不拆断三位数字或美分，也不影响复制和读屏文本。
+function formatWrappableCenterValue(value: string) {
+  if (!value.includes(',')) return value
+  return value.split(',').flatMap((group, index) => (
+    index === 0 ? [group] : [',', <wbr key={index} />, group]
+  ))
+}
+
 export function DonutChart({
   slices,
   rankBy,
@@ -85,7 +103,12 @@ export function DonutChart({
       </div>
       <div className="insights-donut-center" aria-hidden="true">
         <span className="insights-donut-center-label">{centerLabel}</span>
-        <strong className="insights-donut-center-value">{centerValue}</strong>
+        <strong
+          className="insights-donut-center-value"
+          data-value-size={getCenterValueSize(centerValue)}
+        >
+          {formatWrappableCenterValue(centerValue)}
+        </strong>
       </div>
     </div>
   )

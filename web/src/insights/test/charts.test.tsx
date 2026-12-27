@@ -12,6 +12,7 @@ import {
   parseTooltipRow,
   type ExternalTooltipChart,
 } from '../charts/externalTooltip'
+import insightsCss from '../insights.css?raw'
 import { ensureInsightsChartsRegistered } from '../charts/registry'
 import {
   computeLogAxisMin,
@@ -21,7 +22,7 @@ import {
   formatBucketTooltipTitle,
   formatRatioAxisPercent,
 } from '../charts/theme'
-import type { TokenProfileMetric, TopModelsChartData } from '../derive'
+import type { ShareSlice, TokenProfileMetric, TopModelsChartData } from '../derive'
 
 type MockChartInstance = {
   data: { datasets: unknown[] }
@@ -302,12 +303,335 @@ describe('insights chart registry, theme and lifecycle', () => {
     plugin.beforeDatasetsUpdate(fakeChart, { mode: 'default' })
     expect(fakeChart.reset).toHaveBeenCalledTimes(1)
 
+    // 切换 animationKey 后若先触发一次 resize，不得把新 animationKey 提前标记为已播放。
+    rerender(<InsightsBar data={data} animationKey="week:cost:t3b" visualKey="percent:linear:en" />)
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'resize' })
+    expect(fakeChart.stop).toHaveBeenCalledTimes(4)
+    expect(fakeChart.reset).toHaveBeenCalledTimes(1)
+    plugin.beforeDatasetsUpdate(fakeChart, { mode: 'default' })
+    expect(fakeChart.stop).toHaveBeenCalledTimes(5)
+    expect(fakeChart.reset).toHaveBeenCalledTimes(2)
+
     // 减少动画模式下完全关闭动画。
     reduced = true
     rerender(<InsightsBar data={data} animationKey="week:cost:t4" visualKey="value:log:en" />)
     const reducedCall = captured.calls.at(-1)!
     expect(reducedCall.options.animation).toBe(false)
     expect(reducedCall.updateMode).toBe('none')
+  })
+
+  it('preserves entrance animation when container size changes in the same animationKey switch', () => {
+    ensureInsightsChartsRegistered()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-02T00:00:00.000Z'))
+
+    let rafSeq = 0
+    const rafQueue = new Map<number, FrameRequestCallback>()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = ++rafSeq
+      rafQueue.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      rafQueue.delete(id)
+    })
+
+    const resizeObservers: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) {
+        resizeObservers.push(cb)
+      }
+      observe() {}
+      disconnect() {}
+    })
+
+    const flushFrame = (advanceMs: number) => {
+      vi.advanceTimersByTime(advanceMs)
+      const pending = Array.from(rafQueue.entries())
+      rafQueue.clear()
+      for (const [, cb] of pending) {
+        cb(Date.now())
+      }
+    }
+
+    const baseData = { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [20] }] }
+    const { container, rerender } = render(
+      <InsightsBar data={baseData} animationKey="day:tokens:t1" visualKey="value:linear:en" />,
+    )
+    const lifecycleCall = captured.calls.at(-1)!
+    const lifecyclePlugin = lifecycleCall.plugins[0] as Plugin<'bar'>
+
+    const host = document.createElement('div')
+    let hostHeight = 240.6
+    const syncHostBox = () => {
+      Object.defineProperty(host, 'clientWidth', { value: 400, configurable: true })
+      Object.defineProperty(host, 'clientHeight', { value: Math.round(hostHeight), configurable: true })
+      host.getBoundingClientRect = () => ({
+        width: 400,
+        height: hostHeight,
+        top: 0,
+        left: 0,
+        right: 400,
+        bottom: hostHeight,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      })
+    }
+    syncHostBox()
+    const canvas = createStubCanvas()
+    host.appendChild(canvas)
+    container.appendChild(host)
+
+    const chart = new ChartJS(canvas, {
+      type: 'bar',
+      data: {
+        labels: ['12-01'],
+        datasets: [{ label: 'model-alpha', data: [20] }],
+      },
+      options: {
+        ...(lifecycleCall.options as ChartOptions<'bar'>),
+        responsive: true,
+        maintainAspectRatio: false,
+        devicePixelRatio: 2,
+        scales: {
+          y: { type: 'linear', min: 0, max: 100 },
+        },
+      },
+      plugins: [lifecyclePlugin],
+    })
+
+    try {
+      // 初始入场动画播完。
+      for (let i = 0; i < 6; i++) {
+        flushFrame(100)
+      }
+      expect(chart.height).toBeCloseTo(240.6, 1)
+
+      // 切换到花费指标的同时，容器高度发生变化（如底部图例行数变化）且 height * dpr 含小数部分。
+      hostHeight = 280.6
+      syncHostBox()
+      rerender(<InsightsBar data={baseData} animationKey="day:cost:t1" visualKey="value:linear:en" />)
+
+      // useLayoutEffect 已在入场动画开始前把画布同步到新高度。
+      expect(chart.height).toBeCloseTo(280.6, 1)
+
+      // react-chartjs-2 的 useEffect 写入新数据并启动 420ms 入场动画。
+      chart.data.datasets[0].data = [80]
+      chart.update(undefined)
+
+      // 紧随其后到达的 ResizeObserver 报告同一新高度（即便 280.6 * 2 = 561.2 被 canvas.height 截断为 561），
+      // 也不应通过重复 update('resize') 掐断入场动画。
+      expect(resizeObservers.length).toBeGreaterThan(0)
+      for (const cb of resizeObservers) {
+        cb(
+          [{ contentRect: { width: 400, height: 280.6 } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        )
+      }
+
+      // 推进两帧（第 1 帧触发 Chart.js throttled resize -> _resizeBeforeDraw，第 2 帧进入 draw），
+      // 柱顶应仍在向目标值 80 插值，而非被提前瞬切。
+      flushFrame(60)
+      flushFrame(60)
+      const midBar = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      const expectedTargetY = chart.scales.y.getPixelForValue(80)
+      const baselineY = chart.scales.y.getPixelForValue(0)
+      expect(midBar.y).toBeGreaterThan(expectedTargetY + 10)
+      expect(midBar.y).toBeLessThan(baselineY)
+
+      // 继续推进至动画结束，平滑落到最终高度。
+      for (let i = 0; i < 6; i++) {
+        flushFrame(100)
+      }
+      const endBar = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      expect(endBar.y).toBeCloseTo(expectedTargetY, 1)
+
+      // 入场动画结束后，即使发生 < 1px 的微小尺寸变化（280.6 -> 280.8，2x DPR 下 bitmap 会被重写清空），
+      // 也不得继续取消 update('resize')，必须重新绘制画布避免空白。
+      const drawSpy = vi.spyOn(chart, 'draw')
+      hostHeight = 280.8
+      syncHostBox()
+      chart.resize(400, 280.8)
+      expect(chart.height).toBeCloseTo(280.8, 1)
+      expect(drawSpy).toHaveBeenCalledTimes(1)
+
+      // 后续真实的窗口缩放（高度变化 >= 1px）仍正常响应。
+      hostHeight = 320.6
+      syncHostBox()
+      chart.resize(400, 320.6)
+      expect(chart.height).toBeCloseTo(320.6, 1)
+
+      // 保持小数高度（320.6，2x DPR）不变，再次切换 animationKey + data 时，
+      // 动画中途若再触发一次同尺寸 resize，也应继续平滑插值而非跳变到终态。
+      rerender(<InsightsBar data={baseData} animationKey="day:requests:t2" visualKey="value:linear:en" />)
+      chart.data.datasets[0].data = [40]
+      chart.update(undefined)
+      for (const cb of resizeObservers) {
+        cb(
+          [{ contentRect: { width: 400, height: 320.6 } } as ResizeObserverEntry],
+          {} as ResizeObserver,
+        )
+      }
+      flushFrame(60)
+      flushFrame(60)
+      const secondMidBar = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      const secondTargetY = chart.scales.y.getPixelForValue(40)
+      const secondBaselineY = chart.scales.y.getPixelForValue(0)
+      expect(secondMidBar.y).toBeGreaterThan(secondTargetY + 10)
+      expect(secondMidBar.y).toBeLessThan(secondBaselineY)
+      for (let i = 0; i < 6; i++) {
+        flushFrame(100)
+      }
+      expect((chart.getDatasetMeta(0).data[0] as unknown as BarElement).y).toBeCloseTo(secondTargetY, 1)
+    } finally {
+      chart.destroy()
+    }
+  })
+
+  it('does not freeze an active animation when only animationKey changes with unchanged container size', () => {
+    ensureInsightsChartsRegistered()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-02T00:00:00.000Z'))
+
+    let rafSeq = 0
+    const rafQueue = new Map<number, FrameRequestCallback>()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = ++rafSeq
+      rafQueue.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      rafQueue.delete(id)
+    })
+
+    const flushFrame = (advanceMs: number) => {
+      vi.advanceTimersByTime(advanceMs)
+      const pending = Array.from(rafQueue.entries())
+      rafQueue.clear()
+      for (const [, cb] of pending) {
+        cb(Date.now())
+      }
+    }
+
+    const stableData = { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [60] }] }
+    const stableOptions: ChartOptions<'bar'> = { scales: { y: { type: 'linear', min: 0, max: 100 } } }
+    const { container, rerender } = render(
+      <InsightsBar data={stableData} options={stableOptions} animationKey="day:tokens:t1" visualKey="value:linear:en" />,
+    )
+    const lifecycleCall = captured.calls.at(-1)!
+    const lifecyclePlugin = lifecycleCall.plugins[0] as Plugin<'bar'>
+
+    const host = document.createElement('div')
+    Object.defineProperty(host, 'clientWidth', { value: 400, configurable: true })
+    Object.defineProperty(host, 'clientHeight', { value: 240, configurable: true })
+    host.getBoundingClientRect = () => ({
+      width: 400,
+      height: 240,
+      top: 0,
+      left: 0,
+      right: 400,
+      bottom: 240,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    const canvas = createStubCanvas()
+    host.appendChild(canvas)
+    container.appendChild(host)
+
+    const chart = new ChartJS(canvas, {
+      type: 'bar',
+      data: { labels: ['12-01'], datasets: [{ label: 'model-alpha', data: [60] }] },
+      options: {
+        ...(lifecycleCall.options as ChartOptions<'bar'>),
+        responsive: false,
+        maintainAspectRatio: false,
+      },
+      plugins: [lifecyclePlugin],
+    })
+
+    try {
+      // 入场动画运行到一半时，仅更新 animationKey（data、options 与容器尺寸均不变）。
+      flushFrame(120)
+      const midBar = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      const expectedTargetY = chart.scales.y.getPixelForValue(60)
+      expect(midBar.y).toBeGreaterThan(expectedTargetY + 10)
+
+      const stopSpy = vi.spyOn(chart, 'stop')
+      rerender(
+        <InsightsBar data={stableData} options={stableOptions} animationKey="day:cost:t1" visualKey="value:linear:en" />,
+      )
+      expect(stopSpy).not.toHaveBeenCalled()
+
+      // 未被误停的动画继续顺利走完到目标值。
+      for (let i = 0; i < 6; i++) {
+        flushFrame(100)
+      }
+      const endBar = chart.getDatasetMeta(0).data[0] as unknown as BarElement
+      expect(endBar.y).toBeCloseTo(expectedTargetY, 1)
+    } finally {
+      chart.destroy()
+    }
+  })
+
+  it('keeps DonutChart stage geometry invariant across metrics while adapting long cost center values', () => {
+    const slices: ShareSlice[] = [
+      {
+        key: 'model-alpha',
+        label: 'model-alpha',
+        color: '#7c3aed',
+        isOther: false,
+        rawValue: '1234567.89',
+        numericValue: 1234567.89,
+        sharePercent: 100,
+      },
+    ]
+
+    const cases = [
+      { rankBy: 'tokens' as const, centerValue: '1.00 M', size: 'default', wbrCount: 0 },
+      { rankBy: 'requests' as const, centerValue: '999.99 K', size: 'default', wbrCount: 0 },
+      { rankBy: 'cost' as const, centerValue: '$1,234.56', size: 'default', wbrCount: 1 },
+      { rankBy: 'cost' as const, centerValue: '$12,345.67', size: 'compact', wbrCount: 1 },
+      { rankBy: 'cost' as const, centerValue: '$1,234,567.89', size: 'tight', wbrCount: 2 },
+      { rankBy: 'cost' as const, centerValue: '$12,345,678.90', size: 'dense', wbrCount: 2 },
+      { rankBy: 'cost' as const, centerValue: '$1,234,567,890.12', size: 'dense', wbrCount: 3 },
+    ]
+
+    const { container, rerender } = render(
+      <DonutChart
+        slices={slices}
+        rankBy={cases[0].rankBy}
+        centerLabel="Total tokens"
+        centerValue={cases[0].centerValue}
+        animationKey="day:tokens:t1"
+        visualKey="en"
+        ariaLabel="Period share"
+      />,
+    )
+
+    for (const tc of cases) {
+      rerender(
+        <DonutChart
+          slices={slices}
+          rankBy={tc.rankBy}
+          centerLabel="Estimated cost"
+          centerValue={tc.centerValue}
+          animationKey={`day:${tc.rankBy}:${tc.centerValue}`}
+          visualKey="en"
+          ariaLabel="Period share"
+        />,
+      )
+      const stage = container.querySelector('.insights-donut-stage') as HTMLElement
+      const valueEl = container.querySelector('.insights-donut-center-value') as HTMLElement
+      expect(stage).toHaveAttribute('data-metric', tc.rankBy)
+      expect(valueEl).toHaveAttribute('data-value-size', tc.size)
+      expect(valueEl).toHaveTextContent(tc.centerValue)
+      expect(valueEl.querySelectorAll('wbr')).toHaveLength(tc.wbrCount)
+    }
+
+    // 确认样式表不再针对 data-metric="cost" 改写环形图舞台高度、宽度或中心定位。
+    expect(insightsCss).not.toMatch(/\.insights-donut-stage\[data-metric="cost"\]/)
   })
 
   it('does not update a destroyed chart when the dialog closes immediately after a resize', () => {
