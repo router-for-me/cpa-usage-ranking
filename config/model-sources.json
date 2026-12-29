@@ -3,15 +3,15 @@
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
-      "sha256": "1a0714cb55c30dd564e57b2000c138540820d075596a98a92bfff63fff5899f4"
+      "sha256": "4797150656d9459436a2da0263f650471269e855cac4c4eac77ceb7f95dd3c8a"
     },
     {
       "url": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-      "sha256": "40c0063ec513c364855f88d8c7292bd4c17f0bb8796fa14740c9144ea1dd1047"
+      "sha256": "9ad832f77e94c63de6b776f927f04277b23ea3cb7873d8d0f954b9defd2432af"
     },
     {
       "url": "https://openrouter.ai/api/v1/models",
-      "sha256": "6004f602fd39996dce467a2ba6d54e3bdca2ba2d04eedee00e61bc6a407db69f"
+      "sha256": "92ede0192007f366373b59ac149e1958ce2e40b4bc9982d3dbc6e2db46a7ae44"
     }
   ],
   "price_policy": "Always use official first-party vendor standard list USD prices (current or historical official publication when retired on first-party API; never substitute third-party reseller rates or temporary promotional discounts). When cache_write has multiple TTL durations (e.g., 5m vs 1h, 30m vs 12h), select the shorter TTL. Use models.dev or LiteLLM USD reference rates only when the vendor has not published a standard USD pay-as-you-go token price; null means unknown.",
@@ -31,31 +31,34 @@
     "2026-12-19: add gemini-helium (Google Gemini Helium, released 2026-12-18) using the official first-party model ID gemini-helium (Google dropped the '4' prefix used by sibling Gemini 4 models) with cross-channel alias gemini-4-helium (LiteLLM / nano-gpt), pre-GA alias gemini-4-helium-eap (LiteLLM), and all five official thinking-level aliases (minimal, low, medium, high, xhigh). Standard/Flex/Priority list USD rates match Gemini 4 Hydrogen across the unified 1M-token context window: $1.50/$7.50/$0.075 (default), $0.75/$3.75/$0.0375 (flex), and $2.70/$13.50/$0.135 (priority) per 1M tokens, with cache_write null because implicit caching has no separate write fee today (planned 1.25x Gemini 4 cache write pricing takes effect 2027-01-12). Gemini API pricing, Google Cloud Model Garden pricing, models.dev, LiteLLM, and OpenRouter agree on the rates. No other shipped model was re-priced or re-aliased in this change.",
     "2026-12-22: add claude-opus-5-6 (Claude Opus 5.6) and claude-sonnet-5-6 (Claude Sonnet 5.6), both released 2026-12-21, at official first-party Anthropic standard list USD rates across the 1M-token context window: $4 input / $20 output / $0.20 cached input (0.05x) / $5 cache write (5m TTL) per 1M tokens for claude-opus-5-6, and $2 input / $10 output / $0.10 cached input (0.05x) / $2.50 cache write (5m TTL) per 1M tokens for claude-sonnet-5-6 (matching the claude-opus-5-5 and claude-sonnet-5-5 rate cards). Include cross-channel dot-notation aliases (claude-opus-5.6, claude-sonnet-5.6) and Amazon Bedrock aliases (anthropic.* and global.anthropic.*). Anthropic pricing docs, models.dev, and OpenRouter agree on the rates; LiteLLM has no 5.6 entries yet. No other shipped model was re-priced or re-aliased in this change.",
     "2026-12-22: add kimi-k3.2-flash (Moonshot AI Kimi K3.2 Flash, released 2026-12-22) at official first-party Moonshot AI standard list USD rates across the 1M-token context window: $0.30 input / $1.20 output / $0.006 cached input / $0.30 cache write (5m TTL; 1h TTL is $0.60) per 1M tokens, published on platform.kimi.ai/docs/pricing/chat and www.kimi.ai/blog/kimi-k3-2-flash. Include title-case alias Kimi-K3.2-Flash, cross-channel hyphen alias kimi-k3-2-flash, and Kimi Code plan alias k3.2-flash (models.dev kimi-code-plan-global / kimi-code-plan-cn); subscription-included $0 rates on Kimi For Coding stay excluded per the catalog price policy. LiteLLM and OpenRouter have no kimi-k3.2-flash entries yet. No other shipped model was re-priced or re-aliased in this change.",
-    "2026-12-29: correct the hy4-flash official Tencent Cloud TokenHub standard list USD rate from $0.14/$0.562/$0.006 to $0.07/$0.281/$0.003 per 1M tokens (excluding 50% limited-time discount through Dec 31, 2026). Keep all other existing rates unchanged."
+    "2026-12-29: correct the hy4-flash official Tencent Cloud TokenHub standard list USD rate from $0.14/$0.562/$0.006 to $0.07/$0.281/$0.003 per 1M tokens (excluding 50% limited-time discount through Dec 31, 2026). Keep all other existing rates unchanged.",
+    "2026-12-29: add 11 standard models (composer-2.5, gemma-4-26b-a4b-it, gemma-4-31b-it, gpt-oss-20b, grok-composer-2.5-fast, hy4.1-flash, inkling-2-small, mistral-5-flash, muse-glimmer-1.5-30b, nemotron-3-ultra-550b-a55b, nemotron-3.5-super-vl-120b-a12b) with official first-party standard USD rates where published and models.dev USD reference rates for open-weight models without paid first-party token pricing. Add 24 aliases (4 on new models and 20 across 12 existing models). Keep all existing rates unchanged."
   ],
   "counts": {
-    "models": 163,
-    "aliases": 463,
-    "models_with_official_prices": 157,
-    "models_with_reference_fallback_prices": 6,
+    "models": 174,
+    "aliases": 487,
+    "models_with_official_prices": 163,
+    "models_with_reference_fallback_prices": 11,
     "models_with_all_prices_unknown": 0,
-    "non_null_price_fields": 762,
+    "non_null_price_fields": 794,
     "groups": {
       "anthropic": 17,
       "cohere": 1,
       "deepseek": 3,
       "doubao": 9,
       "glm": 11,
-      "google": 23,
-      "hunyuan": 2,
+      "google": 25,
+      "hunyuan": 3,
       "kimi": 8,
-      "meta": 6,
+      "meta": 7,
       "minimax": 6,
-      "mistral": 8,
-      "openai": 28,
+      "mistral": 9,
+      "nvidia": 2,
+      "openai": 29,
       "qwen": 28,
       "stepfun": 3,
-      "xai": 8,
+      "thinkingmachines": 1,
+      "xai": 10,
       "xiaomi": 2
     }
   },
@@ -753,6 +756,36 @@
         }
       }
     },
+    "composer-2.5": {
+      "price_source_key": "official:https://docs.grok.com/build/agents-window/models-and-pricing",
+      "source_keys": [
+        "composer-2.5"
+      ],
+      "official_url": "https://docs.grok.com/build/agents-window/models-and-pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://docs.grok.com/build/agents-window/models/cursor-composer-2-5",
+        "https://docs.grok.com/build/agents-window/models-and-pricing"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.5",
+          "output": "2.5",
+          "cache_read": "0.2",
+          "cache_write": null
+        }
+      },
+      "detail": "Official SpaceXSI / xAI Grok Build standard USD rate for Composer 2.5.",
+      "source_group": "xai",
+      "accepted_prices": {
+        "default": {
+          "input": "0.5",
+          "output": "2.5",
+          "cache_read": "0.2",
+          "cache_write": null
+        }
+      }
+    },
     "deepseek-v3.2": {
       "price_source_key": "official:https://api-docs.deepseek.com/news/news251201",
       "source_keys": [
@@ -797,12 +830,14 @@
         "deepseek-v4-pro-0813",
         "deepseek-v4-pro-ga-260813",
         "deepseek-v4-pro-260425",
-        "deepseek-pro-latest"
+        "deepseek-pro-latest",
+        "cn:deepseek-v4-pro"
       ],
       "official_url": "https://api-docs.deepseek.com/quick_start/pricing",
       "reference_url": null,
       "official_id_urls": [
-        "https://api-docs.deepseek.com/quick_start/pricing"
+        "https://api-docs.deepseek.com/quick_start/pricing",
+        "https://github.com/misakano7545/workbuddy2api-panel/blob/main/README.md"
       ],
       "source_prices": {
         "default": {
@@ -854,7 +889,12 @@
         "deepseek-v4.1-flash-1017-abliterated",
         "deepseek-v4.1-flash-uncensored",
         "deepseek-v4.1-flash-1017-uncensored",
-        "deepseek-v4.1-flash-1214-uncensored"
+        "deepseek-v4.1-flash-1214-uncensored",
+        "deepseek-v4-1-flash-uncensored",
+        "deepseek-v4.1-flash-1214-fast",
+        "deepseek-v4.1-flash-fast",
+        "deepseek-v4p1-flash-1214",
+        "deepseek-v4p1-flash-1214-flex"
       ],
       "official_url": "https://api-docs.deepseek.com/quick_start/pricing",
       "reference_url": null,
@@ -870,7 +910,10 @@
         "https://huggingface.co/mrfakename/DeepSeek-V4.1-Flash-1017-abliterated",
         "https://unlid.ai/models/deepseek-v4.1-flash-uncensored?lang=en",
         "https://huggingface.co/OpenUncensored/DeepSeek-V4.1-Flash-1017-Uncensored",
-        "https://huggingface.co/OpenUncensored/DeepSeek-V4.1-Flash-1214-Uncensored"
+        "https://huggingface.co/OpenUncensored/DeepSeek-V4.1-Flash-1214-Uncensored",
+        "https://api.venice.ai/api/v1/models",
+        "https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214",
+        "https://models.dev/api.json"
       ],
       "source_prices": {
         "default": {
@@ -1289,12 +1332,15 @@
     "gemini-2.5-flash-image": {
       "price_source_key": "official:https://aistudio.google.com/docs/pricing#gemini-2.5-flash-image",
       "source_keys": [
-        "gemini-2.5-flash-image"
+        "gemini-2.5-flash-image",
+        "nano-banana"
       ],
       "official_url": "https://aistudio.google.com/docs/pricing#gemini-2.5-flash-image",
       "reference_url": null,
       "official_id_urls": [
-        "https://aistudio.google.com/docs/models/gemini-2.5-flash-image"
+        "https://aistudio.google.com/docs/models/gemini-2.5-flash-image",
+        "https://aistudio.google.com/docs/pricing#gemini-2.5-flash-image",
+        "https://models.dev/api.json"
       ],
       "source_prices": {
         "default": {
@@ -2405,6 +2451,67 @@
         }
       }
     },
+    "gemma-4-26b-a4b-it": {
+      "price_source_key": "official:https://cloud.google.com/model-garden/pricing",
+      "source_keys": [
+        "gemma-4-26b-a4b-it"
+      ],
+      "official_url": "https://cloud.google.com/model-garden/pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://cloud.google.com/model-garden/pricing",
+        "https://huggingface.co/google/gemma-4-26B-A4B-it"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.15",
+          "output": "0.6",
+          "cache_read": "0.015",
+          "cache_write": null
+        }
+      },
+      "detail": "Official Google Cloud Vertex AI Model Garden standard pay-as-you-go USD rate for Gemma 4 26B A4B IT (excluding committed-use discounts).",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "0.15",
+          "output": "0.6",
+          "cache_read": "0.015",
+          "cache_write": null
+        }
+      }
+    },
+    "gemma-4-31b-it": {
+      "price_source_key": "models.dev:https://models.dev/api.json",
+      "source_keys": [
+        "gemma-4-31b-it"
+      ],
+      "official_url": null,
+      "reference_url": "https://models.dev/api.json",
+      "official_id_urls": [
+        "https://huggingface.co/google/gemma-4-31B-it",
+        "https://aistudio.google.com/docs/pricing#gemma-4",
+        "https://aws.amazon.com/bedrock/pricing/"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.14",
+          "output": "0.4",
+          "cache_read": null,
+          "cache_write": null
+        }
+      },
+      "detail": "Google does not publish a paid first-party USD token rate for Gemma 4 31B IT (AI Studio is free-tier only and Vertex Model Garden omits 31B). Use the AWS Bedrock / Vercel USD reference rate from models.dev.",
+      "source_group": "google",
+      "accepted_prices": {
+        "default": {
+          "input": "0.14",
+          "output": "0.4",
+          "cache_read": null,
+          "cache_write": null
+        }
+      }
+    },
     "glm-4.7": {
       "price_source_key": "official:https://docs.z.ai/guides/overview/pricing",
       "source_keys": [
@@ -2631,12 +2738,17 @@
         "GLM-5.3-Flash",
         "glm-5-3-flash",
         "zai-glm-5-3-flash",
-        "glm-5-3-flash-260828"
+        "glm-5-3-flash-260828",
+        "glm-5.3-flash-free",
+        "glm-5p3-flash"
       ],
       "official_url": "https://docs.z.ai/guides/overview/pricing",
       "reference_url": null,
       "official_id_urls": [
-        "https://docs.z.ai/guides/overview/pricing"
+        "https://docs.z.ai/guides/overview/pricing",
+        "https://opencode.ai/docs/console/models/",
+        "https://fireworks.ai/models/fireworks/glm-5p3-flash",
+        "https://models.dev/api.json"
       ],
       "source_prices": {
         "default": {
@@ -3907,14 +4019,16 @@
     "gpt-oss-120b": {
       "price_source_key": "models.dev:https://models.dev/api.json",
       "source_keys": [
-        "gpt-oss-120b"
+        "gpt-oss-120b",
+        "openai-gpt-oss-120b"
       ],
       "official_url": null,
       "reference_url": "https://models.dev/api.json",
       "official_id_urls": [
         "https://developers.openai.com/api/docs/models/gpt-oss-120b",
         "https://help.openai.com/en/articles/11870455-openai-open-weight-models-gpt-oss",
-        "https://console.groq.com/docs/model/openai/gpt-oss-120b"
+        "https://console.groq.com/docs/model/openai/gpt-oss-120b",
+        "https://models.dev/api.json"
       ],
       "source_prices": {
         "default": {
@@ -3931,6 +4045,37 @@
           "input": "0.33",
           "output": "0.71",
           "cache_read": "0.17",
+          "cache_write": null
+        }
+      }
+    },
+    "gpt-oss-20b": {
+      "price_source_key": "models.dev:https://models.dev/api.json",
+      "source_keys": [
+        "gpt-oss-20b"
+      ],
+      "official_url": null,
+      "reference_url": "https://models.dev/api.json",
+      "official_id_urls": [
+        "https://huggingface.co/openai/gpt-oss-20b",
+        "https://help.openai.com/en/articles/11870455-openai-open-weight-models-gpt-oss",
+        "https://console.groq.com/docs/models"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.17",
+          "output": "0.36",
+          "cache_read": "0.09",
+          "cache_write": null
+        }
+      },
+      "detail": "OpenAI does not serve this open-weight model through its API. Use the Groq openai/gpt-oss-20b USD rates from models.dev, matching gpt-oss-120b.",
+      "source_group": "openai",
+      "accepted_prices": {
+        "default": {
+          "input": "0.17",
+          "output": "0.36",
+          "cache_read": "0.09",
           "cache_write": null
         }
       }
@@ -4278,6 +4423,36 @@
         }
       }
     },
+    "grok-composer-2.5-fast": {
+      "price_source_key": "official:https://docs.grok.com/build/agents-window/models-and-pricing",
+      "source_keys": [
+        "grok-composer-2.5-fast"
+      ],
+      "official_url": "https://docs.grok.com/build/agents-window/models-and-pricing",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://docs.grok.com/build/agents-window/models-and-pricing",
+        "https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/registry/models/models.json"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "3",
+          "output": "15",
+          "cache_read": "0.5",
+          "cache_write": null
+        }
+      },
+      "detail": "Official SpaceXSI / xAI Grok Build standard USD rate for Composer 2.5 (Fast).",
+      "source_group": "xai",
+      "accepted_prices": {
+        "default": {
+          "input": "3",
+          "output": "15",
+          "cache_read": "0.5",
+          "cache_write": null
+        }
+      }
+    },
     "hy4": {
       "price_source_key": "official:https://www.tencentcloud.com/document/product/1300/78937",
       "source_keys": [
@@ -4340,6 +4515,67 @@
           "input": "0.07",
           "output": "0.281",
           "cache_read": "0.003",
+          "cache_write": null
+        }
+      }
+    },
+    "hy4.1-flash": {
+      "price_source_key": "official:https://www.tencentcloud.com/document/product/1300/78937",
+      "source_keys": [
+        "hy4.1-flash"
+      ],
+      "official_url": "https://www.tencentcloud.com/document/product/1300/78937",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://www.tencentcloud.com/document/product/1300/78937",
+        "https://huggingface.co/tencent/Hy4.1-flash"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.07",
+          "output": "0.281",
+          "cache_read": "0.003",
+          "cache_write": null
+        }
+      },
+      "detail": "Official Tencent Cloud TokenHub standard list USD rate for Hy4.1 flash (excluding 50% limited-time discount through Dec 31, 2026).",
+      "source_group": "hunyuan",
+      "accepted_prices": {
+        "default": {
+          "input": "0.07",
+          "output": "0.281",
+          "cache_read": "0.003",
+          "cache_write": null
+        }
+      }
+    },
+    "inkling-2-small": {
+      "price_source_key": "official:https://thinkingmachines.ai/tinker/pricing/#model-thinkingmachines-inkling-2-small",
+      "source_keys": [
+        "inkling-2-small"
+      ],
+      "official_url": "https://thinkingmachines.ai/tinker/pricing/#model-thinkingmachines-inkling-2-small",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://thinkingmachines.ai/tinker/pricing/#model-thinkingmachines-inkling-2-small",
+        "https://thinkingmachines.ai/model-card/inkling-2-small/",
+        "https://huggingface.co/thinkingmachines/Inkling-2-Small"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1",
+          "cache_read": "0.03",
+          "cache_write": null
+        }
+      },
+      "detail": "Official Thinking Machines Lab Tinker first-party standard USD rate for Inkling 2 Small.",
+      "source_group": "thinkingmachines",
+      "accepted_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1",
+          "cache_read": "0.03",
           "cache_write": null
         }
       }
@@ -4577,7 +4813,8 @@
         "kimi-k3.2-flash",
         "Kimi-K3.2-Flash",
         "kimi-k3-2-flash",
-        "k3.2-flash"
+        "k3.2-flash",
+        "cn:kimi-k3.2-flash"
       ],
       "official_url": "https://platform.kimi.ai/docs/pricing/chat",
       "reference_url": null,
@@ -4585,7 +4822,8 @@
         "https://platform.kimi.ai/docs/pricing/chat",
         "https://www.kimi.ai/blog/kimi-k3-2-flash",
         "https://models.dev/models/moonshotai/kimi-k3.2-flash/",
-        "https://models.dev/api.json"
+        "https://models.dev/api.json",
+        "https://github.com/misakano7545/workbuddy2api-panel/issues/438"
       ],
       "source_prices": {
         "default": {
@@ -4714,12 +4952,15 @@
       "price_source_key": "official:https://platform.minimax.io/docs/pricing/overview",
       "source_keys": [
         "MiniMax-M3.1-Flash",
-        "minimax-m3.1-flash"
+        "minimax-m3.1-flash",
+        "minimax-m3-1-flash"
       ],
       "official_url": "https://platform.minimax.io/docs/pricing/overview",
       "reference_url": null,
       "official_id_urls": [
-        "https://platform.minimax.io/docs/pricing/overview"
+        "https://platform.minimax.io/docs/pricing/overview",
+        "https://api.venice.ai/api/v1/models",
+        "https://models.dev/api.json"
       ],
       "source_prices": {
         "default": {
@@ -4962,6 +5203,37 @@
         }
       }
     },
+    "mistral-5-flash": {
+      "price_source_key": "official:https://docs.mistral.ai/models/mistral-5-flash",
+      "source_keys": [
+        "mistral-5-flash",
+        "mistral-5-0-flash"
+      ],
+      "official_url": "https://docs.mistral.ai/models/mistral-5-flash",
+      "reference_url": null,
+      "official_id_urls": [
+        "https://docs.mistral.ai/models/mistral-5-flash",
+        "https://mistral.ai/news/mistral-5/"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.21",
+          "output": "0.6",
+          "cache_read": "0.025",
+          "cache_write": null
+        }
+      },
+      "detail": "Official Mistral AI standard list USD rate for Mistral 5 Flash (also exposed as mistral-5-0-flash).",
+      "source_group": "mistral",
+      "accepted_prices": {
+        "default": {
+          "input": "0.21",
+          "output": "0.6",
+          "cache_read": "0.025",
+          "cache_write": null
+        }
+      }
+    },
     "mistral-large-4": {
       "price_source_key": "official:https://docs.mistral.ai/getting-started/models",
       "source_keys": [
@@ -5000,13 +5272,17 @@
         "mistral-medium-3-5",
         "mistral-medium-3-5-26-04",
         "mistral-medium-2604",
-        "mistral-medium-latest"
+        "mistral-medium-latest",
+        "magistral-medium-latest",
+        "mistral-medium",
+        "mistral-vibe-cli-latest"
       ],
       "official_url": "https://docs.mistral.ai/getting-started/models",
       "reference_url": null,
       "official_id_urls": [
         "https://docs.mistral.ai/getting-started/models",
-        "https://models.dev/api.json"
+        "https://models.dev/api.json",
+        "https://github.com/mistralai/mistral-vibe/blob/main/vibe/core/config/_retired_medium_3_5.py"
       ],
       "source_prices": {
         "default": {
@@ -5034,13 +5310,15 @@
         "mistral-small-4-0",
         "mistral-small-4-0-26-03",
         "mistral-small-2603",
-        "mistral-small-latest"
+        "mistral-small-latest",
+        "mistral-vibe-cli-fast"
       ],
       "official_url": "https://docs.mistral.ai/getting-started/models",
       "reference_url": null,
       "official_id_urls": [
         "https://docs.mistral.ai/getting-started/models",
-        "https://models.dev/api.json"
+        "https://models.dev/api.json",
+        "https://github.com/mistralai/mistral-vibe/blob/main/tests/core/llm/test_model_probe.py"
       ],
       "source_prices": {
         "default": {
@@ -5124,6 +5402,36 @@
         }
       }
     },
+    "muse-glimmer-1.5-30b": {
+      "price_source_key": "models.dev:https://models.dev/api.json",
+      "source_keys": [
+        "muse-glimmer-1.5-30b"
+      ],
+      "official_url": null,
+      "reference_url": "https://models.dev/api.json",
+      "official_id_urls": [
+        "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B",
+        "https://openrouter.ai/api/v1/models"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1.2",
+          "cache_read": "0.04",
+          "cache_write": null
+        }
+      },
+      "detail": "Meta does not publish a first-party pay-as-you-go USD rate for open-weight Muse-Glimmer-1.5-30B. Use the OpenRouter / DeepInfra / Vercel consensus USD rate from models.dev.",
+      "source_group": "meta",
+      "accepted_prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1.2",
+          "cache_read": "0.04",
+          "cache_write": null
+        }
+      }
+    },
     "muse-spark-1.1": {
       "price_source_key": "official:https://dev.meta.ai/docs/pricing-rate-limits",
       "source_keys": [
@@ -5188,12 +5496,15 @@
       "price_source_key": "official:https://dev.meta.ai/docs/pricing-rate-limits",
       "source_keys": [
         "muse-spark-1.3",
-        "muse-spark-1-3"
+        "muse-spark-1-3",
+        "muse-spark-1.3-contributor"
       ],
       "official_url": "https://dev.meta.ai/docs/pricing-rate-limits",
       "reference_url": null,
       "official_id_urls": [
-        "https://dev.meta.ai/docs/models"
+        "https://dev.meta.ai/docs/models",
+        "https://dev.meta.ai/docs/pricing-rate-limits",
+        "https://models.dev/api.json"
       ],
       "source_prices": {
         "default": {
@@ -5243,6 +5554,71 @@
           "input": "4",
           "output": "20",
           "cache_read": "0.2",
+          "cache_write": null
+        }
+      }
+    },
+    "nemotron-3-ultra-550b-a55b": {
+      "price_source_key": "models.dev:https://models.dev/api.json",
+      "source_keys": [
+        "nemotron-3-ultra-550b-a55b"
+      ],
+      "official_url": null,
+      "reference_url": "https://models.dev/api.json",
+      "official_id_urls": [
+        "https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+        "https://models.dev/api.json"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.5",
+          "output": "2.2",
+          "cache_read": "0.1",
+          "cache_write": null
+        }
+      },
+      "detail": "NVIDIA NIM does not publish a standard USD pay-as-you-go rate. Use the DeepInfra / Hyperbolic / LLMGateway standard serverless consensus USD rate from models.dev (excluding Fireworks spot pricing).",
+      "source_group": "nvidia",
+      "accepted_prices": {
+        "default": {
+          "input": "0.5",
+          "output": "2.2",
+          "cache_read": "0.1",
+          "cache_write": null
+        }
+      }
+    },
+    "nemotron-3.5-super-vl-120b-a12b": {
+      "price_source_key": "models.dev:https://models.dev/api.json",
+      "source_keys": [
+        "nemotron-3.5-super-vl-120b-a12b",
+        "nemotron-3.5-super-vl-free",
+        "nemotron-3.5-super-vl",
+        "nvidia-nemotron-3-5-super-vl-120b-a12b"
+      ],
+      "official_url": null,
+      "reference_url": "https://models.dev/api.json",
+      "official_id_urls": [
+        "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+        "https://openrouter.ai/api/v1/models",
+        "https://api.venice.ai/api/v1/models",
+        "https://opencode.ai/docs/console/models/"
+      ],
+      "source_prices": {
+        "default": {
+          "input": "0.15",
+          "output": "0.47",
+          "cache_read": "0.02",
+          "cache_write": null
+        }
+      },
+      "detail": "NVIDIA NIM does not publish a standard USD pay-as-you-go rate. Use the OpenRouter / CoreWeave / W&B standard serverless consensus USD rate from models.dev.",
+      "source_group": "nvidia",
+      "accepted_prices": {
+        "default": {
+          "input": "0.15",
+          "output": "0.47",
+          "cache_read": "0.02",
           "cache_write": null
         }
       }
@@ -5904,12 +6280,14 @@
       "price_source_key": "official:https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen3-8-27b",
       "source_keys": [
         "qwen3.8-27b",
-        "Qwen3.8-27B"
+        "Qwen3.8-27B",
+        "qwen-3.8-27b"
       ],
       "official_url": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen3-8-27b",
       "reference_url": null,
       "official_id_urls": [
-        "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+        "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+        "https://inference-docs.cerebras.ai/models/qwen-3.8-27b"
       ],
       "source_prices": {
         "default": {
@@ -6059,13 +6437,17 @@
       "source_keys": [
         "qwen4-35b-a3b",
         "Qwen4-35B-A3B",
-        "qwen-4-35b-a3b"
+        "qwen-4-35b-a3b",
+        "qwen4-35b-a3b-gguf",
+        "qwen4-35b-a3b-nvfp4"
       ],
       "official_url": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen4-35b-a3b",
       "reference_url": null,
       "official_id_urls": [
         "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-        "https://huggingface.co/Qwen/Qwen4-35B-A3B"
+        "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF",
+        "https://huggingface.co/nvidia/Qwen4-35B-A3B-NVFP4"
       ],
       "source_prices": {
         "default": {
