@@ -331,6 +331,17 @@
       }
     },
     {
+      "model_name": "composer-2.5",
+      "prices": {
+        "default": {
+          "input": "0.5",
+          "output": "2.5",
+          "cache_read": "0.2",
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "deepseek-v3.2",
       "alias": [
         "DeepSeek-V3.2",
@@ -356,7 +367,8 @@
         "deepseek-v4-pro-0813",
         "deepseek-v4-pro-ga-260813",
         "deepseek-v4-pro-260425",
-        "deepseek-pro-latest"
+        "deepseek-pro-latest",
+        "cn:deepseek-v4-pro"
       ],
       "prices": {
         "default": {
@@ -397,7 +409,12 @@
         "deepseek-v4.1-flash-1017-abliterated",
         "deepseek-v4.1-flash-uncensored",
         "deepseek-v4.1-flash-1017-uncensored",
-        "deepseek-v4.1-flash-1214-uncensored"
+        "deepseek-v4.1-flash-1214-uncensored",
+        "deepseek-v4-1-flash-uncensored",
+        "deepseek-v4.1-flash-1214-fast",
+        "deepseek-v4.1-flash-fast",
+        "deepseek-v4p1-flash-1214",
+        "deepseek-v4p1-flash-1214-flex"
       ],
       "prices": {
         "default": {
@@ -607,6 +624,9 @@
     },
     {
       "model_name": "gemini-2.5-flash-image",
+      "alias": [
+        "nano-banana"
+      ],
       "prices": {
         "default": {
           "input": "0.3",
@@ -1158,6 +1178,28 @@
       }
     },
     {
+      "model_name": "gemma-4-26b-a4b-it",
+      "prices": {
+        "default": {
+          "input": "0.15",
+          "output": "0.6",
+          "cache_read": "0.015",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gemma-4-31b-it",
+      "prices": {
+        "default": {
+          "input": "0.14",
+          "output": "0.4",
+          "cache_read": null,
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "glm-4.7",
       "alias": [
         "GLM-4.7",
@@ -1270,7 +1312,9 @@
         "GLM-5.3-Flash",
         "glm-5-3-flash",
         "zai-glm-5-3-flash",
-        "glm-5-3-flash-260828"
+        "glm-5-3-flash-260828",
+        "glm-5.3-flash-free",
+        "glm-5p3-flash"
       ],
       "prices": {
         "default": {
@@ -1870,11 +1914,25 @@
     },
     {
       "model_name": "gpt-oss-120b",
+      "alias": [
+        "openai-gpt-oss-120b"
+      ],
       "prices": {
         "default": {
           "input": "0.33",
           "output": "0.71",
           "cache_read": "0.17",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "gpt-oss-20b",
+      "prices": {
+        "default": {
+          "input": "0.17",
+          "output": "0.36",
+          "cache_read": "0.09",
           "cache_write": null
         }
       }
@@ -2052,6 +2110,17 @@
       }
     },
     {
+      "model_name": "grok-composer-2.5-fast",
+      "prices": {
+        "default": {
+          "input": "3",
+          "output": "15",
+          "cache_read": "0.5",
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "hy4",
       "alias": [
         "Hy4",
@@ -2077,9 +2146,31 @@
       ],
       "prices": {
         "default": {
-          "input": "0.14",
-          "output": "0.562",
-          "cache_read": "0.006",
+          "input": "0.07",
+          "output": "0.281",
+          "cache_read": "0.003",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "hy4.1-flash",
+      "prices": {
+        "default": {
+          "input": "0.07",
+          "output": "0.281",
+          "cache_read": "0.003",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "inkling-2-small",
+      "prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1",
+          "cache_read": "0.03",
           "cache_write": null
         }
       }
@@ -2203,7 +2294,8 @@
       "alias": [
         "Kimi-K3.2-Flash",
         "kimi-k3-2-flash",
-        "k3.2-flash"
+        "k3.2-flash",
+        "cn:kimi-k3.2-flash"
       ],
       "prices": {
         "default": {
@@ -2265,7 +2357,8 @@
     {
       "model_name": "MiniMax-M3.1-Flash",
       "alias": [
-        "minimax-m3.1-flash"
+        "minimax-m3.1-flash",
+        "minimax-m3-1-flash"
       ],
       "prices": {
         "default": {
@@ -2378,6 +2471,20 @@
       }
     },
     {
+      "model_name": "mistral-5-flash",
+      "alias": [
+        "mistral-5-0-flash"
+      ],
+      "prices": {
+        "default": {
+          "input": "0.21",
+          "output": "0.6",
+          "cache_read": "0.025",
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "mistral-large-4",
       "alias": [
         "mistral-large-4-0",
@@ -2398,7 +2505,10 @@
         "mistral-medium-3-5",
         "mistral-medium-3-5-26-04",
         "mistral-medium-2604",
-        "mistral-medium-latest"
+        "mistral-medium-latest",
+        "magistral-medium-latest",
+        "mistral-medium",
+        "mistral-vibe-cli-latest"
       ],
       "prices": {
         "default": {
@@ -2415,7 +2525,8 @@
         "mistral-small-4-0",
         "mistral-small-4-0-26-03",
         "mistral-small-2603",
-        "mistral-small-latest"
+        "mistral-small-latest",
+        "mistral-vibe-cli-fast"
       ],
       "prices": {
         "default": {
@@ -2457,6 +2568,17 @@
       }
     },
     {
+      "model_name": "muse-glimmer-1.5-30b",
+      "prices": {
+        "default": {
+          "input": "0.3",
+          "output": "1.2",
+          "cache_read": "0.04",
+          "cache_write": null
+        }
+      }
+    },
+    {
       "model_name": "muse-spark-1.1",
       "alias": [
         "muse-spark-1-1"
@@ -2487,7 +2609,8 @@
     {
       "model_name": "muse-spark-1.3",
       "alias": [
-        "muse-spark-1-3"
+        "muse-spark-1-3",
+        "muse-spark-1.3-contributor"
       ],
       "prices": {
         "default": {
@@ -2510,6 +2633,33 @@
           "input": "4",
           "output": "20",
           "cache_read": "0.2",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "nemotron-3-ultra-550b-a55b",
+      "prices": {
+        "default": {
+          "input": "0.5",
+          "output": "2.2",
+          "cache_read": "0.1",
+          "cache_write": null
+        }
+      }
+    },
+    {
+      "model_name": "nemotron-3.5-super-vl-120b-a12b",
+      "alias": [
+        "nemotron-3.5-super-vl-free",
+        "nemotron-3.5-super-vl",
+        "nvidia-nemotron-3-5-super-vl-120b-a12b"
+      ],
+      "prices": {
+        "default": {
+          "input": "0.15",
+          "output": "0.47",
+          "cache_read": "0.02",
           "cache_write": null
         }
       }
@@ -2832,7 +2982,8 @@
     {
       "model_name": "qwen3.8-27b",
       "alias": [
-        "Qwen3.8-27B"
+        "Qwen3.8-27B",
+        "qwen-3.8-27b"
       ],
       "prices": {
         "default": {
@@ -2907,7 +3058,9 @@
       "model_name": "qwen4-35b-a3b",
       "alias": [
         "Qwen4-35B-A3B",
-        "qwen-4-35b-a3b"
+        "qwen-4-35b-a3b",
+        "qwen4-35b-a3b-gguf",
+        "qwen4-35b-a3b-nvfp4"
       ],
       "prices": {
         "default": {
