@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-22",
+  "as_of": "2026-12-29",
   "model_name_sources": [
     {
       "url": "https://models.dev/api.json",
@@ -30,7 +30,8 @@
     "2026-12-17: add Doubao Seed 2.2 Turbo, GPT-OSS 120B, ten OpenAI and Gemini image models and Gemini Transcribe 1. Use one standard output rate per image model for aggregate output tokens. Map 20 additional aliases to their base models, including documented DeepSeek V4.1 Flash community variants. Keep all existing rates unchanged.",
     "2026-12-19: add gemini-helium (Google Gemini Helium, released 2026-12-18) using the official first-party model ID gemini-helium (Google dropped the '4' prefix used by sibling Gemini 4 models) with cross-channel alias gemini-4-helium (LiteLLM / nano-gpt), pre-GA alias gemini-4-helium-eap (LiteLLM), and all five official thinking-level aliases (minimal, low, medium, high, xhigh). Standard/Flex/Priority list USD rates match Gemini 4 Hydrogen across the unified 1M-token context window: $1.50/$7.50/$0.075 (default), $0.75/$3.75/$0.0375 (flex), and $2.70/$13.50/$0.135 (priority) per 1M tokens, with cache_write null because implicit caching has no separate write fee today (planned 1.25x Gemini 4 cache write pricing takes effect 2027-01-12). Gemini API pricing, Google Cloud Model Garden pricing, models.dev, LiteLLM, and OpenRouter agree on the rates. No other shipped model was re-priced or re-aliased in this change.",
     "2026-12-22: add claude-opus-5-6 (Claude Opus 5.6) and claude-sonnet-5-6 (Claude Sonnet 5.6), both released 2026-12-21, at official first-party Anthropic standard list USD rates across the 1M-token context window: $4 input / $20 output / $0.20 cached input (0.05x) / $5 cache write (5m TTL) per 1M tokens for claude-opus-5-6, and $2 input / $10 output / $0.10 cached input (0.05x) / $2.50 cache write (5m TTL) per 1M tokens for claude-sonnet-5-6 (matching the claude-opus-5-5 and claude-sonnet-5-5 rate cards). Include cross-channel dot-notation aliases (claude-opus-5.6, claude-sonnet-5.6) and Amazon Bedrock aliases (anthropic.* and global.anthropic.*). Anthropic pricing docs, models.dev, and OpenRouter agree on the rates; LiteLLM has no 5.6 entries yet. No other shipped model was re-priced or re-aliased in this change.",
-    "2026-12-22: add kimi-k3.2-flash (Moonshot AI Kimi K3.2 Flash, released 2026-12-22) at official first-party Moonshot AI standard list USD rates across the 1M-token context window: $0.30 input / $1.20 output / $0.006 cached input / $0.30 cache write (5m TTL; 1h TTL is $0.60) per 1M tokens, published on platform.kimi.ai/docs/pricing/chat and www.kimi.ai/blog/kimi-k3-2-flash. Include title-case alias Kimi-K3.2-Flash, cross-channel hyphen alias kimi-k3-2-flash, and Kimi Code plan alias k3.2-flash (models.dev kimi-code-plan-global / kimi-code-plan-cn); subscription-included $0 rates on Kimi For Coding stay excluded per the catalog price policy. LiteLLM and OpenRouter have no kimi-k3.2-flash entries yet. No other shipped model was re-priced or re-aliased in this change."
+    "2026-12-22: add kimi-k3.2-flash (Moonshot AI Kimi K3.2 Flash, released 2026-12-22) at official first-party Moonshot AI standard list USD rates across the 1M-token context window: $0.30 input / $1.20 output / $0.006 cached input / $0.30 cache write (5m TTL; 1h TTL is $0.60) per 1M tokens, published on platform.kimi.ai/docs/pricing/chat and www.kimi.ai/blog/kimi-k3-2-flash. Include title-case alias Kimi-K3.2-Flash, cross-channel hyphen alias kimi-k3-2-flash, and Kimi Code plan alias k3.2-flash (models.dev kimi-code-plan-global / kimi-code-plan-cn); subscription-included $0 rates on Kimi For Coding stay excluded per the catalog price policy. LiteLLM and OpenRouter have no kimi-k3.2-flash entries yet. No other shipped model was re-priced or re-aliased in this change.",
+    "2026-12-29: correct the hy4-flash official Tencent Cloud TokenHub standard list USD rate from $0.14/$0.562/$0.006 to $0.07/$0.281/$0.003 per 1M tokens (excluding 50% limited-time discount through Dec 31, 2026). Keep all other existing rates unchanged."
   ],
   "counts": {
     "models": 163,
@@ -4326,19 +4327,19 @@
       ],
       "source_prices": {
         "default": {
-          "input": "0.14",
-          "output": "0.562",
-          "cache_read": "0.006",
+          "input": "0.07",
+          "output": "0.281",
+          "cache_read": "0.003",
           "cache_write": null
         }
       },
-      "detail": "Official Tencent Cloud TokenHub standard list USD rate (excluding 50% limited-time discount).",
+      "detail": "Official Tencent Cloud TokenHub standard list USD rate (excluding 50% limited-time discount through Dec 31, 2026); corrects earlier accidental doubling from $0.07/$0.281/$0.003.",
       "source_group": "hunyuan",
       "accepted_prices": {
         "default": {
-          "input": "0.14",
-          "output": "0.562",
-          "cache_read": "0.006",
+          "input": "0.07",
+          "output": "0.281",
+          "cache_read": "0.003",
           "cache_write": null
         }
       }

@@ -2077,9 +2077,9 @@
       ],
       "prices": {
         "default": {
-          "input": "0.14",
-          "output": "0.562",
-          "cache_read": "0.006",
+          "input": "0.07",
+          "output": "0.281",
+          "cache_read": "0.003",
           "cache_write": null
         }
       }
