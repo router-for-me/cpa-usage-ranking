@@ -665,3 +665,100 @@ func TestReadIncludeModelsAcrossSettledPendingAndVisibility(t *testing.T) {
 		t.Fatalf("saturated pool Public+IncludeModels err = %v, want DeadlineExceeded", err)
 	}
 }
+
+func BenchmarkReaderPublicMultiDay_2k(b *testing.B) {
+	ctx := context.Background()
+	path := filepath.Join(b.TempDir(), "bench.db")
+	db, err := storage.Open(ctx, path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = db.Close() })
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		b.Fatal(err)
+	}
+
+	tx, err := db.Writer.BeginTx(ctx, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO models(id, model_name) VALUES (1, 'alpha'), (2, 'beta')`); err != nil {
+		b.Fatal(err)
+	}
+	const seats = 2000
+	days := []string{"2026-12-28", "2026-12-29", "2026-12-30"}
+	clientStmt, err := tx.PrepareContext(ctx, `INSERT INTO clients(id, github_id, server_id, display_name, avatar_id, avatar_url, created_at_ms) VALUES (?, ?, ?, ?, 1, '', 1700000000000)`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	writerStmt, err := tx.PrepareContext(ctx, `INSERT INTO client_writers(client_id, token_hash, reporting_client) VALUES (?, ?, ?)`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	reportStmt, err := tx.PrepareContext(ctx, `INSERT INTO daily_reports(day, client_id, received_at_ms) VALUES (?, ?, 1700000000000)`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	statsStmt, err := tx.PrepareContext(ctx, `INSERT INTO daily_stats(day, client_id, model_id, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, request_count, success_count, ttft_sum_ms, ttft_samples, latency_sum_ms, latency_samples) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	tokenHash := make([]byte, 32)
+	for i := 1; i <= seats; i++ {
+		serverID := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		if _, err := clientStmt.ExecContext(ctx, i, i, serverID, fmt.Sprintf("BenchUser-%04d", i)); err != nil {
+			b.Fatal(err)
+		}
+		tokenHash[0] = byte(i >> 24)
+		tokenHash[1] = byte(i >> 16)
+		tokenHash[2] = byte(i >> 8)
+		tokenHash[3] = byte(i)
+		slug := "cpa-usage-keeper"
+		if i%3 == 0 {
+			slug = "oh-my-cpa"
+		}
+		if _, err := writerStmt.ExecContext(ctx, i, tokenHash, slug); err != nil {
+			b.Fatal(err)
+		}
+		for _, day := range days {
+			if _, err := reportStmt.ExecContext(ctx, day, i); err != nil {
+				b.Fatal(err)
+			}
+			tok := int64(1000 + i*10)
+			if _, err := statsStmt.ExecContext(ctx, day, i, 0, tok*2, tok, tok, tok/4, 20, 19, 2000.0, 20, 6000.0, 20); err != nil {
+				b.Fatal(err)
+			}
+			if _, err := statsStmt.ExecContext(ctx, day, i, 1, tok, tok/2, tok/2, tok/8, 10, 10, 1000.0, 10, 3000.0, 10); err != nil {
+				b.Fatal(err)
+			}
+			if _, err := statsStmt.ExecContext(ctx, day, i, 2, tok, tok/2, tok/2, tok/8, 10, 9, 1000.0, 10, 3000.0, 10); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	_ = clientStmt.Close()
+	_ = writerStmt.Close()
+	_ = reportStmt.Close()
+	_ = statsStmt.Close()
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+
+	r, err := statistics.NewReader(db.Reader, statistics.DefaultMaxCandidates, statistics.DefaultReadTimeout)
+	if err != nil {
+		b.Fatal(err)
+	}
+	sel := statistics.Selection{Kind: periods.Week, Day: "2026-12-30", Public: true, IncludeModels: true}
+	snap, err := r.Read(ctx, sel)
+	if err != nil || len(snap.Rows) != seats || len(snap.Profiles) != seats || len(snap.ModelRows) != seats {
+		b.Fatalf("warmup read mismatch: err=%v rows=%d profiles=%d models=%d", err, len(snap.Rows), len(snap.Profiles), len(snap.ModelRows))
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := r.Read(ctx, sel); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

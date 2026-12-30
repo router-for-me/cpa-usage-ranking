@@ -1,14 +1,12 @@
 package leaderboard
 
 import (
-	"context"
 	"fmt"
 	"math/big"
 	"math/bits"
 
 	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/reports"
-	"cpa-usage-ranking/internal/statistics"
 )
 
 const (
@@ -77,22 +75,35 @@ func cmpCost(a, b costAmount) int {
 	return ab.Cmp(bb)
 }
 
-// scoreCost 按当前轮次固定的模型目录 default 参考单价计算每位候选席位的预估总价（USD）。
-// 仅对守恒校验通过的 model_id>0 明细行计价；缺价模型、免费模型与 model_id=0 兜底行不伪造费用。
-func scoreCost(ctx context.Context, all []*candidate, s statistics.Snapshot, registry *models.Registry) error {
-	if len(all) == 0 || !registry.HasPricing() {
-		return nil
-	}
-	for i, c := range all {
-		if i&255 == 0 {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+// midpointCost 计算两个已舍入美分值的精确中点（half-up），用于全榜偶数条目的中位数摘要。
+func midpointCost(a, b costAmount) string {
+	if a.big == nil && b.big == nil {
+		lo, hi := a.cents, b.cents
+		if lo > hi {
+			lo, hi = hi, lo
 		}
-		rows := extractModelRows(c.metrics, s.ModelRows[c.id])
-		c.cost = computeSeatCost(rows, registry)
+		diff := hi - lo
+		mid := lo + diff/2 + (diff & 1)
+		return costAmount{valid: true, cents: mid}.format()
 	}
-	return nil
+	var ab, bb *big.Int
+	if a.big != nil {
+		ab = new(big.Int).Set(a.big)
+	} else {
+		ab = new(big.Int).SetUint64(a.cents)
+	}
+	if b.big != nil {
+		bb = new(big.Int).Set(b.big)
+	} else {
+		bb = new(big.Int).SetUint64(b.cents)
+	}
+	sum := ab.Add(ab, bb)
+	sum.Add(sum, big.NewInt(1))
+	sum.Rsh(sum, 1)
+	if sum.IsUint64() {
+		return costAmount{valid: true, cents: sum.Uint64()}.format()
+	}
+	return costAmount{valid: true, big: sum}.format()
 }
 
 func costTerms(m reports.Metrics, meta models.PricingMeta) [4]costTerm {

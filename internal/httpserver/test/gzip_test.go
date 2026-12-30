@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"testing"
 
 	"cpa-usage-ranking/internal/httpserver"
+	"cpa-usage-ranking/internal/leaderboard"
 	"cpa-usage-ranking/internal/models"
 	"github.com/gin-gonic/gin"
 )
@@ -49,7 +49,7 @@ func TestLeaderboardGzipCompressionAndClientCompatibility(t *testing.T) {
 	rawClient := &http.Client{Transport: &http.Transport{DisableCompression: true}}
 	defer rawClient.CloseIdleConnections()
 
-	// 计算与旧行为完全一致的预期 JSON 字节串，验证不带 Accept-Encoding 时逐字节一致。
+	// 计算与默认首页分页响应完全一致的预期 JSON 字节串，验证不带 Accept-Encoding 时逐字节一致。
 	snap, err := service.Current()
 	if err != nil {
 		t.Fatal(err)
@@ -58,24 +58,13 @@ func TestLeaderboardGzipCompressionAndClientCompatibility(t *testing.T) {
 	if !ok {
 		t.Fatal("missing today snapshot")
 	}
-	var boards map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(entry.Content), &boards); err != nil {
-		t.Fatal(err)
+	pd, ok := entry.Value.(*leaderboard.PeriodData)
+	if !ok || pd == nil {
+		t.Fatalf("unexpected period snapshot type: %T", entry.Value)
 	}
-	var end *string
-	if entry.End != "" {
-		end = &entry.End
-	}
-	expectedPlain, err := json.Marshal(struct {
-		Board       string          `json:"board"`
-		Period      string          `json:"period"`
-		Start       string          `json:"start"`
-		End         *string         `json:"end"`
-		GeneratedAt string          `json:"generated_at"`
-		Entries     json.RawMessage `json:"entries"`
-	}{"overall", "today", entry.Start, end, entry.GeneratedAt, boards["overall"]})
-	if err != nil {
-		t.Fatal(err)
+	expectedPlain, _, _, ok, err := pd.DefaultPageEncoded("overall")
+	if err != nil || !ok {
+		t.Fatalf("DefaultPageEncoded failed: ok=%v err=%v", ok, err)
 	}
 	if len(expectedPlain) < 1024 {
 		t.Fatalf("fixture leaderboard too small for gzip test: %d bytes", len(expectedPlain))

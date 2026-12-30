@@ -239,3 +239,113 @@ it('waits past 15s up to server sync budget, reverts transient label after 4s, a
   fireEvent.click(screen.getByRole('button', { name: 'Active Board' }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+it('paginates, searches full board, and excludes deep-ranked participants beyond rank 100', async () => {
+  act(() => setLocale('en'))
+  let excluded = false
+  const fetcher = vi.fn((path: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(path)
+    if (url.includes('ranking-visibility') && init?.method === 'PUT') {
+      excluded = true
+      return Promise.resolve(json({ hidden: true }))
+    }
+    if (url.includes('avatars')) return Promise.resolve(json({ default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }] }))
+    const parsed = new URL(url, 'http://localhost')
+    const pageNum = Number(parsed.searchParams.get('page') ?? '1')
+    const qVal = parsed.searchParams.get('q') ?? ''
+    if (qVal.toLowerCase().includes('deep')) {
+      return Promise.resolve(json({
+        board: 'usage',
+        period: 'today',
+        start: '2026-11-16',
+        end: '2026-11-17',
+        generated_at: excluded ? '2026-11-16T01:00:01Z' : '2026-11-16T01:00:00Z',
+        total: excluded ? 0 : 1,
+        total_participants: excluded ? 149 : 150,
+        offset: 0,
+        limit: 100,
+        has_more: false,
+        entries: excluded ? [] : [{ client_id: '105', display_name: 'DeepUser', avatar_id: '1', rank: 105, metric: '1234' }],
+      }))
+    }
+    return Promise.resolve(json({
+      board: 'usage',
+      period: 'today',
+      start: '2026-11-16',
+      end: '2026-11-17',
+      generated_at: excluded ? '2026-11-16T01:00:01Z' : '2026-11-16T01:00:00Z',
+      total: excluded ? 149 : 150,
+      total_participants: excluded ? 149 : 150,
+      offset: (pageNum - 1) * 100,
+      limit: 100,
+      has_more: pageNum === 1,
+      entries: pageNum === 2
+        ? [{ client_id: '105', display_name: 'DeepUser', avatar_id: '1', rank: 105, metric: '1234' }]
+        : [{ client_id: '1', display_name: 'TopUser', avatar_id: '1', rank: 1, metric: '90000' }],
+    }))
+  })
+  vi.stubGlobal('fetch', fetcher)
+
+  const user = userEvent.setup()
+  render(<Leaderboards session={{ enabled: true, authenticated: true, csrf_token: 'csrf-deep' }} onExpired={vi.fn()} />)
+  await screen.findByRole('row', { name: /TopUser/ })
+  expect(screen.getByText('Showing 1–1 of 150')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Page 2' }))
+  await screen.findByRole('row', { name: /DeepUser/ })
+  expect(fetcher).toHaveBeenCalledWith('/v1/leaderboards/usage/today?page=2', expect.anything())
+
+  // 在管理端直接通过全榜搜索定位第 105 名并执行全局下榜。
+  const searchbox = screen.getByRole('searchbox', { name: 'Filter participants by name' })
+  await user.type(searchbox, 'Deep{Enter}')
+  const deepRow = await screen.findByRole('row', { name: /DeepUser/ })
+  expect(fetcher).toHaveBeenCalledWith('/v1/leaderboards/usage/today?q=Deep', expect.anything())
+
+  await user.click(within(deepRow).getByRole('button', { name: 'Exclude' }))
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(screen.queryByRole('row', { name: /DeepUser/ })).not.toBeInTheDocument())
+  expect(fetcher.mock.calls.some(([path]) => String(path).includes('users/105/ranking-visibility'))).toBe(true)
+})
+
+it('clamps back to the last valid page after excluding the sole participant on the final page', async () => {
+  act(() => setLocale('en'))
+  let excluded = false
+  const fetcher = vi.fn((path: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(path)
+    if (url.includes('ranking-visibility') && init?.method === 'PUT') {
+      excluded = true
+      return Promise.resolve(json({ hidden: true }))
+    }
+    if (url.includes('avatars')) return Promise.resolve(json({ default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }] }))
+    const parsed = new URL(url, 'http://localhost')
+    const pageNum = Number(parsed.searchParams.get('page') ?? '1')
+    const total = excluded ? 100 : 101
+    return Promise.resolve(json({
+      board: 'usage',
+      period: 'today',
+      start: '2026-11-16',
+      end: '2026-11-17',
+      generated_at: excluded ? '2026-11-16T01:00:01Z' : '2026-11-16T01:00:00Z',
+      total,
+      total_participants: total,
+      offset: (pageNum - 1) * 100,
+      limit: 100,
+      has_more: pageNum * 100 < total,
+      entries: pageNum === 2
+        ? (excluded ? [] : [{ client_id: '101', display_name: 'LastPageSole', avatar_id: '1', rank: 101, metric: '500' }])
+        : [{ client_id: '1', display_name: 'FirstPageLeader', avatar_id: '1', rank: 1, metric: '90000' }],
+    }))
+  })
+  vi.stubGlobal('fetch', fetcher)
+
+  const user = userEvent.setup()
+  render(<Leaderboards session={{ enabled: true, authenticated: true, csrf_token: 'csrf-clamp' }} onExpired={vi.fn()} />)
+  await screen.findByRole('row', { name: /FirstPageLeader/ })
+  await user.click(screen.getByRole('button', { name: 'Page 2' }))
+  const soleRow = await screen.findByRole('row', { name: /LastPageSole/ })
+
+  await user.click(within(soleRow).getByRole('button', { name: 'Exclude' }))
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  // 末页唯一条目下榜后自动回退到第 1 页并展示有效条目，不停留在空第 2 页。
+  expect(await screen.findByRole('row', { name: /FirstPageLeader/ })).toBeVisible()
+})

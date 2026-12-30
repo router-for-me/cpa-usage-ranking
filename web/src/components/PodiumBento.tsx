@@ -54,7 +54,7 @@ export const PodiumBento = memo(function PodiumBento({
   onInspect: (clientId: string) => void
 }) {
   const { locale, m } = useI18n()
-  const topEntries = data.entries.slice(0, 3)
+  const topEntries = (data.top_entries.length > 0 ? data.top_entries : data.entries).slice(0, 3)
   if (topEntries.length === 0) return null
   const leader = topEntries[0]
   const kind = BOARD_METRIC_KINDS[data.board]

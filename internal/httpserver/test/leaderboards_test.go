@@ -130,7 +130,20 @@ INSERT INTO daily_stats VALUES('2026-12-31',1,0,9007199254740993,10,0,0,0,0,1,1,
 			if err := json.Unmarshal(w.Body.Bytes(), &obj); err != nil {
 				t.Fatal(err)
 			}
-			if len(obj) != 6 || obj["board"] == nil || obj["period"] == nil || obj["start"] == nil || obj["end"] == nil || obj["generated_at"] == nil || obj["entries"] == nil {
+			if len(obj) != 13 ||
+				obj["board"] == nil ||
+				obj["period"] == nil ||
+				obj["start"] == nil ||
+				obj["end"] == nil ||
+				obj["generated_at"] == nil ||
+				obj["total"] == nil ||
+				obj["total_participants"] == nil ||
+				obj["offset"] == nil ||
+				obj["limit"] == nil ||
+				obj["has_more"] == nil ||
+				obj["summary"] == nil ||
+				obj["top_entries"] == nil ||
+				obj["entries"] == nil {
 				t.Fatal(obj)
 			}
 			var rows []map[string]any

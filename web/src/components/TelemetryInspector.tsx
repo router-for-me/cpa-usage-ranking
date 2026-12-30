@@ -1,6 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { getCachedLeaderboard } from '../api/leaderboardCache'
-import { fetchSharedLeaderboard, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
+import { getCachedLeaderboard, getCachedParticipantSummary } from '../api/leaderboardCache'
+import {
+  fetchParticipantSummary,
+  fetchSharedLeaderboard,
+  type AvatarCatalog,
+  type Board,
+  type BoardSummary,
+  type Entry,
+  type Leaderboard,
+  type ParticipantSummary,
+} from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents } from '../formatMetrics'
 import { useI18n } from '../i18n'
 import { BOARD_METRIC_KINDS, BOARD_ORDER } from '../leaderboardLabels'
@@ -73,6 +82,32 @@ function bigIntSqrtScore(value: bigint | null, max: bigint): number {
   // 对跨数量级的 Token 与 USD 金额采用平方根压缩，兼顾头部与中腰部节点辨识度。
   const linear = Number((value * 10000n) / max) / 10000
   return Math.max(0.14, Math.min(1, Math.sqrt(linear)))
+}
+
+function scoreMetricAgainstSummary(board: Board, metric: string | null | undefined, summary: BoardSummary | null): number {
+  if (metric == null) return ABSENT_RADAR_SCORE
+  if (board === 'usage') {
+    const val = /^\d+$/.test(metric) ? BigInt(metric) : null
+    const max = summary && /^\d+$/.test(summary.max_metric) ? BigInt(summary.max_metric) : 0n
+    return bigIntSqrtScore(val, max)
+  }
+  if (board === 'cost') {
+    const val = parseCurrencyCents(metric)
+    const max = summary ? (parseCurrencyCents(summary.max_metric) ?? 0n) : 0n
+    return bigIntSqrtScore(val, max)
+  }
+  if (board === 'ttft') {
+    const ms = Number.parseFloat(metric)
+    if (!Number.isFinite(ms) || ms < 0 || !summary) return 0.14
+    const minMs = Number.parseFloat(summary.min_metric)
+    const maxMs = Number.parseFloat(summary.max_metric)
+    if (!Number.isFinite(minMs) || !Number.isFinite(maxMs)) return 0.14
+    if (maxMs <= minMs) return 1
+    return Math.max(0.14, Math.min(1, 1 - ((ms - minMs) / (maxMs - minMs)) * 0.86))
+  }
+  const raw = Number.parseFloat(metric)
+  if (!Number.isFinite(raw) || raw <= 0) return 0.14
+  return Math.max(0.14, Math.min(1, raw / 100))
 }
 
 type BoardScoreIndex = {
@@ -168,27 +203,52 @@ function buildBoardScoreIndex(board: Board, leaderboard: Leaderboard): BoardScor
   }
 }
 
-function readCachedSiblings(data: Leaderboard): {
+function isSameWindow(
+  a: { start: string; end: string | null },
+  b: { start: string; end: string | null },
+): boolean {
+  return a.start === b.start && (a.end ?? null) === (b.end ?? null)
+}
+
+function isCompleteUnfilteredBoard(lb: Leaderboard): boolean {
+  return !lb.query
+    && !lb.has_more
+    && lb.offset === 0
+    && lb.total === lb.total_participants
+    && lb.entries.length === lb.total_participants
+}
+
+function readCachedSinglePageSiblings(data: Leaderboard): {
   loaded: Partial<Record<Board, Leaderboard>>
   missingOrStale: Board[]
+  allCompleteAndFresh: boolean
 } {
   const loaded: Partial<Record<Board, Leaderboard>> = {}
   const missingOrStale: Board[] = []
-  const expectedEnd = data.end ?? null
+  let allCompleteAndFresh = isCompleteUnfilteredBoard(data)
   for (const boardKey of BOARD_ORDER) {
     if (boardKey === data.board) continue
     const cached = getCachedLeaderboard(boardKey, data.period)
-    if (cached && cached.data.start === data.start && (cached.data.end ?? null) === expectedEnd) {
+    if (cached && isSameWindow(cached.data, data) && isCompleteUnfilteredBoard(cached.data)) {
       loaded[boardKey] = cached.data
-      if (!cached.fresh) missingOrStale.push(boardKey)
+      if (!cached.fresh) {
+        missingOrStale.push(boardKey)
+        allCompleteAndFresh = false
+      }
     } else {
       missingOrStale.push(boardKey)
+      allCompleteAndFresh = false
     }
   }
-  return { loaded, missingOrStale }
+  return { loaded, missingOrStale, allCompleteAndFresh }
 }
 
-function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[]): {
+function computeBenchmarkRatios(
+  board: Board,
+  selected: Entry,
+  entries: Entry[],
+  summary: BoardSummary | null,
+): {
   selectedRatio: number
   leaderRatio: number
   medianRatio: number
@@ -209,40 +269,56 @@ function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[])
         ? (/^\d+$/.test(value) ? BigInt(value) : 0n)
         : (parseCurrencyCents(value) ?? 0n)
     )
-    const max = parseBig(leader.metric)
+    const leaderValue = summary ? summary.leader_metric : leader.metric
+    const max = parseBig(summary ? summary.max_metric : leaderValue)
     const ratioOf = (parsed: bigint) => {
       if (max <= 0n || parsed <= 0n) return 0
       const r = Number((parsed * 1000n) / max) / 1000
       return Math.max(0.06, Math.min(1, r))
     }
-    const lowBig = parseBig(midLowEntry.metric)
-    const medianBig = isEvenPair ? (lowBig + parseBig(midHighEntry.metric) + 1n) / 2n : lowBig
-    const medianValue = !isEvenPair
-      ? midLowEntry.metric
-      : board === 'usage'
-        ? medianBig.toString()
-        : `${medianBig / 100n}.${String(medianBig % 100n).padStart(2, '0')}`
+    let medianValue: string
+    let medianBig: bigint
+    if (summary) {
+      medianValue = summary.median_metric
+      medianBig = parseBig(summary.median_metric)
+    } else {
+      const lowBig = parseBig(midLowEntry.metric)
+      medianBig = isEvenPair ? (lowBig + parseBig(midHighEntry.metric) + 1n) / 2n : lowBig
+      medianValue = !isEvenPair
+        ? midLowEntry.metric
+        : board === 'usage'
+          ? medianBig.toString()
+          : `${medianBig / 100n}.${String(medianBig % 100n).padStart(2, '0')}`
+    }
     return {
       selectedRatio: ratioOf(parseBig(selected.metric)),
       leaderRatio: max > 0n ? 1 : 0,
       medianRatio: ratioOf(medianBig),
-      leaderValue: leader.metric,
+      leaderValue,
       medianValue,
     }
   }
 
   const nums = entries.map((e) => Number.parseFloat(e.metric)).filter((n) => Number.isFinite(n) && n >= 0)
   const selNum = Number.parseFloat(selected.metric)
-  const leadNum = Number.parseFloat(leader.metric)
-  const lowNum = Number.parseFloat(midLowEntry.metric)
-  const highNum = Number.parseFloat(midHighEntry.metric)
-  const canAverage = isEvenPair && Number.isFinite(lowNum) && Number.isFinite(highNum)
-  const medNum = canAverage ? (lowNum + highNum) / 2 : lowNum
-  const medianValue = canAverage ? medNum.toFixed(2) : midLowEntry.metric
+  const leaderValue = summary ? summary.leader_metric : leader.metric
+  const leadNum = Number.parseFloat(leaderValue)
+  let medianValue: string
+  let medNum: number
+  if (summary) {
+    medianValue = summary.median_metric
+    medNum = Number.parseFloat(summary.median_metric)
+  } else {
+    const lowNum = Number.parseFloat(midLowEntry.metric)
+    const highNum = Number.parseFloat(midHighEntry.metric)
+    const canAverage = isEvenPair && Number.isFinite(lowNum) && Number.isFinite(highNum)
+    medNum = canAverage ? (lowNum + highNum) / 2 : lowNum
+    medianValue = canAverage ? medNum.toFixed(2) : midLowEntry.metric
+  }
 
   if (board === 'ttft') {
-    const min = nums.length ? Math.min(...nums) : 0
-    const max = nums.length ? Math.max(...nums) : 1
+    const min = summary ? Number.parseFloat(summary.min_metric) : (nums.length ? Math.min(...nums) : 0)
+    const max = summary ? Number.parseFloat(summary.max_metric) : (nums.length ? Math.max(...nums) : 1)
     const speed = (v: number) => {
       if (!Number.isFinite(v)) return 0
       if (max <= min) return 1
@@ -252,20 +328,28 @@ function computeBenchmarkRatios(board: Board, selected: Entry, entries: Entry[])
       selectedRatio: speed(selNum),
       leaderRatio: speed(leadNum),
       medianRatio: speed(medNum),
-      leaderValue: leader.metric,
+      leaderValue,
       medianValue,
     }
   }
 
-  const max = Math.max(1, ...nums)
+  const max = summary ? Math.max(1, Number.parseFloat(summary.max_metric)) : Math.max(1, ...nums)
   const norm = (v: number) => (Number.isFinite(v) && v > 0 ? Math.max(0.06, Math.min(1, v / max)) : 0)
   return {
     selectedRatio: norm(selNum),
     leaderRatio: norm(leadNum),
     medianRatio: norm(medNum),
-    leaderValue: leader.metric,
+    leaderValue,
     medianValue,
   }
+}
+
+type RadarViewModel = {
+  selectedScores: [number, number, number, number, number]
+  selectedPolyPoints: string
+  leaderPolyPoints: string | null
+  showLeaderPoly: boolean
+  tiles: Record<Board, { rank: number; metric: string } | null>
 }
 
 export function TelemetryInspector({
@@ -289,43 +373,76 @@ export function TelemetryInspector({
   const prevEntry = currentIndex > 0 ? data.entries[currentIndex - 1] : null
   const nextEntry = currentIndex >= 0 && currentIndex < data.entries.length - 1 ? data.entries[currentIndex + 1] : null
 
+  const participantKey = `${data.board}/${data.period}/${data.generated_at}/${entry.client_id}`
   const snapshotKey = `${data.board}/${data.period}/${data.generated_at}`
+
+  const [participantSummaryState, setParticipantSummaryState] = useState<{
+    key: string
+    summary: ParticipantSummary | null
+  }>(() => {
+    const cached = getCachedParticipantSummary(data.board, data.period, entry.client_id)
+    if (cached && isSameWindow(cached.data, data)) {
+      return { key: participantKey, summary: cached.data }
+    }
+    return { key: '', summary: null }
+  })
+
   const [siblings, setSiblings] = useState<{ key: string; boards: Partial<Record<Board, Leaderboard>> }>(() => ({
     key: snapshotKey,
-    boards: readCachedSiblings(data).loaded,
+    boards: readCachedSinglePageSiblings(data).loaded,
   }))
 
-  // 优先直接复用同周期已缓存的其余 4 榜快照（首帧即出五维雷达、零弹窗跳变），仅按需补拉缺失或过期榜单。
+  // 优先走轻量的 O(1) 单席位跨榜汇总接口（全榜分页下毫秒级返回任意名次选手的五维数据）；
+  // 若本地已完整缓存单页 5 榜且新鲜则零网络请求直接渲染；若服务端未提供汇总端点且全榜仅一页，则平滑回退到同周期 5 榜拉取。
   useEffect(() => {
-    const { loaded: initialLoaded, missingOrStale } = readCachedSiblings(data)
-    if (missingOrStale.length === 0) return
+    const cachedSummary = getCachedParticipantSummary(data.board, data.period, entry.client_id)
+    if (cachedSummary?.fresh && isSameWindow(cachedSummary.data, data)) {
+      return
+    }
+    const siblingCache = readCachedSinglePageSiblings(data)
+    if (siblingCache.allCompleteAndFresh) {
+      return
+    }
 
     const controller = new AbortController()
     let active = true
-    void Promise.allSettled(
-      missingOrStale.map((boardKey) =>
-        fetchSharedLeaderboard(boardKey, data.period, controller.signal).then((lb) => [boardKey, lb] as const),
-      ),
-    ).then((results) => {
-      if (!active) return
-      const merged: Partial<Record<Board, Leaderboard>> = { ...initialLoaded }
-      const expectedEnd = data.end ?? null
-      for (const item of results) {
-        if (item.status === 'fulfilled') {
-          const [boardKey, lb] = item.value
-          // 仅合并与主榜处于同一 UTC 周期窗口的快照，避免跨日/跨周期数据混绘进同一张雷达图。
-          if (lb.start === data.start && (lb.end ?? null) === expectedEnd) {
-            merged[boardKey] = lb
+
+    void fetchParticipantSummary(data.board, data.period, entry.client_id, controller.signal)
+      .then((summary) => {
+        if (!active) return
+        if (summary) {
+          if (isSameWindow(summary, data)) {
+            setParticipantSummaryState({ key: participantKey, summary })
           }
+          return
         }
-      }
-      setSiblings({ key: snapshotKey, boards: merged })
-    })
+        // 仅当未筛选且全榜完整落在单页内、且服务端未提供单席位汇总接口时，回退至同周期 5 榜读取以兼容旧测试或降级服务。
+        if (!isCompleteUnfilteredBoard(data) || siblingCache.missingOrStale.length === 0) return
+        void Promise.allSettled(
+          siblingCache.missingOrStale.map((boardKey) =>
+            fetchSharedLeaderboard(boardKey, data.period, controller.signal).then((lb) => [boardKey, lb] as const),
+          ),
+        ).then((results) => {
+          if (!active) return
+          const merged: Partial<Record<Board, Leaderboard>> = { ...siblingCache.loaded }
+          for (const item of results) {
+            if (item.status === 'fulfilled') {
+              const [boardKey, lb] = item.value
+              if (isSameWindow(lb, data) && isCompleteUnfilteredBoard(lb)) {
+                merged[boardKey] = lb
+              }
+            }
+          }
+          setSiblings({ key: snapshotKey, boards: merged })
+        })
+      })
+      .catch(() => { /* 取消或网络错误保持单榜基准降级展示 */ })
+
     return () => {
       active = false
       controller.abort()
     }
-  }, [data, snapshotKey])
+  }, [data, entry.client_id, participantKey, snapshotKey])
 
   // 在绘制前同步调用 showModal() 进入 top-layer，与遮罩/弹窗淡入动画同帧启动，杜绝打开瞬间背景突闪黑屏；
   // 关闭时优先按打开时的选手 client_id 核对目标按钮，防止 SWR 刷新名次互换后因槽位复用把焦点交错给他人。
@@ -385,12 +502,56 @@ export function TelemetryInspector({
   }, [nextEntry, onClose, onSelect, prevEntry])
 
   const kind = BOARD_METRIC_KINDS[data.board]
-  const total = Math.max(1, data.entries.length)
-  const topPercent = Math.max(1, Math.ceil((entry.rank * 100) / total))
-  const leader = data.entries[0] ?? entry
+  const total = Math.max(1, data.total_participants || data.total || data.entries.length)
+  const topPercent = Math.max(1, Math.min(100, Math.ceil((entry.rank * 100) / total)))
+  const leader = data.top_entries[0] ?? data.entries[0] ?? entry
 
-  const boardIndices = useMemo<Record<Board, BoardScoreIndex> | null>(() => {
-    const cachedNow = readCachedSiblings(data).loaded
+  const activeSummary = useMemo<ParticipantSummary | null>(() => {
+    if (participantSummaryState.key === participantKey && participantSummaryState.summary) {
+      return participantSummaryState.summary
+    }
+    const cached = getCachedParticipantSummary(data.board, data.period, entry.client_id)
+    if (cached && isSameWindow(cached.data, data)) return cached.data
+    return null
+  }, [data, entry.client_id, participantKey, participantSummaryState])
+
+  const radarModel = useMemo<RadarViewModel | null>(() => {
+    if (activeSummary) {
+      const selectedScores: [number, number, number, number, number] = [
+        scoreMetricAgainstSummary('usage', activeSummary.standings.usage?.metric, activeSummary.board_summaries.usage),
+        scoreMetricAgainstSummary('cost', activeSummary.standings.cost?.metric, activeSummary.board_summaries.cost),
+        scoreMetricAgainstSummary('cache', activeSummary.standings.cache?.metric, activeSummary.board_summaries.cache),
+        scoreMetricAgainstSummary('success', activeSummary.standings.success?.metric, activeSummary.board_summaries.success),
+        scoreMetricAgainstSummary('ttft', activeSummary.standings.ttft?.metric, activeSummary.board_summaries.ttft),
+      ]
+      const refMetrics = activeSummary.reference_metrics
+      const refLeaderId = activeSummary.reference_leader?.client_id ?? leader.client_id
+      const leaderPolyPoints = refMetrics
+        ? buildPolygonPoints([
+          scoreMetricAgainstSummary('usage', refMetrics.usage, activeSummary.board_summaries.usage),
+          scoreMetricAgainstSummary('cost', refMetrics.cost, activeSummary.board_summaries.cost),
+          scoreMetricAgainstSummary('cache', refMetrics.cache, activeSummary.board_summaries.cache),
+          scoreMetricAgainstSummary('success', refMetrics.success, activeSummary.board_summaries.success),
+          scoreMetricAgainstSummary('ttft', refMetrics.ttft, activeSummary.board_summaries.ttft),
+        ])
+        : null
+      return {
+        selectedScores,
+        selectedPolyPoints: buildPolygonPoints(selectedScores),
+        leaderPolyPoints,
+        showLeaderPoly: Boolean(leaderPolyPoints && entry.client_id !== refLeaderId),
+        tiles: {
+          usage: activeSummary.standings.usage,
+          cost: activeSummary.standings.cost,
+          cache: activeSummary.standings.cache,
+          success: activeSummary.standings.success,
+          ttft: activeSummary.standings.ttft,
+        },
+      }
+    }
+
+    if (!isCompleteUnfilteredBoard(data)) return null
+    const cachedNow = readCachedSinglePageSiblings(data).loaded
     const fetchedNow = siblings.key === snapshotKey ? siblings.boards : null
     const combined: Partial<Record<Board, Leaderboard>> = {
       ...cachedNow,
@@ -399,45 +560,49 @@ export function TelemetryInspector({
     }
     if (!BOARD_ORDER.every((boardKey) => Boolean(combined[boardKey]))) return null
     const full = combined as Record<Board, Leaderboard>
-    return {
+    const indices: Record<Board, BoardScoreIndex> = {
       usage: getBoardScoreIndex('usage', full.usage),
       cost: getBoardScoreIndex('cost', full.cost),
       cache: getBoardScoreIndex('cache', full.cache),
       success: getBoardScoreIndex('success', full.success),
       ttft: getBoardScoreIndex('ttft', full.ttft),
     }
-  }, [data, siblings, snapshotKey])
-
-  const selectedScores = useMemo<[number, number, number, number, number] | null>(() => {
-    if (!boardIndices) return null
-    return [
-      boardIndices.usage.scoreFor(entry.client_id),
-      boardIndices.cost.scoreFor(entry.client_id),
-      boardIndices.cache.scoreFor(entry.client_id),
-      boardIndices.success.scoreFor(entry.client_id),
-      boardIndices.ttft.scoreFor(entry.client_id),
+    const selectedScores: [number, number, number, number, number] = [
+      indices.usage.scoreFor(entry.client_id),
+      indices.cost.scoreFor(entry.client_id),
+      indices.cache.scoreFor(entry.client_id),
+      indices.success.scoreFor(entry.client_id),
+      indices.ttft.scoreFor(entry.client_id),
     ]
-  }, [boardIndices, entry.client_id])
-
-  const leaderPolyPoints = useMemo(() => {
-    if (!boardIndices) return null
-    return buildPolygonPoints([
-      boardIndices.usage.scoreFor(leader.client_id),
-      boardIndices.cost.scoreFor(leader.client_id),
-      boardIndices.cache.scoreFor(leader.client_id),
-      boardIndices.success.scoreFor(leader.client_id),
-      boardIndices.ttft.scoreFor(leader.client_id),
+    const leaderPolyPoints = buildPolygonPoints([
+      indices.usage.scoreFor(leader.client_id),
+      indices.cost.scoreFor(leader.client_id),
+      indices.cache.scoreFor(leader.client_id),
+      indices.success.scoreFor(leader.client_id),
+      indices.ttft.scoreFor(leader.client_id),
     ])
-  }, [boardIndices, leader.client_id])
-
-  const selectedPolyPoints = useMemo(
-    () => (selectedScores ? buildPolygonPoints(selectedScores) : null),
-    [selectedScores],
-  )
+    const tileOf = (boardKey: Board) => {
+      const found = indices[boardKey].entriesById.get(entry.client_id)
+      return found ? { rank: found.rank, metric: found.metric } : null
+    }
+    return {
+      selectedScores,
+      selectedPolyPoints: buildPolygonPoints(selectedScores),
+      leaderPolyPoints,
+      showLeaderPoly: entry.client_id !== leader.client_id,
+      tiles: {
+        usage: tileOf('usage'),
+        cost: tileOf('cost'),
+        cache: tileOf('cache'),
+        success: tileOf('success'),
+        ttft: tileOf('ttft'),
+      },
+    }
+  }, [activeSummary, data, entry.client_id, leader.client_id, siblings, snapshotKey])
 
   const benchmark = useMemo(
-    () => (boardIndices ? null : computeBenchmarkRatios(data.board, entry, data.entries)),
-    [boardIndices, data.board, data.entries, entry],
+    () => (radarModel ? null : computeBenchmarkRatios(data.board, entry, data.entries, data.summary)),
+    [radarModel, data.board, data.entries, data.summary, entry],
   )
 
   return (
@@ -493,187 +658,187 @@ export function TelemetryInspector({
         </div>
 
         <div className="telemetry-inspector-scroll">
-        <div className="inspector-hero">
-          <div className="inspector-identity">
-            <span className={`rank-number${entry.rank <= 3 ? ` rank-${entry.rank}` : ''}`} aria-hidden="true">
-              {entry.rank}
-            </span>
-            <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
-            <div className="inspector-identity-copy">
-              <h3 className="inspector-name">{entry.display_name}</h3>
-              <p className="inspector-exact-meta">
-                {m.inspector.exactLabel}: <strong>{exactMetric(entry.metric, kind, locale)}</strong>
-              </p>
+          <div className="inspector-hero">
+            <div className="inspector-identity">
+              <span className={`rank-number${entry.rank <= 3 ? ` rank-${entry.rank}` : ''}`} aria-hidden="true">
+                {entry.rank}
+              </span>
+              <Avatar id={entry.avatar_id} url={entry.avatar_url} catalog={avatars} />
+              <div className="inspector-identity-copy">
+                <h3 className="inspector-name">{entry.display_name}</h3>
+                <p className="inspector-exact-meta">
+                  {m.inspector.exactLabel}: <strong>{exactMetric(entry.metric, kind, locale)}</strong>
+                </p>
+              </div>
+            </div>
+            <div className="inspector-primary-score" aria-hidden="true">
+              <span className="inspector-primary-caption">{m.boards[data.board].metric}</span>
+              <span className="inspector-primary-value">{formatMetric(entry.metric, kind, locale)}</span>
             </div>
           </div>
-          <div className="inspector-primary-score" aria-hidden="true">
-            <span className="inspector-primary-caption">{m.boards[data.board].metric}</span>
-            <span className="inspector-primary-value">{formatMetric(entry.metric, kind, locale)}</span>
-          </div>
-        </div>
 
-        {boardIndices && selectedScores && selectedPolyPoints && leaderPolyPoints ? (
-          <div className="inspector-radar-layout">
-            <div className="inspector-radar-card">
-              <div className="inspector-section-head">
-                <h4>{m.inspector.radarTitle}</h4>
-                <p>{m.inspector.radarSubtitle}</p>
-              </div>
-              <svg
-                className="prism-radar-svg"
-                viewBox="0 0 280 240"
-                role="img"
-                aria-label={m.inspector.radarAria}
-              >
-                <defs>
-                  <linearGradient id="prism-radar-fill" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="var(--prism-violet-dot)" stopOpacity="0.26" />
-                    <stop offset="50%" stopColor="var(--prism-coral-dot)" stopOpacity="0.22" />
-                    <stop offset="100%" stopColor="var(--prism-teal-dot)" stopOpacity="0.28" />
-                  </linearGradient>
-                </defs>
-                {RADAR_RINGS.map(({ ring, points }) => (
-                  <polygon
-                    key={ring}
-                    points={points}
-                    fill="none"
-                    stroke="var(--line)"
-                    strokeWidth={ring === 1 ? '1.2' : '1'}
-                    strokeDasharray={ring < 1 ? '2 2' : undefined}
-                  />
-                ))}
-                {RADAR_AXES.map((axis) => (
-                  <g key={axis.board}>
-                    <line x1="140" y1="124" x2={axis.x} y2={axis.y} stroke="var(--line)" strokeWidth="1" />
-                    <text
-                      x={axis.labelX}
-                      y={axis.labelY}
-                      textAnchor={axis.anchor}
-                      className="radar-axis-label"
-                    >
-                      {m.inspector.axes[axis.board]}
-                    </text>
-                  </g>
-                ))}
-                {entry.client_id !== leader.client_id && (
-                  <polygon
-                    className="radar-leader-poly"
-                    points={leaderPolyPoints}
-                    fill="rgba(240, 82, 40, 0.05)"
-                    stroke="var(--prism-coral-dot)"
-                    strokeWidth="1.4"
-                    strokeDasharray="4 3"
-                  />
-                )}
-                <polygon
-                  className="radar-active-poly"
-                  points={selectedPolyPoints}
-                  fill="url(#prism-radar-fill)"
-                  stroke="var(--board-dot)"
-                  strokeWidth="2.2"
-                  strokeLinejoin="round"
-                />
-                {selectedScores.map((score, idx) => {
-                  const [x, y] = radarPoint(idx, score)
-                  return (
-                    <circle
-                      key={RADAR_AXES[idx].board}
-                      className="radar-vertex-dot"
-                      cx={x}
-                      cy={y}
-                      r="4.2"
-                      fill={RADAR_AXES[idx].color}
-                      stroke="var(--surface-raised)"
-                      strokeWidth="1.8"
+          {radarModel ? (
+            <div className="inspector-radar-layout">
+              <div className="inspector-radar-card">
+                <div className="inspector-section-head">
+                  <h4>{m.inspector.radarTitle}</h4>
+                  <p>{m.inspector.radarSubtitle}</p>
+                </div>
+                <svg
+                  className="prism-radar-svg"
+                  viewBox="0 0 280 240"
+                  role="img"
+                  aria-label={m.inspector.radarAria}
+                >
+                  <defs>
+                    <linearGradient id="prism-radar-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="var(--prism-violet-dot)" stopOpacity="0.26" />
+                      <stop offset="50%" stopColor="var(--prism-coral-dot)" stopOpacity="0.22" />
+                      <stop offset="100%" stopColor="var(--prism-teal-dot)" stopOpacity="0.28" />
+                    </linearGradient>
+                  </defs>
+                  {RADAR_RINGS.map(({ ring, points }) => (
+                    <polygon
+                      key={ring}
+                      points={points}
+                      fill="none"
+                      stroke="var(--line)"
+                      strokeWidth={ring === 1 ? '1.2' : '1'}
+                      strokeDasharray={ring < 1 ? '2 2' : undefined}
                     />
+                  ))}
+                  {RADAR_AXES.map((axis) => (
+                    <g key={axis.board}>
+                      <line x1="140" y1="124" x2={axis.x} y2={axis.y} stroke="var(--line)" strokeWidth="1" />
+                      <text
+                        x={axis.labelX}
+                        y={axis.labelY}
+                        textAnchor={axis.anchor}
+                        className="radar-axis-label"
+                      >
+                        {m.inspector.axes[axis.board]}
+                      </text>
+                    </g>
+                  ))}
+                  {radarModel.showLeaderPoly && radarModel.leaderPolyPoints && (
+                    <polygon
+                      className="radar-leader-poly"
+                      points={radarModel.leaderPolyPoints}
+                      fill="rgba(240, 82, 40, 0.05)"
+                      stroke="var(--prism-coral-dot)"
+                      strokeWidth="1.4"
+                      strokeDasharray="4 3"
+                    />
+                  )}
+                  <polygon
+                    className="radar-active-poly"
+                    points={radarModel.selectedPolyPoints}
+                    fill="url(#prism-radar-fill)"
+                    stroke="var(--board-dot)"
+                    strokeWidth="2.2"
+                    strokeLinejoin="round"
+                  />
+                  {radarModel.selectedScores.map((score, idx) => {
+                    const [x, y] = radarPoint(idx, score)
+                    return (
+                      <circle
+                        key={RADAR_AXES[idx].board}
+                        className="radar-vertex-dot"
+                        cx={x}
+                        cy={y}
+                        r="4.2"
+                        fill={RADAR_AXES[idx].color}
+                        stroke="var(--surface-raised)"
+                        strokeWidth="1.8"
+                      />
+                    )
+                  })}
+                </svg>
+              </div>
+
+              <div className="inspector-detail-bento">
+                {BOARD_ORDER.map((boardKey, tileIdx) => {
+                  const boardEntry = radarModel.tiles[boardKey]
+                  const tileKind = BOARD_METRIC_KINDS[boardKey]
+                  const { tone } = BOARD_TONES[boardKey]
+                  const isCurrentBoard = boardKey === data.board
+                  const barRatio = boardEntry ? radarModel.selectedScores[tileIdx] : 0
+                  return (
+                    <div
+                      key={boardKey}
+                      data-standing-board={boardKey}
+                      className={`inspector-stat-tile inspector-stat-tile--${tone}${isCurrentBoard ? ' inspector-stat-tile--active' : ''}`}
+                    >
+                      <div className="inspector-stat-head">
+                        <span className="inspector-stat-label">
+                          <i className={`col-dot col-dot--${boardKey}`} aria-hidden="true" />
+                          {m.boards[boardKey].label}
+                        </span>
+                        {boardEntry ? (
+                          <span className="inspector-rank-badge">#{boardEntry.rank}</span>
+                        ) : (
+                          <span className="inspector-rank-badge inspector-rank-badge--unranked">{m.inspector.unranked}</span>
+                        )}
+                      </div>
+                      <div className="inspector-stat-body">
+                        <strong
+                          className={`inspector-stat-value${boardEntry ? '' : ' metric-missing'}`}
+                          title={boardEntry ? exactMetric(boardEntry.metric, tileKind, locale) : undefined}
+                        >
+                          {boardEntry ? formatMetric(boardEntry.metric, tileKind, locale) : '—'}
+                        </strong>
+                        <span className="inspector-stat-bar" aria-hidden="true">
+                          <span style={{ '--tile-ratio': barRatio.toFixed(3) } as CSSProperties} />
+                        </span>
+                      </div>
+                    </div>
                   )
                 })}
-              </svg>
+              </div>
             </div>
-
-            <div className="inspector-detail-bento">
-              {BOARD_ORDER.map((boardKey, tileIdx) => {
-                const boardEntry = boardIndices[boardKey].entriesById.get(entry.client_id) ?? null
-                const tileKind = BOARD_METRIC_KINDS[boardKey]
-                const { tone } = BOARD_TONES[boardKey]
-                const isCurrentBoard = boardKey === data.board
-                const barRatio = boardEntry ? selectedScores[tileIdx] : 0
-                return (
-                  <div
-                    key={boardKey}
-                    data-standing-board={boardKey}
-                    className={`inspector-stat-tile inspector-stat-tile--${tone}${isCurrentBoard ? ' inspector-stat-tile--active' : ''}`}
-                  >
-                    <div className="inspector-stat-head">
-                      <span className="inspector-stat-label">
-                        <i className={`col-dot col-dot--${boardKey}`} aria-hidden="true" />
-                        {m.boards[boardKey].label}
-                      </span>
-                      {boardEntry ? (
-                        <span className="inspector-rank-badge">#{boardEntry.rank}</span>
-                      ) : (
-                        <span className="inspector-rank-badge inspector-rank-badge--unranked">{m.inspector.unranked}</span>
-                      )}
-                    </div>
-                    <div className="inspector-stat-body">
-                      <strong
-                        className={`inspector-stat-value${boardEntry ? '' : ' metric-missing'}`}
-                        title={boardEntry ? exactMetric(boardEntry.metric, tileKind, locale) : undefined}
-                      >
-                        {boardEntry ? formatMetric(boardEntry.metric, tileKind, locale) : '—'}
-                      </strong>
-                      <span className="inspector-stat-bar" aria-hidden="true">
-                        <span style={{ '--tile-ratio': barRatio.toFixed(3) } as CSSProperties} />
-                      </span>
-                    </div>
+          ) : benchmark && (
+            <div className="inspector-benchmark-card">
+              <h4>{m.inspector.benchmarkTitle}</h4>
+              <div className="benchmark-rows">
+                <div className="benchmark-row">
+                  <div className="benchmark-row-meta">
+                    <span>{m.inspector.selectedNode}</span>
+                    <strong>{formatMetric(entry.metric, kind, locale)}</strong>
                   </div>
-                )
-              })}
-            </div>
-          </div>
-        ) : benchmark && (
-          <div className="inspector-benchmark-card">
-            <h4>{m.inspector.benchmarkTitle}</h4>
-            <div className="benchmark-rows">
-              <div className="benchmark-row">
-                <div className="benchmark-row-meta">
-                  <span>{m.inspector.selectedNode}</span>
-                  <strong>{formatMetric(entry.metric, kind, locale)}</strong>
+                  <div className="benchmark-track" aria-hidden="true">
+                    <span
+                      className="benchmark-fill benchmark-fill--selected"
+                      style={{ '--bench-ratio': benchmark.selectedRatio.toFixed(3) } as CSSProperties}
+                    />
+                  </div>
                 </div>
-                <div className="benchmark-track" aria-hidden="true">
-                  <span
-                    className="benchmark-fill benchmark-fill--selected"
-                    style={{ '--bench-ratio': benchmark.selectedRatio.toFixed(3) } as CSSProperties}
-                  />
+                <div className="benchmark-row">
+                  <div className="benchmark-row-meta">
+                    <span>{m.inspector.leaderNode}</span>
+                    <strong>{formatMetric(benchmark.leaderValue, kind, locale)}</strong>
+                  </div>
+                  <div className="benchmark-track" aria-hidden="true">
+                    <span
+                      className="benchmark-fill benchmark-fill--leader"
+                      style={{ '--bench-ratio': benchmark.leaderRatio.toFixed(3) } as CSSProperties}
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="benchmark-row">
-                <div className="benchmark-row-meta">
-                  <span>{m.inspector.leaderNode}</span>
-                  <strong>{formatMetric(benchmark.leaderValue, kind, locale)}</strong>
-                </div>
-                <div className="benchmark-track" aria-hidden="true">
-                  <span
-                    className="benchmark-fill benchmark-fill--leader"
-                    style={{ '--bench-ratio': benchmark.leaderRatio.toFixed(3) } as CSSProperties}
-                  />
-                </div>
-              </div>
-              <div className="benchmark-row">
-                <div className="benchmark-row-meta">
-                  <span>{m.inspector.medianNode}</span>
-                  <strong>{formatMetric(benchmark.medianValue, kind, locale)}</strong>
-                </div>
-                <div className="benchmark-track" aria-hidden="true">
-                  <span
-                    className="benchmark-fill benchmark-fill--median"
-                    style={{ '--bench-ratio': benchmark.medianRatio.toFixed(3) } as CSSProperties}
-                  />
+                <div className="benchmark-row">
+                  <div className="benchmark-row-meta">
+                    <span>{m.inspector.medianNode}</span>
+                    <strong>{formatMetric(benchmark.medianValue, kind, locale)}</strong>
+                  </div>
+                  <div className="benchmark-track" aria-hidden="true">
+                    <span
+                      className="benchmark-fill benchmark-fill--median"
+                      style={{ '--bench-ratio': benchmark.medianRatio.toFixed(3) } as CSSProperties}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
         </div>
       </SpotlightCard>
     </dialog>

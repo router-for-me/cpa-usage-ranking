@@ -131,9 +131,7 @@ func (r *Reader) Read(ctx context.Context, s Selection) (Snapshot, error) {
 	columns := `s.client_id,s.total_tokens,s.input_tokens,s.output_tokens,s.cache_read_tokens,s.cache_write_tokens,s.reasoning_tokens,s.request_count,s.success_count,s.ttft_sum_ms,s.ttft_samples,s.latency_sum_ms,s.latency_samples`
 	join := ""
 	if s.Public {
-		columns += `,c.display_name,c.avatar_id,c.avatar_url,
-			COALESCE((SELECT group_concat(DISTINCT w.reporting_client ORDER BY w.reporting_client)
-				FROM client_writers w WHERE w.client_id=c.id AND w.reporting_client<>''),'')`
+		// 仅借用 clients 索引过滤不可见席位，避免对跨多日/多月统计行的每条记录重复读取字符串列与执行 client_writers 相关子查询。
 		join = ` JOIN clients c ON c.id=s.client_id AND c.disabled=0 AND c.ranking_hidden=0 AND c.withdrawn=0`
 	}
 	query := `SELECT ` + columns + ` FROM period_stats s` + join + ` WHERE s.kind=? AND s.model_id=?`
@@ -161,6 +159,12 @@ func (r *Reader) Read(ctx context.Context, s Selection) (Snapshot, error) {
 	if err := r.merge(ctx, tx, &result, &overflowed, query, args...); err != nil {
 		return Snapshot{}, classifyTimeoutErr(ctx, err)
 	}
+	// 在同一 SQLite WAL 只读快照内批量加载一次公开席位资料与上报客户端标识，彻底消除按行重复扫描与相关子查询。
+	if s.Public && len(result.Rows) > 0 {
+		if err := r.loadPublicProfiles(ctx, tx, &result); err != nil {
+			return Snapshot{}, classifyTimeoutErr(ctx, err)
+		}
+	}
 	// 当公开读请求附带 IncludeModels 时，先提交已读取完整的 model_id=0 总计只读快照逻辑之外不再丢弃已读结果：
 	// 若 model_id>0 明细扫描因超预算或自身截止时间失败，安全降级为仅返回 model_id=0（并置 ModelRowsLimited=true），
 	// 防止仅明细扫描超时就把已成功加载的聚合总计行一并丢弃。
@@ -181,9 +185,10 @@ func (r *Reader) Read(ctx context.Context, s Selection) (Snapshot, error) {
 			defer cancelModel()
 		}
 		// 已日结单日（kind='day'）仅保存 model_id=0 总计行；其余周期合并已结与未结的 model_id>0 明细。
+		// result.Rows 已完成公开可见性过滤，此处不 JOIN clients，保持纯主键顺序扫描并避免百万级随机回表。
 		limited := false
 		if s.Kind != periods.Day {
-			modelQuery := `SELECT ` + modelColumns + ` FROM period_stats s` + join + ` WHERE s.kind=? AND s.model_id>0`
+			modelQuery := `SELECT ` + modelColumns + ` FROM period_stats s WHERE s.kind=? AND s.model_id>0`
 			modelArgs := []any{kind}
 			if s.Kind == periods.Year {
 				modelQuery += ` AND s.start_day>=? AND s.start_day<?`
@@ -204,7 +209,7 @@ func (r *Reader) Read(ctx context.Context, s Selection) (Snapshot, error) {
 			}
 		}
 		if !limited {
-			modelQuery := `SELECT ` + modelColumns + ` FROM daily_stats s` + join + ` WHERE s.model_id>0`
+			modelQuery := `SELECT ` + modelColumns + ` FROM daily_stats s WHERE s.model_id>0`
 			var modelArgs []any
 			if s.Kind != periods.All {
 				modelQuery += ` AND s.day>=? AND s.day<?`
@@ -256,19 +261,19 @@ func (r *Reader) merge(ctx context.Context, tx *sql.Tx, result *Snapshot, overfl
 		return fmt.Errorf("query statistics: %w", err)
 	}
 	defer rows.Close()
+	public := result.Profiles != nil
 	for rows.Next() {
 		var id int64
 		var m reports.Metrics
-		var profile Profile
-		var reportingClients string
-		values := []any{&id, &m.TotalTokens, &m.InputTokens, &m.OutputTokens, &m.CacheReadTokens, &m.CacheWriteTokens, &m.ReasoningTokens, &m.RequestCount, &m.SuccessCount, &m.TTFTSumMS, &m.TTFTSamples, &m.LatencySumMS, &m.LatencySamples}
-		if result.Profiles != nil {
-			values = append(values, &profile.DisplayName, &profile.AvatarID, &profile.AvatarURL, &reportingClients)
-		}
-		if err := rows.Scan(values...); err != nil {
+		if err := rows.Scan(
+			&id, &m.TotalTokens, &m.InputTokens, &m.OutputTokens,
+			&m.CacheReadTokens, &m.CacheWriteTokens, &m.ReasoningTokens,
+			&m.RequestCount, &m.SuccessCount, &m.TTFTSumMS, &m.TTFTSamples,
+			&m.LatencySumMS, &m.LatencySamples,
+		); err != nil {
 			return fmt.Errorf("scan statistics: %w", err)
 		}
-		if result.Profiles != nil {
+		if public {
 			if _, skip := (*overflowed)[id]; skip {
 				continue
 			}
@@ -279,7 +284,7 @@ func (r *Reader) merge(ctx context.Context, tx *sql.Tx, result *Snapshot, overfl
 		}
 		merged, ok := reports.AddMetrics(old, m)
 		if !ok {
-			if result.Profiles == nil {
+			if !public {
 				return fmt.Errorf("client %d: %w", id, ErrOverflow)
 			}
 			// 公开快照读对单席位跨期累加溢出做席位级隔离，避免单租户异常阻塞全局榜单发布。
@@ -288,21 +293,118 @@ func (r *Reader) merge(ctx context.Context, tx *sql.Tx, result *Snapshot, overfl
 			}
 			(*overflowed)[id] = struct{}{}
 			delete(result.Rows, id)
-			delete(result.Profiles, id)
 			continue
 		}
 		result.Rows[id] = merged
-		if result.Profiles != nil && !exists {
-			if reportingClients != "" {
-				profile.ReportingClients = strings.Split(reportingClients, ",")
-			}
-			result.Profiles[id] = profile
-		}
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate statistics: %w", err)
 	}
 	return nil
+}
+
+const (
+	profilePointLookupMax = 1000
+	writerPointLookupMax  = 500
+)
+
+func (r *Reader) loadPublicProfiles(ctx context.Context, tx *sql.Tx, result *Snapshot) error {
+	n := len(result.Rows)
+	result.Profiles = make(map[int64]Profile, n)
+
+	var ids []any
+	if n <= profilePointLookupMax {
+		ids = make([]any, 0, n)
+		for id := range result.Rows {
+			ids = append(ids, id)
+		}
+		query := `SELECT id,display_name,avatar_id,avatar_url FROM clients WHERE id IN (` + placeholders(n) + `)`
+		rows, err := tx.QueryContext(ctx, query, ids...)
+		if err != nil {
+			return fmt.Errorf("query public profiles: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var profile Profile
+			if err := rows.Scan(&id, &profile.DisplayName, &profile.AvatarID, &profile.AvatarURL); err != nil {
+				return fmt.Errorf("scan public profiles: %w", err)
+			}
+			result.Profiles[id] = profile
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate public profiles: %w", err)
+		}
+	} else {
+		rows, err := tx.QueryContext(ctx, `SELECT id,display_name,avatar_id,avatar_url FROM clients WHERE disabled=0 AND ranking_hidden=0 AND withdrawn=0`)
+		if err != nil {
+			return fmt.Errorf("query public profiles: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var profile Profile
+			if err := rows.Scan(&id, &profile.DisplayName, &profile.AvatarID, &profile.AvatarURL); err != nil {
+				return fmt.Errorf("scan public profiles: %w", err)
+			}
+			if _, needed := result.Rows[id]; !needed {
+				continue
+			}
+			result.Profiles[id] = profile
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate public profiles: %w", err)
+		}
+	}
+
+	// 利用部分覆盖索引 client_writers_reporting_client(client_id, reporting_client) WHERE reporting_client<>''
+	// 一次有序扫描收集全部活跃席位的去重排序客户端标识，消除每行相关子查询与 group_concat/Split 开销。
+	var writerRows *sql.Rows
+	var err error
+	if n <= writerPointLookupMax {
+		query := `SELECT client_id,reporting_client FROM client_writers WHERE reporting_client<>'' AND client_id IN (` + placeholders(n) + `) ORDER BY client_id,reporting_client`
+		writerRows, err = tx.QueryContext(ctx, query, ids...)
+	} else {
+		writerRows, err = tx.QueryContext(ctx, `SELECT client_id,reporting_client FROM client_writers WHERE reporting_client<>'' ORDER BY client_id,reporting_client`)
+	}
+	if err != nil {
+		return fmt.Errorf("query reporting clients: %w", err)
+	}
+	defer writerRows.Close()
+	for writerRows.Next() {
+		var id int64
+		var client string
+		if err := writerRows.Scan(&id, &client); err != nil {
+			return fmt.Errorf("scan reporting clients: %w", err)
+		}
+		profile, ok := result.Profiles[id]
+		if !ok {
+			continue
+		}
+		// 索引已按 (client_id, reporting_client) 升序排列，只需比对末尾元素即可 O(1) 去重。
+		if k := len(profile.ReportingClients); k > 0 && profile.ReportingClients[k-1] == client {
+			continue
+		}
+		profile.ReportingClients = append(profile.ReportingClients, client)
+		result.Profiles[id] = profile
+	}
+	if err := writerRows.Err(); err != nil {
+		return fmt.Errorf("iterate reporting clients: %w", err)
+	}
+	return nil
+}
+
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(2*n - 1)
+	b.WriteByte('?')
+	for i := 1; i < n; i++ {
+		b.WriteString(",?")
+	}
+	return b.String()
 }
 
 func (r *Reader) mergeModels(ctx context.Context, tx *sql.Tx, result *Snapshot, modelRows map[int64]map[int64]reports.Metrics, overflowed *map[int64]struct{}, totalEntries *int, maxModelRows int, query string, args ...any) (bool, error) {

@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -121,12 +120,13 @@ func waitCacheState(t *testing.T, c *cache.Cache, count int) {
 				match = false
 				break
 			}
-			var boards map[string][]leaderboard.Entry
-			if err := json.Unmarshal([]byte(entry.Content), &boards); err != nil {
-				t.Fatal(err)
+			pd, ok := entry.Value.(*leaderboard.PeriodData)
+			if !ok || pd == nil {
+				t.Fatalf("unexpected period cache value type %T", entry.Value)
 			}
 			for _, board := range []string{"overall", "usage", "cost", "cache", "success", "ttft"} {
-				if len(boards[board]) != count {
+				b := pd.Boards[board]
+				if b == nil || len(b.Items) != count {
 					match = false
 				}
 			}

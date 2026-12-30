@@ -1,7 +1,7 @@
 import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { BrandMark } from './Brand'
 import { ReportingClientBadges } from './ReportingClientBadges'
-import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type Entry, type Leaderboard } from '../api/leaderboards'
+import { normalizeGitHubAvatarURL, type AvatarCatalog, type Board, type BoardSummary, type Entry, type Leaderboard } from '../api/leaderboards'
 import { exactMetric, formatMetric, parseCurrencyCents, type MetricKind } from '../formatMetrics'
 import { useI18n, type Locale } from '../i18n'
 import { BOARD_METRIC_KINDS } from '../leaderboardLabels'
@@ -10,19 +10,33 @@ const unitSplitPattern = /(pts|ms|[KMBT%分dhms])/
 const unitTokenPattern = /^(pts|ms|[KMBT%分dhms])$/
 const BENTO_RING_CIRCUMFERENCE = 2 * Math.PI * 13
 
-// 计算当前全量榜单条目主指标的归一化比例映射 client_id -> ratio 字符串：
+const ABOVE_FOLD_EAGER_ITEMS = 12
+
+// 计算当前页榜单条目主指标的归一化比例映射 client_id -> ratio 字符串：
+// - 优先使用后端下发的全榜 summary 极值，确保翻到任意第 N 页时进度条仍按全榜真实榜首比例渲染；
+// - 若接口未提供 summary（如兼容旧响应），以未筛选的 baselineEntries 作为极值基准，避免本地筛选扭曲比例；
 // - usage / cost 均使用 BigInt 精确比例（tokens / 美分整数），避免大数值溢出 Number 精度；
 // - ttft 反向映射（毫秒越低响应越快，进度条越充盈）。
-function computeMetricRatioMap(board: Board, entries: Entry[]): Map<string, string> {
+function computeMetricRatioMap(
+  board: Board,
+  entries: Entry[],
+  baselineEntries: Entry[],
+  summary: BoardSummary | null,
+): Map<string, string> {
   const map = new Map<string, string>()
   if (entries.length === 0) return map
   if (board === 'usage' || board === 'cost') {
-    const values = entries.map((entry) => (
+    const parseBig = (raw: string) => (
       board === 'usage'
-        ? (/^\d+$/.test(entry.metric) ? BigInt(entry.metric) : 0n)
-        : (parseCurrencyCents(entry.metric) ?? 0n)
-    ))
-    let max = 0n
+        ? (/^\d+$/.test(raw) ? BigInt(raw) : 0n)
+        : (parseCurrencyCents(raw) ?? 0n)
+    )
+    const values = entries.map((entry) => parseBig(entry.metric))
+    let max = summary ? parseBig(summary.max_metric) : 0n
+    for (const entry of baselineEntries) {
+      const value = parseBig(entry.metric)
+      if (value > max) max = value
+    }
     for (const value of values) {
       if (value > max) max = value
     }
@@ -37,17 +51,32 @@ function computeMetricRatioMap(board: Board, entries: Entry[]): Map<string, stri
     })
     return map
   }
-  const parsed = entries.map((entry) => {
-    const num = Number.parseFloat(entry.metric)
+  const parseNonNeg = (raw: string) => {
+    const num = Number.parseFloat(raw)
     return Number.isFinite(num) && num >= 0 ? num : null
-  })
+  }
+  const parsed = entries.map((entry) => parseNonNeg(entry.metric))
+  const baselineValid = baselineEntries
+    .map((entry) => parseNonNeg(entry.metric))
+    .filter((value): value is number => value !== null)
   if (board === 'ttft') {
     const valid = parsed.filter((value): value is number => value !== null)
-    const min = valid.length ? Math.min(...valid) : 0
-    const max = valid.length ? Math.max(...valid) : 0
+    const allValid = baselineValid.length > 0 ? baselineValid : valid
+    const summaryMin = summary ? Number.parseFloat(summary.min_metric) : Number.NaN
+    const summaryMax = summary ? Number.parseFloat(summary.max_metric) : Number.NaN
+    let min = Number.isFinite(summaryMin) && summaryMin >= 0 ? summaryMin : (allValid.length ? Math.min(...allValid) : 0)
+    let max = Number.isFinite(summaryMax) && summaryMax >= 0 ? summaryMax : (allValid.length ? Math.max(...allValid) : 0)
+    for (const value of allValid) {
+      if (value < min) min = value
+      if (value > max) max = value
+    }
+    for (const value of valid) {
+      if (value < min) min = value
+      if (value > max) max = value
+    }
     entries.forEach((entry, index) => {
       const value = parsed[index]
-      if (value === null || valid.length === 0) {
+      if (value === null || (allValid.length === 0 && !summary)) {
         map.set(entry.client_id, '0')
       } else if (max <= min) {
         map.set(entry.client_id, '1.000')
@@ -58,7 +87,12 @@ function computeMetricRatioMap(board: Board, entries: Entry[]): Map<string, stri
     })
     return map
   }
-  const max = Math.max(0, ...parsed.filter((value): value is number => value !== null))
+  const summaryMax = summary ? Number.parseFloat(summary.max_metric) : Number.NaN
+  const max = Math.max(
+    Number.isFinite(summaryMax) && summaryMax > 0 ? summaryMax : 0,
+    ...baselineValid,
+    ...parsed.filter((value): value is number => value !== null),
+  )
   entries.forEach((entry, index) => {
     const value = parsed[index]
     if (max <= 0 || value === null || value <= 0) {
@@ -125,6 +159,7 @@ const LeaderboardTableRow = memo(function LeaderboardTableRow({
   metricLabel,
   locale,
   ratio,
+  deferred,
   avatars,
   isInspected,
   interactive,
@@ -136,6 +171,7 @@ const LeaderboardTableRow = memo(function LeaderboardTableRow({
   metricLabel: string
   locale: Locale
   ratio: string
+  deferred: boolean
   avatars: AvatarCatalog | null
   isInspected: boolean
   interactive: boolean
@@ -146,7 +182,7 @@ const LeaderboardTableRow = memo(function LeaderboardTableRow({
   return (
     <tr
       role="row"
-      className={`leaderboard-row leaderboard-group${topClass}${isInspected ? ' leaderboard-group--inspected' : ''}`}
+      className={`leaderboard-row leaderboard-group${topClass}${deferred ? ' leaderboard-row--deferred' : ''}${isInspected ? ' leaderboard-group--inspected' : ''}`}
       data-inspected={isInspected ? 'true' : undefined}
       onClick={interactive && onInspect ? () => onInspect(entry.client_id) : undefined}
     >
@@ -228,7 +264,7 @@ const LeaderboardBentoCard = memo(function LeaderboardBentoCard({
   return (
     <div
       role="listitem"
-      className={`bento-contender-card${entry.rank <= 3 ? ` bento-contender-card--rank-${entry.rank}` : ''}${selected ? ' bento-contender-card--selected' : ''}${index < 8 ? ' bento-contender-card--stagger' : ''}`}
+      className={`bento-contender-card${entry.rank <= 3 ? ` bento-contender-card--rank-${entry.rank}` : ''}${selected ? ' bento-contender-card--selected' : ''}${index < 8 ? ' bento-contender-card--stagger' : ''}${index >= ABOVE_FOLD_EAGER_ITEMS ? ' bento-contender-card--deferred' : ''}`}
       style={index < 8 ? ({ '--row-index': index } as CSSProperties) : undefined}
       onClick={() => onInspect(entry.client_id)}
     >
@@ -302,7 +338,10 @@ export const LeaderboardTable = memo(function LeaderboardTable({
 }) {
   const { locale, m } = useI18n()
   const visibleEntries = entries ?? data.entries
-  const ratioMap = useMemo(() => computeMetricRatioMap(data.board, data.entries), [data.board, data.entries])
+  const ratioMap = useMemo(
+    () => computeMetricRatioMap(data.board, visibleEntries, data.entries, data.summary),
+    [data.board, visibleEntries, data.entries, data.summary],
+  )
   const interactive = Boolean(onInspect) && !renderAction
   const metricLabel = m.boards[data.board].metric
 
@@ -320,7 +359,7 @@ export const LeaderboardTable = memo(function LeaderboardTable({
           {renderAction && <th scope="col" role="columnheader" className="admin-row-action">{m.table.action}</th>}
         </tr>
       </thead>
-      {/* 单一 tbody + 槽位稳定 key：切榜原地更新 100 行，避免 100 个 tbody 重排并启用 content-visibility: auto 跳绘离屏行。 */}
+      {/* 单一 tbody + 槽位稳定 key：切页/切榜原地复用行 DOM；仅对首屏外行启用 content-visibility: auto 跳绘离屏行。 */}
       <tbody role="rowgroup" className="leaderboard-body">
         {visibleEntries.map((entry, index) => (
           <LeaderboardTableRow
@@ -330,6 +369,7 @@ export const LeaderboardTable = memo(function LeaderboardTable({
             metricLabel={metricLabel}
             locale={locale}
             ratio={ratioMap.get(entry.client_id) ?? '0'}
+            deferred={index >= ABOVE_FOLD_EAGER_ITEMS}
             avatars={avatars}
             isInspected={inspectedId === entry.client_id}
             interactive={interactive}
@@ -356,7 +396,10 @@ export const LeaderboardBentoGrid = memo(function LeaderboardBentoGrid({
   onInspect: (clientId: string) => void
 }) {
   const { locale } = useI18n()
-  const ratioMap = useMemo(() => computeMetricRatioMap(data.board, data.entries), [data.board, data.entries])
+  const ratioMap = useMemo(
+    () => computeMetricRatioMap(data.board, entries, data.entries, data.summary),
+    [data.board, entries, data.entries, data.summary],
+  )
 
   return (
     <div className="bento-standings-grid" role="list">

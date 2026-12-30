@@ -214,7 +214,7 @@ func TestWilsonSuccessOrderingAndOverallReliability(t *testing.T) {
 	}
 }
 
-func TestExactIntegersTiesPrecisionAndTop100(t *testing.T) {
+func TestExactIntegersTiesPrecisionAndFullRankingBeyond100(t *testing.T) {
 	s := snapshot()
 	for id := int64(1); id <= 102; id++ {
 		add(&s, id, reports.Metrics{RequestCount: 1, SuccessCount: 1, TotalTokens: 9007199254740993, InputTokens: 10000, CacheReadTokens: 1000, TTFTSamples: 1, TTFTSumMS: 10.004})
@@ -226,8 +226,8 @@ func TestExactIntegersTiesPrecisionAndTop100(t *testing.T) {
 	s.Rows[102] = m
 	b := build(t, s)
 	rows := b[leaderboard.Usage]
-	if len(rows) != 100 || rows[0].ClientID != "102" || rows[0].Metric != "9007199254740994" || rows[1].Rank != 2 || rows[99].Rank != 2 || rows[99].ClientID != "99" {
-		t.Fatal(rows[0], rows[1], rows[99])
+	if len(rows) != 102 || rows[0].ClientID != "102" || rows[0].Metric != "9007199254740994" || rows[1].Rank != 2 || rows[99].Rank != 2 || rows[99].ClientID != "99" || rows[101].Rank != 2 || rows[101].ClientID != "101" {
+		t.Fatal(len(rows), rows[0], rows[1], rows[99], rows[101])
 	}
 	if find(t, b[leaderboard.Cache], 102).Rank != 1 || find(t, b[leaderboard.TTFT], 1).Rank != 1 {
 		t.Fatal("bad decimal ordering")
@@ -243,9 +243,9 @@ func TestExactIntegersTiesPrecisionAndTop100(t *testing.T) {
 	}
 }
 
-func TestReferencesUseAllCandidatesBeforeTop100(t *testing.T) {
-	// 保持候选池人数完全不变，仅将位于 Top100 之外的席位 #101 的 TTFT 从 8000ms 改为 100ms，
-	// 严格隔离证明 Top100 之外席位的耗时确实在截断前进入基准。
+func TestReferencesUseAllCandidatesBeyond100(t *testing.T) {
+	// 保持候选池人数完全不变，仅将排名第 101 的席位 #101 的 TTFT 从 8000ms 改为 100ms，
+	// 严格验证排名在 100 名之后的席位既完整保留在全量榜单中，也正常参与延迟基准定标。
 	buildWithSeat101TTFT := func(ttft101 float64) []leaderboard.Entry {
 		s := snapshot()
 		for id := int64(1); id <= 101; id++ {
@@ -266,13 +266,12 @@ func TestReferencesUseAllCandidatesBeforeTop100(t *testing.T) {
 			})
 		}
 		entries := build(t, s)[leaderboard.Overall]
-		if len(entries) != 100 {
-			t.Fatalf("len=%d want 100", len(entries))
+		if len(entries) != 101 {
+			t.Fatalf("len=%d want 101", len(entries))
 		}
-		for _, entry := range entries {
-			if entry.ClientID == "101" {
-				t.Fatal("expected seat 101 to rank outside Top 100")
-			}
+		seat101 := find(t, entries, 101)
+		if seat101.Rank <= 100 {
+			t.Fatalf("expected seat 101 to rank outside Top 100, got rank=%d", seat101.Rank)
 		}
 		return entries
 	}
@@ -281,7 +280,7 @@ func TestReferencesUseAllCandidatesBeforeTop100(t *testing.T) {
 	scoreFastRef := parseScore(t, find(t, fastRef, 1).Metric)
 	scoreSlowRef := parseScore(t, find(t, slowRef, 1).Metric)
 	if scoreFastRef >= scoreSlowRef {
-		t.Fatalf("candidate #101 did not enter latency baseline before top-100 truncation: fastRef=%.2f slowRef=%.2f", scoreFastRef, scoreSlowRef)
+		t.Fatalf("candidate #101 did not enter latency baseline: fastRef=%.2f slowRef=%.2f", scoreFastRef, scoreSlowRef)
 	}
 }
 

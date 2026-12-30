@@ -4,6 +4,7 @@ import {
   BOARD_STALE_MS,
   clearLeaderboardCache,
   getCachedLeaderboard,
+  getCachedParticipantSummary,
   invalidateLeaderboardCache,
   isSameLeaderboardSnapshot,
   joinInFlightPrefetch,
@@ -11,17 +12,32 @@ import {
   loadSharedLeaderboardWith,
   prefetchLeaderboardWith,
   setCachedLeaderboard,
+  setCachedParticipantSummary,
 } from '../leaderboardCache'
-import type { AvatarCatalog, Board, Leaderboard, Period } from '../leaderboards'
+import type { AvatarCatalog, Board, Leaderboard, ParticipantSummary, Period } from '../leaderboards'
 
-function makeBoard(board: Board, period: Period, generatedAt = '2026-12-08T10:00:00Z', metric = '100'): Leaderboard {
+function makeBoard(
+  board: Board,
+  period: Period,
+  generatedAt = '2026-12-08T10:00:00Z',
+  metric = '100',
+): Leaderboard {
+  const entry = { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric }
   return {
     board,
     period,
     start: '2026-12-08',
     end: '2026-12-09',
     generated_at: generatedAt,
-    entries: [{ rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric }],
+    total: 1,
+    total_participants: 1,
+    offset: 0,
+    limit: 100,
+    has_more: false,
+    summary: null,
+    top_entries: [entry],
+    entries: [entry],
+    query: '',
   }
 }
 
@@ -162,5 +178,49 @@ describe('leaderboard in-memory SWR cache', () => {
     resolveShared(payload)
     await expect(radarReq).resolves.toEqual(payload)
     expect(getCachedLeaderboard('ttft', 'today')?.data).toEqual(payload)
+  })
+
+  it('isolates cache entries per page, limit, and search query', () => {
+    const p1 = makeBoard('usage', 'today', '2026-12-08T10:00:00Z', '500')
+    const p2: Leaderboard = { ...makeBoard('usage', 'today', '2026-12-08T10:00:00Z', '200'), offset: 100 }
+    const searched: Leaderboard = { ...makeBoard('usage', 'today', '2026-12-08T10:00:00Z', '150'), query: 'alpha' }
+
+    setCachedLeaderboard(p1, 1000, undefined, { page: 1, limit: 100, q: '' }, 'W/"p1"')
+    setCachedLeaderboard(p2, 1000, undefined, { page: 2, limit: 100, q: '' }, 'W/"p2"')
+    setCachedLeaderboard(searched, 1000, undefined, { page: 1, limit: 100, q: 'Alpha' }, 'W/"q"')
+
+    expect(getCachedLeaderboard('usage', 'today', 1000, { page: 1, limit: 100, q: '' })).toEqual({ data: p1, fresh: true, etag: 'W/"p1"' })
+    expect(getCachedLeaderboard('usage', 'today', 1000, { page: 2, limit: 100, q: '' })).toEqual({ data: p2, fresh: true, etag: 'W/"p2"' })
+    expect(getCachedLeaderboard('usage', 'today', 1000, { page: 1, limit: 100, q: 'alpha' })).toEqual({ data: searched, fresh: true, etag: 'W/"q"' })
+  })
+
+  it('preserves stored ETag when prefetch resolves after fetcher already cached the entry with an ETag', async () => {
+    const payload = makeBoard('usage', 'today', '2026-12-08T10:00:00Z', '777')
+    const fetcher = vi.fn(async () => {
+      setCachedLeaderboard(payload, 2000, undefined, { page: 1, limit: 100, q: '' }, 'W/"keep-etag"')
+      return payload
+    })
+    await prefetchLeaderboardWith('usage', 'today', fetcher, { page: 1, limit: 100, q: '' })
+    expect(getCachedLeaderboard('usage', 'today', 2000, { page: 1, limit: 100, q: '' })?.etag).toBe('W/"keep-etag"')
+  })
+
+  it('prevents older delayed participant summaries from overwriting a newer snapshot in the same UTC window', () => {
+    const makeSummary = (generatedAt: string, rank: number): ParticipantSummary => ({
+      period: 'today',
+      start: '2026-12-08',
+      end: '2026-12-09',
+      generated_at: generatedAt,
+      participant: { client_id: '42', display_name: 'Alice', avatar_id: '1', reporting_clients: [] },
+      standings: { usage: { rank, metric: '1000' }, cost: null, cache: null, success: null, ttft: null },
+      board_summaries: { usage: null, cost: null, cache: null, success: null, ttft: null },
+      reference_board: 'usage',
+      reference_leader: null,
+      reference_metrics: null,
+    })
+    const newer = makeSummary('2026-12-08T10:05:00Z', 3)
+    const older = makeSummary('2026-12-08T10:00:00Z', 5)
+    setCachedParticipantSummary('usage', 'today', '42', newer, 1000, undefined, 'W/"new"')
+    setCachedParticipantSummary('usage', 'today', '42', older, 1001, undefined, 'W/"old"')
+    expect(getCachedParticipantSummary('usage', 'today', '42', 1002)).toEqual({ data: newer, fresh: true, etag: 'W/"new"' })
   })
 })

@@ -2,7 +2,6 @@ package test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -322,14 +321,12 @@ func TestRealBoardsPublishFixedPeriodsAcrossMidnight(t *testing.T) {
 	if yesterday.Start != "2026-12-31" || yesterday.End != "2027-01-01" || yesterday.GeneratedAt != "2027-01-01T00:00:01Z" || year.Start != "2027-01-01" {
 		t.Fatal(yesterday, year)
 	}
-	var y, a map[string][]leaderboard.Entry
-	if err := json.Unmarshal([]byte(yesterday.Content), &y); err != nil {
-		t.Fatal(err)
+	y, okY := yesterday.Value.(*leaderboard.PeriodData)
+	a, okA := all.Value.(*leaderboard.PeriodData)
+	if !okY || !okA || y == nil || a == nil {
+		t.Fatalf("unexpected period snapshot values: yesterday=%T all=%T", yesterday.Value, all.Value)
 	}
-	if err := json.Unmarshal([]byte(all.Content), &a); err != nil {
-		t.Fatal(err)
-	}
-	if len(y[leaderboard.Usage]) != 1 || y[leaderboard.Usage][0].Metric != "12" || len(a[leaderboard.Overall]) != 1 {
+	if len(y.Boards[leaderboard.Usage].Items) != 1 || y.Boards[leaderboard.Usage].Items[0].Metric != "12" || len(a.Boards[leaderboard.Overall].Items) != 1 {
 		t.Fatal(y, a)
 	}
 	if _, err := db.Writer.Exec(`UPDATE clients SET disabled=1 WHERE id=1`); err != nil {
@@ -346,10 +343,8 @@ func TestRealBoardsPublishFixedPeriodsAcrossMidnight(t *testing.T) {
 	})
 	second, _ := c.Current()
 	freshAll, _ := second.Get("all")
-	if err := json.Unmarshal([]byte(freshAll.Content), &a); err != nil {
-		t.Fatal(err)
-	}
-	if len(a[leaderboard.Overall]) != 0 || freshAll.GeneratedAt != "2027-01-02T00:00:01Z" {
+	a, okA = freshAll.Value.(*leaderboard.PeriodData)
+	if !okA || a == nil || len(a.Boards[leaderboard.Overall].Items) != 0 || freshAll.GeneratedAt != "2027-01-02T00:00:01Z" {
 		t.Fatal(a, freshAll)
 	}
 	old, _ := first.Get("yesterday")
@@ -379,16 +374,16 @@ func TestRealBoardFailureKeepsOnlyFailedPeriod(t *testing.T) {
 	failed := make(chan struct{}, 2)
 	items := leaderboard.Items()
 	last := &items[len(items)-1]
-	encode := last.Encode
-	last.Encode = func(ctx context.Context, s statistics.Snapshot, w io.Writer) error {
+	buildFn := last.Build
+	last.Build = func(ctx context.Context, s statistics.Snapshot, when time.Time) (any, int, error) {
 		if fail.Load() {
 			select {
 			case failed <- struct{}{}:
 			default:
 			}
-			return errors.New("injected final item failure")
+			return nil, 0, errors.New("injected final item failure")
 		}
-		return encode(ctx, s, w)
+		return buildFn(ctx, s, when)
 	}
 	opts := cache.DefaultOptions()
 	opts.Interval = 60 * time.Millisecond
@@ -408,8 +403,8 @@ func TestRealBoardFailureKeepsOnlyFailedPeriod(t *testing.T) {
 	waitFor(t, func() bool {
 		s, _ := c.Current()
 		entry, _ := s.Get("today")
-		var boards map[string][]leaderboard.Entry
-		return json.Unmarshal([]byte(entry.Content), &boards) == nil && len(boards[leaderboard.Usage]) == 1 && boards[leaderboard.Usage][0].Metric == "99"
+		pd, ok := entry.Value.(*leaderboard.PeriodData)
+		return ok && pd != nil && len(pd.Boards[leaderboard.Usage].Items) == 1 && pd.Boards[leaderboard.Usage].Items[0].Metric == "99"
 	})
 	still, _ := c.Current()
 	before, _ := first.Get("all")
@@ -424,13 +419,13 @@ func TestRealBoardFailureKeepsOnlyFailedPeriod(t *testing.T) {
 			return false
 		}
 		entry, _ := s.Get("all")
-		var boards map[string][]leaderboard.Entry
-		return json.Unmarshal([]byte(entry.Content), &boards) == nil && len(boards[leaderboard.Usage]) == 1 && boards[leaderboard.Usage][0].Metric == "99"
+		pd, ok := entry.Value.(*leaderboard.PeriodData)
+		return ok && pd != nil && len(pd.Boards[leaderboard.Usage].Items) == 1 && pd.Boards[leaderboard.Usage].Items[0].Metric == "99"
 	})
 	old, _ := first.Get("all")
-	var boards map[string][]leaderboard.Entry
-	if err := json.Unmarshal([]byte(old.Content), &boards); err != nil || boards[leaderboard.Usage][0].Metric != "12" {
-		t.Fatal(err, boards)
+	oldPD, ok := old.Value.(*leaderboard.PeriodData)
+	if !ok || oldPD == nil || oldPD.Boards[leaderboard.Usage].Items[0].Metric != "12" {
+		t.Fatal(ok, oldPD)
 	}
 }
 
@@ -475,5 +470,50 @@ func TestTimerSkipsOverlapAndOldTicksAndStops(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestBuildItemEnforcesCapacityBudget(t *testing.T) {
+	_, r := cacheFixture(t)
+	opts := cache.DefaultOptions()
+	opts.Interval = 25 * time.Millisecond
+	opts.MaxBytes = 100
+	var oversize atomic.Bool
+	var calls atomic.Int32
+	allowSubsequent := make(chan struct{})
+	item := cache.Item{
+		ID:   "structured",
+		Kind: periods.All,
+		Build: func(ctx context.Context, _ statistics.Snapshot, _ time.Time) (any, int, error) {
+			n := calls.Add(1)
+			if n > 1 {
+				select {
+				case <-allowSubsequent:
+				case <-ctx.Done():
+					return nil, 0, ctx.Err()
+				}
+			}
+			if oversize.Load() {
+				return &n, 101, nil
+			}
+			return &n, 64, nil
+		},
+	}
+	c, err := cache.New(r, []cache.Item{item}, opts, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = run(t, c)
+	waitFor(t, func() bool { _, e := c.Current(); return e == nil })
+	first, _ := c.Current()
+	firstEntry, _ := first.Get("structured")
+	oversize.Store(true)
+	close(allowSubsequent)
+	before := calls.Load()
+	waitFor(t, func() bool { return calls.Load() > before+1 })
+	now, _ := c.Current()
+	nowEntry, _ := now.Get("structured")
+	if nowEntry != firstEntry {
+		t.Fatal("oversized Build item replaced published snapshot")
 	}
 }

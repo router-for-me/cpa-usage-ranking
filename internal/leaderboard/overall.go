@@ -1,9 +1,10 @@
 package leaderboard
 
 import (
+	"cmp"
 	"context"
 	"math"
-	"sort"
+	"slices"
 
 	"cpa-usage-ranking/internal/models"
 	"cpa-usage-ranking/internal/periods"
@@ -182,7 +183,17 @@ func buildPrefixSuffix(entries []seatSampleEntry) (map[int64]int, []weightedMean
 	if n == 0 {
 		return nil, nil, nil, nil, nil
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].seatID < entries[j].seatID })
+	// 调用方通常已按 seatID 升序追加，先线性验证有序性，仅在乱序时才排序。
+	ordered := true
+	for i := 1; i < n; i++ {
+		if entries[i].seatID < entries[i-1].seatID {
+			ordered = false
+			break
+		}
+	}
+	if !ordered {
+		slices.SortFunc(entries, func(a, b seatSampleEntry) int { return cmp.Compare(a.seatID, b.seatID) })
+	}
 	lookup := make(map[int64]int, n)
 	preM := make([]weightedMean, n+1)
 	sufM := make([]weightedMean, n+1)
@@ -256,19 +267,32 @@ func relativeTierFactor(tier, anchor float64) float64 {
 	return rel
 }
 
-// scoreOverall 实现公平场景与算力校准综合总分（FCIS）。
+// scoreOverallAndCost 实现公平场景与算力校准综合总分（FCIS）与精确总价（cost）联合计算：
+// 单次提取并守恒校验每个席位的按模型明细行，同时服务于 FCIS 与 cost，消除重复遍历与排序开销。
 // 所有浮点统计均先按稳定 ID 升序遍历，并定期响应 ctx 取消，保证结果确定且有界。
-func scoreOverall(ctx context.Context, all []*candidate, s statistics.Snapshot, registry *models.Registry) error {
+func scoreOverallAndCost(ctx context.Context, all []*candidate, s statistics.Snapshot, registry *models.Registry) error {
 	if len(all) == 0 {
 		return nil
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].id < all[j].id })
+	// 调用方通常已按 id 升序排列；保险检查确保确定性且避免重复排序。
+	sorted := true
+	for i := 1; i < len(all); i++ {
+		if all[i].id < all[i-1].id {
+			sorted = false
+			break
+		}
+	}
+	if !sorted {
+		slices.SortFunc(all, func(a, b *candidate) int { return cmp.Compare(a.id, b.id) })
+	}
 
 	prepared := make([]seatPrepared, len(all))
 	baselines := make(map[int64]*baselinePool)
+	hasPricing := registry.HasPricing()
 
-	// 收集规模前沿的合规定标样本（Wilson>=0.65 且有效成功数>=30）。
-	calibWorkValues := make([]float64, 0, len(all))
+	// O(N) 标量跟踪合规定标样本的 Top-2 工作量，替代原有的全量 O(N log N) 排序与切片分配。
+	var calibWorkCount int
+	var top1Work, top2Work float64
 
 	for i, c := range all {
 		if i&255 == 0 {
@@ -276,11 +300,21 @@ func scoreOverall(ctx context.Context, all []*candidate, s statistics.Snapshot, 
 				return err
 			}
 		}
-		sp := prepareSeat(c, s.ModelRows[c.id], registry, baselines)
+		rawRows := extractModelRows(c.metrics, s.ModelRows[c.id])
+		if hasPricing {
+			c.cost = computeSeatCost(rawRows, registry)
+		}
+		sp := prepareSeatRows(c, rawRows, registry, baselines)
 		prepared[i] = sp
 
 		if sp.calibrationEligible && sp.workUnits > 0 {
-			calibWorkValues = append(calibWorkValues, sp.workUnits)
+			calibWorkCount++
+			if sp.workUnits >= top1Work {
+				top2Work = top1Work
+				top1Work = sp.workUnits
+			} else if sp.workUnits > top2Work {
+				top2Work = sp.workUnits
+			}
 		}
 	}
 
@@ -335,8 +369,8 @@ func scoreOverall(ctx context.Context, all []*candidate, s statistics.Snapshot, 
 	if len(latRefSlice) == 0 {
 		latRefSlice = fallbackLatNorm
 	}
-	sort.Slice(ttftRefSlice, func(i, j int) bool { return ttftRefSlice[i].val < ttftRefSlice[j].val })
-	sort.Slice(latRefSlice, func(i, j int) bool { return latRefSlice[i].val < latRefSlice[j].val })
+	slices.SortFunc(ttftRefSlice, func(a, b idFloat) int { return cmpFloat(a.val, b.val) })
+	slices.SortFunc(latRefSlice, func(a, b idFloat) int { return cmpFloat(a.val, b.val) })
 
 	ttftRefIndex := make(map[int64]int, len(ttftRefSlice))
 	for idx, item := range ttftRefSlice {
@@ -347,7 +381,7 @@ func scoreOverall(ctx context.Context, all []*candidate, s statistics.Snapshot, 
 		latRefIndex[item.id] = idx
 	}
 
-	workRef := computeUsageFrontier(calibWorkValues, s.Kind)
+	workRef := computeUsageFrontierTop2(calibWorkCount, top1Work, top2Work, s.Kind)
 	logDenom := math.Log1p(usageLogScaleLambda)
 
 	for i := range prepared {
@@ -466,8 +500,7 @@ func medianExcludingAt(sorted []idFloat, skipIdx int, fallback float64) float64 
 	return med
 }
 
-func prepareSeat(c *candidate, byModel map[int64]reports.Metrics, registry *models.Registry, baselines map[int64]*baselinePool) seatPrepared {
-	rawRows := extractModelRows(c.metrics, byModel)
+func prepareSeatRows(c *candidate, rawRows []rawModelEntry, registry *models.Registry, baselines map[int64]*baselinePool) seatPrepared {
 	succTotal := clampInt64(c.metrics.SuccessCount, 0, c.metrics.RequestCount)
 	calibEligible := c.wilson >= calibrationMinWilson && succTotal >= calibrationMinSuccesses
 
@@ -592,6 +625,25 @@ func extractModelRows(total reports.Metrics, byModel map[int64]reports.Metrics) 
 	if len(byModel) == 0 {
 		return []rawModelEntry{{modelID: 0, metrics: total}}
 	}
+	// 单模型快路径（生产高频情形）：零 ids 切片分配、零排序。
+	if len(byModel) == 1 {
+		for id, m := range byModel {
+			if id <= 0 || m.RequestCount <= 0 {
+				return []rawModelEntry{{modelID: 0, metrics: total}}
+			}
+			if !conservesMetrics(m, total) {
+				return []rawModelEntry{{modelID: 0, metrics: total}}
+			}
+			rem := subtractMetrics(total, m)
+			if rem.RequestCount > 0 {
+				return []rawModelEntry{{modelID: 0, metrics: rem}, {modelID: id, metrics: m}}
+			}
+			if rem.TotalTokens > 0 {
+				return []rawModelEntry{{modelID: 0, metrics: total}}
+			}
+			return []rawModelEntry{{modelID: id, metrics: m}}
+		}
+	}
 	ids := make([]int64, 0, len(byModel))
 	for id, m := range byModel {
 		if id > 0 && m.RequestCount > 0 {
@@ -601,7 +653,7 @@ func extractModelRows(total reports.Metrics, byModel map[int64]reports.Metrics) 
 	if len(ids) == 0 {
 		return []rawModelEntry{{modelID: 0, metrics: total}}
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	slices.Sort(ids)
 
 	rows := make([]rawModelEntry, 0, len(ids)+1)
 	var sum reports.Metrics
@@ -617,20 +669,35 @@ func extractModelRows(total reports.Metrics, byModel map[int64]reports.Metrics) 
 	}
 
 	// 整数域守恒校验：若明细任一计数超过 model_id=0 总计，说明明细与总计不一致，安全降级至总计行。
-	if sum.TotalTokens > total.TotalTokens ||
-		sum.InputTokens > total.InputTokens ||
-		sum.OutputTokens > total.OutputTokens ||
-		sum.CacheReadTokens > total.CacheReadTokens ||
-		sum.CacheWriteTokens > total.CacheWriteTokens ||
-		sum.ReasoningTokens > total.ReasoningTokens ||
-		sum.RequestCount > total.RequestCount ||
-		sum.SuccessCount > total.SuccessCount ||
-		sum.TTFTSamples > total.TTFTSamples ||
-		sum.LatencySamples > total.LatencySamples {
+	if !conservesMetrics(sum, total) {
 		return []rawModelEntry{{modelID: 0, metrics: total}}
 	}
 
-	rem := reports.Metrics{
+	rem := subtractMetrics(total, sum)
+	if rem.RequestCount > 0 {
+		rows = append([]rawModelEntry{{modelID: 0, metrics: rem}}, rows...)
+	} else if rem.TotalTokens > 0 {
+		// 仅有未归属 Token 但无对应剩余请求数说明明细与总计不一致，统一回退总计行而不伪造请求。
+		return []rawModelEntry{{modelID: 0, metrics: total}}
+	}
+	return rows
+}
+
+func conservesMetrics(sum, total reports.Metrics) bool {
+	return sum.TotalTokens <= total.TotalTokens &&
+		sum.InputTokens <= total.InputTokens &&
+		sum.OutputTokens <= total.OutputTokens &&
+		sum.CacheReadTokens <= total.CacheReadTokens &&
+		sum.CacheWriteTokens <= total.CacheWriteTokens &&
+		sum.ReasoningTokens <= total.ReasoningTokens &&
+		sum.RequestCount <= total.RequestCount &&
+		sum.SuccessCount <= total.SuccessCount &&
+		sum.TTFTSamples <= total.TTFTSamples &&
+		sum.LatencySamples <= total.LatencySamples
+}
+
+func subtractMetrics(total, sum reports.Metrics) reports.Metrics {
+	return reports.Metrics{
 		TotalTokens:      total.TotalTokens - sum.TotalTokens,
 		InputTokens:      total.InputTokens - sum.InputTokens,
 		OutputTokens:     total.OutputTokens - sum.OutputTokens,
@@ -644,13 +711,6 @@ func extractModelRows(total reports.Metrics, byModel map[int64]reports.Metrics) 
 		LatencySumMS:     subClampFloat(total.LatencySumMS, sum.LatencySumMS),
 		LatencySamples:   total.LatencySamples - sum.LatencySamples,
 	}
-	if rem.RequestCount > 0 {
-		rows = append([]rawModelEntry{{modelID: 0, metrics: rem}}, rows...)
-	} else if rem.TotalTokens > 0 {
-		// 仅有未归属 Token 但无对应剩余请求数说明明细与总计不一致，统一回退总计行而不伪造请求。
-		return []rawModelEntry{{modelID: 0, metrics: total}}
-	}
-	return rows
 }
 
 func computeCacheEfficiency(sp *seatPrepared) float64 {
@@ -797,16 +857,15 @@ func expectedCacheRate(avgInput, outToIn float64) float64 {
 	return cacheExpectationMaxRate * (avgInput / (avgInput + cacheExpectationHalfInp)) / (1.0 + cacheExpectationOutSlope*outToIn)
 }
 
-func computeUsageFrontier(workValues []float64, kind string) float64 {
+func computeUsageFrontierTop2(count int, top1, top2 float64, kind string) float64 {
 	floor := usageFloorForPeriod(kind)
-	if len(workValues) == 0 {
+	if count <= 0 {
 		return floor
 	}
-	sort.Slice(workValues, func(i, j int) bool { return workValues[i] > workValues[j] })
-	if len(workValues) == 1 {
-		return math.Max(floor, workValues[0])
+	if count == 1 {
+		return math.Max(floor, top1)
 	}
-	winsorized := math.Min(workValues[0], usageLeaderWinsorRatio*workValues[1])
+	winsorized := math.Min(top1, usageLeaderWinsorRatio*top2)
 	return math.Max(floor, winsorized)
 }
 
@@ -829,23 +888,6 @@ func lookupScoringMeta(registry *models.Registry, modelID int64) models.ScoringM
 	}
 	meta, _ := registry.ScoringMeta(modelID)
 	return meta
-}
-
-func positiveMedianOr(values []float64, fallback float64) float64 {
-	if len(values) == 0 {
-		return fallback
-	}
-	sort.Float64s(values)
-	n := len(values)
-	med := values[n/2]
-	if n%2 == 0 {
-		lower := values[n/2-1]
-		med = lower + (med-lower)/2
-	}
-	if med <= 0 || math.IsNaN(med) || math.IsInf(med, 0) {
-		return fallback
-	}
-	return med
 }
 
 func safeScale(value, factor float64) float64 {

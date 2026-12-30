@@ -18,7 +18,7 @@ import (
 const (
 	DefaultRefreshInterval = 5 * time.Minute
 	DefaultItemTimeout     = 30 * time.Second
-	DefaultMaxBytes        = 16 << 20
+	DefaultMaxBytes        = 128 << 20
 	MaxItems               = 32
 )
 
@@ -29,7 +29,8 @@ var (
 	ErrRunning     = errors.New("cache worker already running")
 )
 
-// Item 是编译时确定的构建项。读取统一由缓存负责，Encode 只接收已结束事务的候选数据。
+// Item 是编译时确定的构建项。读取统一由缓存负责，Encode 或 Build 只接收已结束事务的候选数据。
+// Encode 与 Build 必须恰好设置其一。
 type Item struct {
 	ID, Kind       string
 	ModelID        int64
@@ -38,6 +39,7 @@ type Item struct {
 	Public         bool
 	IncludeModels  bool // 仅在 ModelID=0 时有效；同事务附带读取按模型明细行。
 	Encode         func(context.Context, statistics.Snapshot, io.Writer) error
+	Build          func(context.Context, statistics.Snapshot, time.Time) (value any, approxBytes int, err error)
 }
 
 type Options struct {
@@ -52,8 +54,20 @@ func DefaultOptions() Options {
 	return Options{Interval: DefaultRefreshInterval, ItemTimeout: DefaultItemTimeout, MaxBytes: DefaultMaxBytes, Now: time.Now}
 }
 
-// Entry 和 Snapshot 对外只暴露不可变的字符串与值，周期标识和内容一起发布。
-type Entry struct{ Kind, Start, End, GeneratedAt, Content string }
+// Entry 和 Snapshot 对外只暴露不可变的值与引用（Value 须为不可变指针等可比较值），周期标识和内容一起发布。
+type Entry struct {
+	Kind, Start, End, GeneratedAt, Content string
+	Value                                  any
+	Bytes                                  int
+}
+
+func (e Entry) sizeBytes() int {
+	if e.Bytes > 0 {
+		return e.Bytes
+	}
+	return len(e.Content)
+}
+
 type Snapshot struct{ entries map[string]Entry }
 
 func (s Snapshot) Get(id string) (Entry, bool) { e, ok := s.entries[id]; return e, ok }
@@ -83,7 +97,7 @@ func New(reader SnapshotReader, items []Item, opts Options, logger *slog.Logger)
 	}
 	seen := make(map[string]bool, len(items))
 	for _, item := range items {
-		if item.ID == "" || len(item.ID) > 128 || seen[item.ID] || item.Encode == nil || (item.DayOffset != 0 && item.DayOffset != -1) || (item.CompletePeriod && (item.DayOffset != 0 || (item.Kind != periods.Week && item.Kind != periods.Month))) {
+		if item.ID == "" || len(item.ID) > 128 || seen[item.ID] || (item.Encode == nil) == (item.Build == nil) || (item.DayOffset != 0 && item.DayOffset != -1) || (item.CompletePeriod && (item.DayOffset != 0 || (item.Kind != periods.Week && item.Kind != periods.Month))) {
 			return nil, errors.New("invalid cache item")
 		}
 		seen[item.ID] = true
@@ -157,7 +171,7 @@ func (c *Cache) refresh(ctx context.Context) error {
 		// different period that fails this round.
 		for id, entry := range previous.entries {
 			next.entries[id] = entry
-			remaining -= len(entry.Content)
+			remaining -= entry.sizeBytes()
 		}
 	}
 	updated := false
@@ -165,7 +179,7 @@ func (c *Cache) refresh(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		budget := remaining + len(next.entries[item.ID].Content)
+		budget := remaining + next.entries[item.ID].sizeBytes()
 		entry, err := c.build(ctx, item, when, budget)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -173,7 +187,7 @@ func (c *Cache) refresh(ctx context.Context) error {
 			}
 			continue
 		}
-		remaining = budget - len(entry.Content)
+		remaining = budget - entry.sizeBytes()
 		next.entries[item.ID] = entry
 		updated = true
 	}
@@ -208,6 +222,19 @@ func (c *Cache) build(ctx context.Context, item Item, when time.Time, max int) (
 	// Read 已提交只读事务，编码与评分基于 worker 根 ctx 使用独立有界超时，避免可选明细读取耗尽预算后误杀编码阶段。
 	encodeCtx, encodeCancel := context.WithTimeout(ctx, c.opts.ItemTimeout)
 	defer encodeCancel()
+	if item.Build != nil {
+		val, size, err := item.Build(encodeCtx, s, when)
+		if err != nil {
+			return Entry{}, err
+		}
+		if size < 0 || size > max {
+			return Entry{}, ErrCapacity
+		}
+		if err := encodeCtx.Err(); err != nil {
+			return Entry{}, err
+		}
+		return Entry{Kind: s.Kind, Start: s.Start, End: s.End, GeneratedAt: when.Format(time.RFC3339Nano), Value: val, Bytes: size}, nil
+	}
 	buf := &boundedBuffer{limit: max}
 	if err := item.Encode(encodeCtx, s, buf); err != nil {
 		return Entry{}, err
@@ -218,7 +245,7 @@ func (c *Cache) build(ctx context.Context, item Item, when time.Time, max int) (
 	if err := encodeCtx.Err(); err != nil {
 		return Entry{}, err
 	}
-	return Entry{Kind: s.Kind, Start: s.Start, End: s.End, GeneratedAt: when.Format(time.RFC3339Nano), Content: buf.buf.String()}, nil
+	return Entry{Kind: s.Kind, Start: s.Start, End: s.End, GeneratedAt: when.Format(time.RFC3339Nano), Content: buf.buf.String(), Bytes: buf.buf.Len()}, nil
 }
 
 func isNilReader(r SnapshotReader) bool {

@@ -2,7 +2,7 @@
 
 [简体中文](leaderboards.zh.md) · [README](../README.md)
 
-`GET /v1/leaderboards/{board}/{period}` reads exclusively from the latest complete published in-memory cache. Allowed boards are `overall`, `usage`, `cost`, `cache`, `success`, and `ttft`; allowed periods are `today`, `yesterday`, `week`, `month`, `year`, and `all`. Arbitrary dates, pagination, and model filters are not supported (extra URL query parameters are ignored).
+`GET /v1/leaderboards/{board}/{period}` reads exclusively from the latest complete published immutable in-memory period snapshot. Allowed boards are `overall`, `usage`, `cost`, `cache`, `success`, and `ttft`; allowed periods are `today`, `yesterday`, `week`, `month`, `year`, and `all`. Backend snapshots retain every eligible participant's full ranking (no Top-100 truncation) and support pagination (`limit`, `offset`, or `page`), full-board case-insensitive name search (`q`), and conditional `ETag` / `304 Not Modified` requests; unrecognized query parameters remain ignored.
 
 ## Response Format
 
@@ -13,6 +13,30 @@
   "start": "2026-12-31",
   "end": "2027-01-01",
   "generated_at": "2026-12-31T12:00:00Z",
+  "total": 1280,
+  "total_participants": 1280,
+  "offset": 0,
+  "limit": 100,
+  "has_more": true,
+  "summary": {
+    "total": 1280,
+    "leader_client_id": "42",
+    "leader_metric": "9007199254740993",
+    "min_metric": "100",
+    "max_metric": "9007199254740993",
+    "median_metric": "420000"
+  },
+  "top_entries": [
+    {
+      "rank": 1,
+      "client_id": "42",
+      "display_name": "Example",
+      "avatar_id": "1",
+      "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4",
+      "reporting_clients": ["cpa-usage-keeper", "oh-my-cpa"],
+      "metric": "9007199254740993"
+    }
+  ],
   "entries": [
     {
       "rank": 1,
@@ -27,12 +51,32 @@
 }
 ```
 
+### Query Parameters (Pagination & Full-Board Search)
+
+| Parameter | Meaning | Defaults & Bounds |
+| --- | --- | --- |
+| `limit` | Entries per page | Default `100`, range `1`–`500` |
+| `offset` | 0-based entry offset | Default `0`, range `0`–`10,000,000`; mutually exclusive with `page` |
+| `page` | 1-based page number (`offset = (page - 1) * limit`) | Range `1`–`1,000,000`; mutually exclusive with `offset` |
+| `q` | Case-insensitive substring filter over `display_name` across the full board | Trimmed, up to `100` Unicode runes; search concurrency is bounded (`503 leaderboard_busy` + `Retry-After` on saturation) |
+
+- Parameterless calls (or `offset=0&limit=100` without `q`) return page 1 (first 100 entries) for backward compatibility and bandwidth safety, served from a lazily cached pre-encoded JSON + pre-compressed gzip hot page with zero per-request JSON marshaling or gzip compression.
+- `total` is the total matching entries for the current query; `total_participants` is the unfiltered total count on the board; `has_more` indicates whether subsequent pages exist; `summary` carries full-board extremes and exact median (`null` when empty); `top_entries` carries the board's top 3 (`[]` when empty) so paginated views keep consistent podiums and full-board bar ratios.
+- Responses emit `Cache-Control: no-cache` and a weak `ETag`, short-circuiting matching `If-None-Match` requests to `304 Not Modified` before running search scans or JSON encoding.
 - `start` is inclusive and `end` is exclusive in UTC dates (`all` uses `start: "0001-01-01"` and `end: null`).
 - `generated_at` is the UTC start time of the published cache build round, not a client's last report time.
 - `client_id`, `avatar_id`, and `metric` are decimal strings to preserve exact precision. Except for integer `usage` tokens, metrics have two decimal places. `rank` is a JSON integer. Display names are plain text. `avatar_url` is a nullable allowlisted GitHub avatar URL (`https://avatars.githubusercontent.com/...` when synced via GitHub OAuth, or `null` when unavailable); clients render `avatar_url` by default and fall back to `avatar_id` in the built-in [avatar catalog](catalogs.md#avatar-catalog) when `avatar_url` is `null` or fails to load.
 - `reporting_clients` is a sorted, deduplicated list of the latest non-empty panel slug from each writer on the seat, or `[]` if none were reported. The list is independent of the ranking period and score and updates on the regular cache refresh.
-- Empty views return `200` with `entries: []`. Before the requested period first publishes a snapshot, the endpoint returns `503` (`leaderboard_unavailable`). Invalid board or period returns `400` (`invalid_parameter`); extra query parameters are ignored. Public read requests share a per-IP/global rate limit (`429 public_read_rate_limited` with `Retry-After` and CORS headers). `GET` responses of at least `1,024` bytes are gzip-compressed when the client sends `Accept-Encoding: gzip` (with non-zero `q`), with `Vary: Accept-Encoding` emitted on `GET`/`HEAD` responses that pass the rate limit. A failed period retains its prior snapshot with the original bounds and `generated_at`; other periods can still refresh.
+- Empty views return `200` with `entries: []`, `summary: null`, and `top_entries: []`. Before the requested period first publishes a snapshot, the endpoint returns `503` (`leaderboard_unavailable`). Invalid board, period, or managed query parameters return `400` (`invalid_parameter`); unrecognized extra query parameters are ignored. Public read requests share a per-IP/global rate limit (`429 public_read_rate_limited` with `Retry-After` and CORS headers). `GET` responses of at least `1,024` bytes are gzip-compressed when the client sends `Accept-Encoding: gzip` (with non-zero `q`), with `Vary: Accept-Encoding` emitted on `GET`/`HEAD` responses that pass the rate limit. A failed period retains its prior snapshot with the original bounds and `generated_at`; other periods can still refresh.
 - Responses never expose credentials, digests, dedicated `github_id` fields, CPA `server_id`s, IP addresses, or score breakdowns (note that standard GitHub `avatar_url` paths on `avatars.githubusercontent.com` may embed the user's public GitHub numeric ID).
+
+### Cross-Board Participant Summary
+
+`GET /v1/leaderboards/{board}/{period}/participants/{client_id}` resolves a seat in `O(1)` directly from the published period snapshot and returns its exact rank and metric across all five public showcase boards (`usage`, `cost`, `cache`, `success`, `ttft`), full-board summaries (`board_summaries`), and the reference `#1` leader profile/metrics for `{board}` (`reference_leader`, `reference_metrics`):
+
+- Supports `GET`, `HEAD`, `OPTIONS`, shared public read rate limiting, gzip compression, and `ETag` / `304 Not Modified`.
+- `client_id` must be a canonical positive integer (no leading zeros); invalid IDs return `400 invalid_parameter`, and seats absent from the period return `404 participant_not_found`.
+- Unranked dimensions appear as explicit `null` in `standings`. The web inspector uses this single lightweight endpoint to render exact 5-axis radar profiles for any rank without downloading full sibling boards.
 
 ### Overall Detail Values
 
@@ -137,16 +181,17 @@ The `overall` board uses a **Fair Case-Mix & Compute-Adjusted Composite Score (F
 
 Each weighted component (`40`, `28`, `18`, `14` after gating and guardrail) is rounded **half-up to `0.01` points** before summation; missing components are not redistributed.
 
-### Rounding, Ties, and Truncation
+### Rounding, Ties, and Pagination
 
 - `cost`, `cache`, `success`, and `ttft` metrics are rounded half-up to two decimal places before sorting and publication; equal published metrics tie.
 - Ties receive standard competition ranks (`1, 1, 3`) and are ordered deterministically by stable `client_id` without altering rank.
-- Each board is truncated to the **Top 100** only after evaluating all candidates and scoring references, without expanding ties beyond 100.
+- Each board **retains all eligible participants** after evaluating all candidates and scoring references (bounded only by system candidate and memory safeguards, with no Top-100 truncation); HTTP clients browse full standings via `limit` / `offset` (or `page`).
 - Metrics reflect self-reported client data and are not controlled performance certifications or SLA guarantees.
 
 ## Web UI Presentation
 
-- The web dashboard exposes all six boards across `today`, `yesterday`, `week`, and `month` (defaulting to `overall/today`), with distinct loading, empty, and error states. While a reload is pending or failing, any retained table keeps its own board, period, and `generated_at` label.
+- The web dashboard exposes the five public showcase boards (`usage`, `cost`, `cache`, `success`, `ttft`) across `today`, `yesterday`, `week`, and `month` (defaulting to `usage/today`; the backend `overall` API remains available for downstream migration), with server-backed pagination (`50` / `100` per page, page navigation & jump, hover prefetch, and `/` URL query synchronization), full-board debounced server search, and distinct loading, empty, and error states. While a reload is pending or failing, any retained table keeps its own board, period, and `generated_at` label.
+- Row and card progress bars scale against the full-board `summary` extremes on every page; below-the-fold rows and Bento cards use `content-visibility: auto` to defer off-screen layout/paint; inspecting any participant calls the `O(1)` cross-board summary endpoint for exact 5-axis radar profiles and full-board percentiles.
 - Participant avatars default to the seat's allowlisted GitHub `avatar_url` (loaded with `referrerpolicy="no-referrer"`), falling back cleanly through the seat's built-in catalog `avatar_id`, the catalog default avatar, and the neutral brand mark if GitHub's avatar is absent or fails to load.
 - Numeric columns use aligned tabular figures. Token and request counts use compact `K` (`1,000`), `M` (`1,000,000`), and `B` (`1,000,000,000`) units computed with exact `BigInt` integer arithmetic before rounding to two decimals—never converting int64 counters through JavaScript `Number`. Total cost always shows the full USD amount with comma grouping and two decimal places (`$1,234,567.89`). The tooltip preserves the original precision and includes the `USD` suffix.
 - Durations adapt across `ms`, `s`, `m`, `h`, and `d`; positive sub-millisecond values show `<1 ms` (or `0 ms` when rounded to `0.00`), and missing or nonpositive values show `—`. Numbers and units are separated by a space (`1.20 B`, `99.00 %`, `1.75 s`).
