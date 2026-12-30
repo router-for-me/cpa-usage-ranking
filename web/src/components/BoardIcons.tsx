@@ -116,3 +116,85 @@ export function ChevronStepIcon({ direction, className }: { direction: 'prev' | 
     </svg>
   )
 }
+
+export function SortDirectionIcon({
+  direction,
+  className,
+}: {
+  direction: 'asc' | 'desc' | null
+  className?: string
+}) {
+  return (
+    <svg
+      className={className}
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      data-sort-direction={direction ?? 'none'}
+    >
+      {direction === 'asc' ? (
+        <path
+          d="M8 13V3M4.5 6.5 8 3l3.5 3.5"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : direction === 'desc' ? (
+        <path
+          d="M8 3v10M4.5 9.5 8 13l3.5-3.5"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : (
+        <>
+          <path
+            d="M4.75 6 8 2.75 11.25 6"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M4.75 10 8 13.25 11.25 10"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+    </svg>
+  )
+}
+
+export function TrendTriangleIcon({
+  direction,
+  className,
+}: {
+  direction: 'up' | 'down'
+  className?: string
+}) {
+  return (
+    <svg
+      className={className}
+      width="8"
+      height="8"
+      viewBox="0 0 10 10"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      data-trend-direction={direction}
+    >
+      <path
+        d={direction === 'up' ? 'M5 2 8.5 7.6h-7L5 2Z' : 'M5 8 1.5 2.4h7L5 8Z'}
+        fill="currentColor"
+      />
+    </svg>
+  )
+}

@@ -1,4 +1,5 @@
 import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { SortDirectionIcon } from '../../components/BoardIcons'
 import { exactMetric, formatCount, formatCurrency } from '../../formatMetrics'
 import { useI18n } from '../../i18n'
 import type { ModelsResponse } from '../api'
@@ -235,6 +236,7 @@ export const ModelRankingSection = memo(function ModelRankingSection({
 
   function sortButton({ key, label, numeric, defaultDir }: ColumnDef) {
     const active = sortState.key === key
+    const direction = active ? sortState.dir : null
     return (
       <button
         type="button"
@@ -246,9 +248,7 @@ export const ModelRankingSection = memo(function ModelRankingSection({
         }))}
       >
         <span>{label}</span>
-        <span className="insights-sort-indicator" aria-hidden="true">
-          {active ? (sortState.dir === 'asc' ? '▲' : '▼') : '↕'}
-        </span>
+        <SortDirectionIcon direction={direction} className="insights-sort-indicator" />
       </button>
     )
   }

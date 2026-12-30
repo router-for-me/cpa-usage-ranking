@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react'
+import { TrendTriangleIcon } from '../../components/BoardIcons'
 import { SpotlightCard } from '../../components/KineticPrimitives'
 import { UpdatedTime } from '../../components/UpdatedTime'
 import { exactMetric, formatCount, formatCurrency, formatUtcDay } from '../../formatMetrics'
@@ -107,8 +108,7 @@ export const KpiSection = memo(function KpiSection({
                 <div className="insights-kpi-head">
                   <span className="insights-kpi-label">{card.label}</span>
                   <span className={`insights-delta insights-delta--${tone}`}>
-                    {tone === 'up' && <span aria-hidden="true">▲ </span>}
-                    {tone === 'down' && <span aria-hidden="true">▼ </span>}
+                    {tone !== 'flat' && <TrendTriangleIcon direction={tone} className="insights-delta-icon" />}
                     {deltaText}
                   </span>
                 </div>
