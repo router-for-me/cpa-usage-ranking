@@ -171,7 +171,7 @@ func TestCostHalfUpRoundingTiesAndTop100(t *testing.T) {
 		}
 	}
 
-	// Top-100 截断与稳定 client_id 并列排序。
+	// 超过 100 名不再截断，且保留稳定 client_id 并列排序。
 	s102 := snapshot()
 	for id := int64(1); id <= 102; id++ {
 		toks := int64(1_000_000)
@@ -180,9 +180,9 @@ func TestCostHalfUpRoundingTiesAndTop100(t *testing.T) {
 		}
 		addModelRows(&s102, id, map[int64]reports.Metrics{modelID: {TotalTokens: toks, InputTokens: toks, RequestCount: 1, SuccessCount: 1}})
 	}
-	top := buildWithModels(t, s102, reg)[leaderboard.Cost]
-	if len(top) != 100 || top[0].ClientID != "102" || top[0].Metric != "10.00" || top[1].Rank != 2 || top[1].ClientID != "1" || top[99].Rank != 2 || top[99].ClientID != "99" {
-		t.Fatalf("top-100 truncation mismatch: first=%+v second=%+v last=%+v", top[0], top[1], top[99])
+	allCost := buildWithModels(t, s102, reg)[leaderboard.Cost]
+	if len(allCost) != 102 || allCost[0].ClientID != "102" || allCost[0].Metric != "10.00" || allCost[1].Rank != 2 || allCost[1].ClientID != "1" || allCost[101].Rank != 2 || allCost[101].ClientID != "101" {
+		t.Fatalf("full cost ranking mismatch: len=%d first=%+v second=%+v last=%+v", len(allCost), allCost[0], allCost[1], allCost[len(allCost)-1])
 	}
 }
 

@@ -11,7 +11,10 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 const empty = { board: 'usage', period: 'today', start: '2026-12-31', end: '2027-01-01', generated_at: '2026-12-31T12:00:00Z', entries: [] }
 const catalog = { default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }] }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.history.replaceState({}, '', '/')
+})
 
 describe('application shell', () => {
   it.each([
@@ -381,10 +384,10 @@ describe('application shell', () => {
     expect(screen.queryByRole('region', { name: 'Top 3 podium' })).not.toBeInTheDocument()
     expect(container.querySelectorAll('.leaderboard-group')).toHaveLength(1)
     expect(screen.getByText('Matched 1 of 2')).toBeVisible()
-    expect(screen.queryByText('Showing 2 · Top 100')).not.toBeInTheDocument()
+    expect(screen.queryByText('Showing 2')).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(screen.getByRole('region', { name: 'Top 3 podium' })).toBeVisible()
-    expect(screen.getByText('Showing 2 · Top 100')).toBeVisible()
+    expect(screen.getByText('Showing 2')).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Bento' }))
     expect(container.querySelectorAll('.bento-contender-card')).toHaveLength(2)
@@ -592,5 +595,83 @@ describe('application shell', () => {
     expect(rafSpy).not.toHaveBeenCalled()
     expect(card.style.getPropertyValue('--spot-x')).toBe('')
     expect(card.style.getPropertyValue('--spot-y')).toBe('')
+  })
+
+  it('hydrates board, period, pagination, and search from / URL query and keeps default / URL clean', async () => {
+    window.history.replaceState({}, '', '/?board=cost&period=week&page=2&limit=50&q=Alice')
+    const fetcher = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      const parsed = new URL(url, 'http://localhost')
+      const [, board = 'usage', period = 'today'] = parsed.pathname.match(/leaderboards\/([^/]+)\/([^/]+)/) ?? []
+      const pageNum = Number(parsed.searchParams.get('page') ?? '1')
+      const limitNum = Number(parsed.searchParams.get('limit') ?? '100')
+      const qVal = parsed.searchParams.get('q') ?? ''
+      const offset = (pageNum - 1) * limitNum
+      return Promise.resolve(json({
+        ...empty,
+        board,
+        period,
+        total: qVal ? 60 : 180,
+        total_participants: 180,
+        offset,
+        limit: limitNum,
+        has_more: offset + 1 < (qVal ? 60 : 180),
+        entries: [{ rank: offset + 1, client_id: '51', display_name: qVal ? 'Alice Prime' : 'RankOne', avatar_id: '1', metric: board === 'cost' ? '88.50' : '9999' }],
+      }))
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    const user = userEvent.setup()
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Weekly · Total Cost' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Alice Prime' })).toBeVisible()
+    expect(fetcher).toHaveBeenCalledWith('/v1/leaderboards/cost/week?page=2&limit=50&q=Alice', expect.anything())
+    expect(window.location.search).toBe('?board=cost&period=week&page=2&limit=50&q=Alice')
+
+    // 切回默认榜、默认周期与默认每页 100 条后，URL 回归干净的 `/`（不带多余默认参数）。
+    await user.click(screen.getByRole('button', { name: 'Token Usage' }))
+    await user.click(screen.getByRole('button', { name: 'Today' }))
+    await user.click(screen.getByRole('button', { name: '100' }))
+    expect(await screen.findByRole('heading', { name: 'Today · Token Usage' })).toBeVisible()
+    await waitFor(() => expect(window.location.search).toBe(''))
+    expect(fetcher).toHaveBeenCalledWith('/v1/leaderboards/usage/today', expect.anything())
+  })
+
+  it('paginates the retained visible board after a failed board switch instead of targeting the failed board', async () => {
+    const fetcher = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/admin/session')) return Promise.resolve(json({ enabled: false, authenticated: false }))
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('/cost/')) return Promise.resolve(json({}, 503))
+      const parsed = new URL(url, 'http://localhost')
+      const pageNum = Number(parsed.searchParams.get('page') ?? '1')
+      return Promise.resolve(json({
+        ...empty,
+        board: 'usage',
+        period: 'today',
+        total: 150,
+        total_participants: 150,
+        offset: (pageNum - 1) * 100,
+        limit: 100,
+        has_more: pageNum === 1,
+        entries: [{ rank: pageNum === 2 ? 101 : 1, client_id: String(pageNum), display_name: pageNum === 2 ? 'PageTwoUsage' : 'PageOneUsage', avatar_id: '1', metric: '5000' }],
+      }))
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('button', { name: 'PageOneUsage' })
+
+    await user.click(screen.getByRole('button', { name: 'Total Cost' }))
+    expect(await screen.findByText(/Leaderboard cache is not ready yet/)).toBeVisible()
+
+    // 在切榜失败仍展示 Token Usage 时点击第 2 页，应请求 usage/today?page=2 而非失败的 cost。
+    await user.click(screen.getByRole('button', { name: 'Page 2' }))
+    expect(await screen.findByRole('button', { name: 'PageTwoUsage' })).toBeVisible()
+    expect(fetcher).toHaveBeenCalledWith('/v1/leaderboards/usage/today?page=2', expect.anything())
+    expect(fetcher.mock.calls.some(([u]) => String(u).includes('/cost/today?page=2'))).toBe(false)
   })
 })

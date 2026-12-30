@@ -93,4 +93,37 @@ describe('leaderboard response contract for usage, cost, and reporting_clients',
     stubBoardResponse('usage', {}, invalid)
     await expect(fetchLeaderboard('usage', 'today', new AbortController().signal)).rejects.toThrow('Invalid leaderboard response. Please retry shortly.')
   })
+
+  it('revalidates stale cache entries via If-None-Match and 304 Not Modified without re-downloading payload', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        board: 'usage',
+        period: 'today',
+        start: '2026-11-16',
+        end: '2026-11-17',
+        generated_at: '2026-11-16T12:00:00Z',
+        total: 250,
+        total_participants: 250,
+        offset: 100,
+        limit: 100,
+        has_more: true,
+        summary: { total: 250, leader_client_id: '1', leader_metric: '500000', min_metric: '100', max_metric: '500000', median_metric: '5000' },
+        top_entries: [{ rank: 1, client_id: '1', avatar_id: '1', display_name: 'Leader', metric: '500000' }],
+        entries: [{ rank: 101, client_id: '101', avatar_id: '1', display_name: 'Deep', metric: '4000' }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json', ETag: 'W/"page2-v1"' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: 'W/"page2-v1"' } }))
+    vi.stubGlobal('fetch', fetcher)
+
+    const first = await fetchLeaderboard('usage', 'today', new AbortController().signal, { page: 2, limit: 100 })
+    expect(first.offset).toBe(100)
+    expect(first.total).toBe(250)
+    expect(first.has_more).toBe(true)
+    expect(first.summary?.leader_metric).toBe('500000')
+    expect(fetcher).toHaveBeenNthCalledWith(1, '/v1/leaderboards/usage/today?page=2', expect.anything())
+
+    const second = await fetchLeaderboard('usage', 'today', new AbortController().signal, { page: 2, limit: 100 })
+    expect(second).toBe(first)
+    const secondInit = fetcher.mock.calls[1]?.[1] as RequestInit | undefined
+    expect((secondInit?.headers as Record<string, string>)?.['If-None-Match']).toBe('W/"page2-v1"')
+  })
 })

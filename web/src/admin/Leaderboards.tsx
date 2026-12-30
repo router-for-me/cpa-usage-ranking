@@ -28,7 +28,14 @@ export function Leaderboards({
   onBoardChange?: (board: Board) => void
 }) {
   const { locale, m } = useI18n()
-  const [selection, setSelection] = useState<{ board: Board; period: Period; version: number }>({ board: 'usage', period: 'today', version: 0 })
+  const [selection, setSelection] = useState<{
+    board: Board
+    period: Period
+    page: number
+    limit: number
+    q: string
+    version: number
+  }>({ board: 'usage', period: 'today', page: 1, limit: 100, q: '', version: 0 })
   const [hiddenView, setHiddenView] = useState(false)
   const [busy, setBusy] = useState('')
   const [target, setTarget] = useState<{ entry: Entry; generatedAt: string } | null>(null)
@@ -45,8 +52,8 @@ export function Leaderboards({
   const boardThumbRef = useRef<HTMLSpanElement>(null)
   const periodControlRef = useRef<HTMLFieldSetElement>(null)
   const periodThumbRef = useRef<HTMLSpanElement>(null)
-  const { board, period } = selection
-  const result = useLeaderboard(board, period, selection.version, active && !hiddenView)
+  const { board, period, page, limit, q } = selection
+  const result = useLeaderboard(board, period, selection.version, active && !hiddenView, { page, limit, q })
   // 点击榜别/周期按钮立即高亮并移动滑块；若加载失败则回退到当前仍展示的榜单状态，下榜按钮仍在加载期间保持禁用。
   const activeSelection = result.error && result.data ? result.data : selection
 
@@ -62,9 +69,14 @@ export function Leaderboards({
     if (!active || hiddenView) return
     hoverPrefetchTimerRef.current = window.setTimeout(() => {
       hoverPrefetchTimerRef.current = null
-      prefetchLeaderboard(targetBoard, targetPeriod)
+      prefetchLeaderboard(targetBoard, targetPeriod, { page: 1, limit, q: '' })
     }, HOVER_PREFETCH_DELAY_MS)
-  }, [active, hiddenView, cancelHoverPrefetch])
+  }, [active, hiddenView, cancelHoverPrefetch, limit])
+
+  const prefetchPage = useCallback((targetPage: number) => {
+    if (!active || hiddenView || targetPage < 1) return
+    prefetchLeaderboard(activeSelection.board, activeSelection.period, { page: targetPage, limit, q })
+  }, [active, hiddenView, activeSelection.board, activeSelection.period, limit, q])
 
   useEffect(() => {
     if (active) onBoardChange?.(activeSelection.board)
@@ -108,10 +120,88 @@ export function Leaderboards({
     cancelHoverPrefetch()
     setSelection((current) => {
       const base = result.error && result.data ? result.data : current
-      const next = { board: change.board ?? base.board, period: change.period ?? base.period }
-      return !result.error && next.board === current.board && next.period === current.period ? current : { ...next, version: current.version + 1 }
+      const nextBoard = change.board ?? base.board
+      const nextPeriod = change.period ?? base.period
+      if (!result.error && nextBoard === current.board && nextPeriod === current.period && current.page === 1 && current.q === '') {
+        return current
+      }
+      return { ...current, board: nextBoard, period: nextPeriod, page: 1, q: '', version: current.version + 1 }
     })
   }
+  const fallbackBoard = result.error && result.data ? result.data.board : null
+  const fallbackPeriod = result.error && result.data ? result.data.period : null
+
+  // 管理端在末页下榜唯一条目或周期刷新后人数减少时，在提交 DOM 前自动回退到有效末页。
+  if (
+    active
+    && !hiddenView
+    && !result.loading
+    && !result.error
+    && result.data
+    && result.data.board === board
+    && result.data.period === period
+    && (result.data.query ?? '').toLowerCase() === q.toLowerCase()
+    && result.data.offset === (page - 1) * limit
+    && page > 1
+    && result.data.entries.length === 0
+    && result.data.total > 0
+  ) {
+    const lastValidPage = Math.max(1, Math.ceil(result.data.total / limit))
+    if (lastValidPage < page) {
+      setSelection((current) => (current.page > lastValidPage ? { ...current, page: lastValidPage } : current))
+    }
+  }
+
+  const handlePageChange = useCallback((nextPage: number) => {
+    cancelHoverPrefetch()
+    setSelection((current) => {
+      const targetBoard = fallbackBoard ?? current.board
+      const targetPeriod = fallbackPeriod ?? current.period
+      const rebased = targetBoard !== current.board || targetPeriod !== current.period
+      if (!rebased && current.page === nextPage) return current
+      return {
+        ...current,
+        board: targetBoard,
+        period: targetPeriod,
+        page: nextPage,
+        version: rebased ? current.version + 1 : current.version,
+      }
+    })
+  }, [cancelHoverPrefetch, fallbackBoard, fallbackPeriod])
+  const handleLimitChange = useCallback((nextLimit: number) => {
+    cancelHoverPrefetch()
+    setSelection((current) => {
+      const targetBoard = fallbackBoard ?? current.board
+      const targetPeriod = fallbackPeriod ?? current.period
+      const rebased = targetBoard !== current.board || targetPeriod !== current.period
+      if (!rebased && current.limit === nextLimit && current.page === 1) return current
+      return {
+        ...current,
+        board: targetBoard,
+        period: targetPeriod,
+        limit: nextLimit,
+        page: 1,
+        version: rebased ? current.version + 1 : current.version,
+      }
+    })
+  }, [cancelHoverPrefetch, fallbackBoard, fallbackPeriod])
+  const handleSearchChange = useCallback((nextQuery: string) => {
+    cancelHoverPrefetch()
+    setSelection((current) => {
+      const targetBoard = fallbackBoard ?? current.board
+      const targetPeriod = fallbackPeriod ?? current.period
+      const rebased = targetBoard !== current.board || targetPeriod !== current.period
+      if (!rebased && current.q === nextQuery && current.page === 1) return current
+      return {
+        ...current,
+        board: targetBoard,
+        period: targetPeriod,
+        q: nextQuery,
+        page: 1,
+        version: rebased ? current.version + 1 : current.version,
+      }
+    })
+  }, [cancelHoverPrefetch, fallbackBoard, fallbackPeriod])
   function forceRefresh() {
     cancelHoverPrefetch()
     invalidateLeaderboardCache()
@@ -123,7 +213,7 @@ export function Leaderboards({
     try {
       await adminRequest(`users/${entry.client_id}/ranking-visibility`, jsonRequest('PUT', { hidden: true }, session.csrf_token))
       invalidateLeaderboardCache()
-      void waitForExclusion(board, period, generatedAt, entry.client_id).then(() => {
+      void waitForExclusion(board, period, generatedAt, entry.client_id, { page, limit, q }).then(() => {
         invalidateLeaderboardCache()
         if (!mountedRef.current) return
         setSelection((old) => ({ ...old, version: old.version + 1 }))
@@ -220,7 +310,21 @@ export function Leaderboards({
         </fieldset>
       </div>
       {syncErrorMessage && <p className="admin-error admin-sync-error" role="alert">{syncErrorMessage}</p>}
-      <LeaderboardView quietSwitch board={board} period={period} result={result} headingAction={<>{session.models_refresh_enabled && <button className="admin-button admin-refresh" type="button" disabled={syncingModels} onClick={() => void syncModels()}>{syncLabel}</button>}<button className="admin-button admin-refresh" type="button" disabled={!!busy} onClick={forceRefresh}>{m.admin.refreshButton}</button></>} renderAction={(entry, generatedAt, stale) => <button className="admin-button admin-button--danger admin-button--moderation" type="button" disabled={!!busy || stale} onClick={() => setTarget({ entry, generatedAt })}>{busy === entry.client_id ? m.admin.excludingBusy : m.admin.excludeButton}</button>} />
+      <LeaderboardView
+        quietSwitch
+        board={board}
+        period={period}
+        page={page}
+        limit={limit}
+        searchQuery={q}
+        onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
+        onSearchChange={handleSearchChange}
+        onPrefetchPage={prefetchPage}
+        result={result}
+        headingAction={<>{session.models_refresh_enabled && <button className="admin-button admin-refresh" type="button" disabled={syncingModels} onClick={() => void syncModels()}>{syncLabel}</button>}<button className="admin-button admin-refresh" type="button" disabled={!!busy} onClick={forceRefresh}>{m.admin.refreshButton}</button></>}
+        renderAction={(entry, generatedAt, stale) => <button className="admin-button admin-button--danger admin-button--moderation" type="button" disabled={!!busy || stale} onClick={() => setTarget({ entry, generatedAt })}>{busy === entry.client_id ? m.admin.excludingBusy : m.admin.excludeButton}</button>}
+      />
     </div>
     <div className="tab-view" hidden={!hiddenView}><Users session={session} hiddenOnly active={active && hiddenView} onExpired={onExpired} /></div>
     {target && <ConfirmDialog title={m.admin.excludeConfirmTitle(target.entry.display_name)} detail={m.admin.excludeConfirmDetail} tone="danger" onCancel={() => setTarget(null)} onConfirm={() => hide(target.entry, target.generatedAt)} />}

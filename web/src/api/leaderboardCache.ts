@@ -1,12 +1,27 @@
-import type { AvatarCatalog, Board, Leaderboard, Period } from './leaderboards'
+import type {
+  AvatarCatalog,
+  Board,
+  Leaderboard,
+  LeaderboardQuery,
+  ParticipantSummary,
+  Period,
+} from './leaderboards'
 
-// 公开榜单缓存与后台预取窗口：15s 内直接命中零请求，120s 内先瞬时渲染再后台静默校验更新。
+// 公开榜单缓存与后台预取窗口：15s 内直接命中零请求，120s 内先瞬时渲染再后台静默校验更新（支持 ETag 304）。
 export const BOARD_FRESH_MS = 15_000
 export const BOARD_STALE_MS = 120_000
-const MAX_CACHED_BOARDS = 40
+const MAX_CACHED_BOARDS = 80
+const MAX_CACHED_PARTICIPANTS = 120
 
 type CachedBoardEntry = {
   data: Leaderboard
+  etag?: string
+  cachedAt: number
+}
+
+type CachedParticipantEntry = {
+  data: ParticipantSummary
+  etag?: string
   cachedAt: number
 }
 
@@ -19,6 +34,7 @@ type InFlightEntry = {
 
 const boardCache = new Map<string, CachedBoardEntry>()
 const inFlightPrefetches = new Map<string, InFlightEntry>()
+const participantCache = new Map<string, CachedParticipantEntry>()
 
 let cacheEpoch = 0
 let cachedAvatarCatalog: AvatarCatalog | null = null
@@ -32,6 +48,7 @@ function syncFetchScope(): void {
     observedFetchRef = globalThis.fetch
     cacheEpoch += 1
     boardCache.clear()
+    participantCache.clear()
     for (const entry of inFlightPrefetches.values()) {
       entry.controller.abort()
     }
@@ -46,17 +63,30 @@ export function getLeaderboardCacheEpoch(): number {
   return cacheEpoch
 }
 
-export function leaderboardCacheKey(board: Board, period: Period): string {
-  return `${board}/${period}`
+export function normalizeQueryPart(query?: LeaderboardQuery): { page: number; limit: number; q: string } {
+  const page = typeof query?.page === 'number' && Number.isFinite(query.page) && query.page >= 1 ? Math.floor(query.page) : 1
+  const rawLimit = typeof query?.limit === 'number' && Number.isFinite(query.limit) ? Math.floor(query.limit) : 100
+  const limit = Math.min(500, Math.max(1, rawLimit))
+  const q = (query?.q ?? '').trim()
+  return { page, limit, q }
+}
+
+export function leaderboardCacheKey(board: Board, period: Period, query?: LeaderboardQuery): string {
+  const { page, limit, q } = normalizeQueryPart(query)
+  if (page === 1 && limit === 100 && q === '') {
+    return `${board}/${period}`
+  }
+  return `${board}/${period}?p=${page}&l=${limit}&q=${q.toLowerCase()}`
 }
 
 export function getCachedLeaderboard(
   board: Board,
   period: Period,
   now = Date.now(),
-): { data: Leaderboard; fresh: boolean } | null {
+  query?: LeaderboardQuery,
+): { data: Leaderboard; fresh: boolean; etag?: string } | null {
   syncFetchScope()
-  const key = leaderboardCacheKey(board, period)
+  const key = leaderboardCacheKey(board, period, query)
   const entry = boardCache.get(key)
   if (!entry) return null
   const age = now - entry.cachedAt
@@ -64,14 +94,20 @@ export function getCachedLeaderboard(
     boardCache.delete(key)
     return null
   }
-  return { data: entry.data, fresh: age <= BOARD_FRESH_MS }
+  return { data: entry.data, fresh: age <= BOARD_FRESH_MS, etag: entry.etag }
 }
 
-export function setCachedLeaderboard(data: Leaderboard, now = Date.now(), expectedEpoch?: number): void {
+export function setCachedLeaderboard(
+  data: Leaderboard,
+  now = Date.now(),
+  expectedEpoch?: number,
+  query?: LeaderboardQuery,
+  etag?: string,
+): void {
   syncFetchScope()
   // 忽略在缓存失效前发出的过期响应，避免管理员下榜/手动刷新后旧数据重新污染缓存。
   if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return
-  const key = leaderboardCacheKey(data.board, data.period)
+  const key = leaderboardCacheKey(data.board, data.period, query)
   const existing = boardCache.get(key)
   if (
     existing
@@ -85,12 +121,74 @@ export function setCachedLeaderboard(data: Leaderboard, now = Date.now(), expect
       return
     }
   }
+  const resolvedEtag = etag !== undefined
+    ? (etag || undefined)
+    : (existing && existing.data === data ? existing.etag : undefined)
   if (existing) boardCache.delete(key)
-  boardCache.set(key, { data, cachedAt: now })
+  boardCache.set(key, { data, etag: resolvedEtag, cachedAt: now })
   while (boardCache.size > MAX_CACHED_BOARDS) {
     const oldestKey = boardCache.keys().next().value
     if (oldestKey === undefined) break
     boardCache.delete(oldestKey)
+  }
+}
+
+export function participantSummaryCacheKey(board: Board, period: Period, clientId: string): string {
+  return `${board}/${period}/${clientId}`
+}
+
+export function getCachedParticipantSummary(
+  board: Board,
+  period: Period,
+  clientId: string,
+  now = Date.now(),
+): { data: ParticipantSummary; fresh: boolean; etag?: string } | null {
+  syncFetchScope()
+  const key = participantSummaryCacheKey(board, period, clientId)
+  const entry = participantCache.get(key)
+  if (!entry) return null
+  const age = now - entry.cachedAt
+  if (age > BOARD_STALE_MS) {
+    participantCache.delete(key)
+    return null
+  }
+  return { data: entry.data, fresh: age <= BOARD_FRESH_MS, etag: entry.etag }
+}
+
+export function setCachedParticipantSummary(
+  board: Board,
+  period: Period,
+  clientId: string,
+  data: ParticipantSummary,
+  now = Date.now(),
+  expectedEpoch?: number,
+  etag?: string,
+): void {
+  syncFetchScope()
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return
+  const key = participantSummaryCacheKey(board, period, clientId)
+  const existing = participantCache.get(key)
+  if (
+    existing
+    && existing.data.start === data.start
+    && (existing.data.end ?? null) === (data.end ?? null)
+  ) {
+    const existingTs = Date.parse(existing.data.generated_at)
+    const incomingTs = Date.parse(data.generated_at)
+    // 同一 UTC 周期窗口内不让更旧的迟到响应覆盖较新的单席位跨榜汇总。
+    if (Number.isFinite(existingTs) && Number.isFinite(incomingTs) && incomingTs < existingTs) {
+      return
+    }
+  }
+  const resolvedEtag = etag !== undefined
+    ? (etag || undefined)
+    : (existing && existing.data === data ? existing.etag : undefined)
+  if (existing) participantCache.delete(key)
+  participantCache.set(key, { data, etag: resolvedEtag, cachedAt: now })
+  while (participantCache.size > MAX_CACHED_PARTICIPANTS) {
+    const oldestKey = participantCache.keys().next().value
+    if (oldestKey === undefined) break
+    participantCache.delete(oldestKey)
   }
 }
 
@@ -102,6 +200,12 @@ export function isSameLeaderboardSnapshot(a: Leaderboard | null, b: Leaderboard)
     || a.start !== b.start
     || a.end !== b.end
     || a.generated_at !== b.generated_at
+    || a.total !== b.total
+    || a.total_participants !== b.total_participants
+    || a.offset !== b.offset
+    || a.limit !== b.limit
+    || a.has_more !== b.has_more
+    || (a.query ?? '') !== (b.query ?? '')
     || a.entries.length !== b.entries.length
   ) {
     return false
@@ -127,6 +231,7 @@ export function invalidateLeaderboardCache(): void {
   syncFetchScope()
   cacheEpoch += 1
   boardCache.clear()
+  participantCache.clear()
   for (const [key, entry] of Array.from(inFlightPrefetches.entries())) {
     inFlightPrefetches.delete(key)
     // 仅中止无人等待的纯后台预取；已有前台页面复用的在途请求放行完成（且因 epoch 已推进不会回写过期缓存）。
@@ -140,6 +245,7 @@ export function clearLeaderboardCache(): void {
   syncFetchScope()
   cacheEpoch += 1
   boardCache.clear()
+  participantCache.clear()
   for (const entry of inFlightPrefetches.values()) {
     entry.controller.abort()
   }
@@ -197,9 +303,10 @@ export function loadSharedAvatarCatalog(
 function createInFlightEntry(
   board: Board,
   period: Period,
-  fetcher: (board: Board, period: Period, signal: AbortSignal) => Promise<Leaderboard>,
+  fetcher: (board: Board, period: Period, signal: AbortSignal, query?: LeaderboardQuery) => Promise<Leaderboard>,
+  query?: LeaderboardQuery,
 ): InFlightEntry {
-  const key = leaderboardCacheKey(board, period)
+  const key = leaderboardCacheKey(board, period, query)
   const controller = new AbortController()
   const requestEpoch = cacheEpoch
   const entry: InFlightEntry = {
@@ -208,9 +315,9 @@ function createInFlightEntry(
     epoch: requestEpoch,
     promise: Promise.resolve() as unknown as Promise<Leaderboard>,
   }
-  const promise = fetcher(board, period, controller.signal)
+  const promise = fetcher(board, period, controller.signal, query)
     .then((data) => {
-      setCachedLeaderboard(data, Date.now(), requestEpoch)
+      setCachedLeaderboard(data, Date.now(), requestEpoch, query)
       return data
     })
     .finally(() => {
@@ -260,15 +367,16 @@ function attachWaiter(key: string, entry: InFlightEntry, signal: AbortSignal): P
 export function prefetchLeaderboardWith(
   board: Board,
   period: Period,
-  fetcher: (board: Board, period: Period, signal: AbortSignal) => Promise<Leaderboard>,
+  fetcher: (board: Board, period: Period, signal: AbortSignal, query?: LeaderboardQuery) => Promise<Leaderboard>,
+  query?: LeaderboardQuery,
 ): Promise<Leaderboard> | null {
   syncFetchScope()
-  const cached = getCachedLeaderboard(board, period)
+  const cached = getCachedLeaderboard(board, period, Date.now(), query)
   if (cached?.fresh) return null
-  const key = leaderboardCacheKey(board, period)
+  const key = leaderboardCacheKey(board, period, query)
   const existing = inFlightPrefetches.get(key)
   if (existing) return existing.promise
-  return createInFlightEntry(board, period, fetcher).promise
+  return createInFlightEntry(board, period, fetcher, query).promise
 }
 
 // 如果目标榜单已有在途预取，直接复用该请求并绑定调用方的 AbortSignal。
@@ -276,24 +384,26 @@ export function joinInFlightPrefetch(
   board: Board,
   period: Period,
   signal: AbortSignal,
+  query?: LeaderboardQuery,
 ): Promise<Leaderboard> | null {
   syncFetchScope()
-  const key = leaderboardCacheKey(board, period)
+  const key = leaderboardCacheKey(board, period, query)
   const entry = inFlightPrefetches.get(key)
   if (!entry) return null
   return attachWaiter(key, entry, signal)
 }
 
-// 前台共享加载（用于雷达分榜等场景）：优先复用在途请求，否则登记到同一张去重表，避免与空闲预取重复拉取。
+// 前台共享加载（用于雷达兜底等场景）：优先复用在途请求，否则登记到同一张去重表，避免重复拉取。
 export function loadSharedLeaderboardWith(
   board: Board,
   period: Period,
   signal: AbortSignal,
-  fetcher: (board: Board, period: Period, signal: AbortSignal) => Promise<Leaderboard>,
+  fetcher: (board: Board, period: Period, signal: AbortSignal, query?: LeaderboardQuery) => Promise<Leaderboard>,
+  query?: LeaderboardQuery,
 ): Promise<Leaderboard> {
   syncFetchScope()
   if (signal.aborted) return Promise.reject(signal.reason)
-  const key = leaderboardCacheKey(board, period)
-  const entry = inFlightPrefetches.get(key) ?? createInFlightEntry(board, period, fetcher)
+  const key = leaderboardCacheKey(board, period, query)
+  const entry = inFlightPrefetches.get(key) ?? createInFlightEntry(board, period, fetcher, query)
   return attachWaiter(key, entry, signal)
 }

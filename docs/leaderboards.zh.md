@@ -2,7 +2,7 @@
 
 [English](leaderboards.md) · [返回 README](../README.zh.md)
 
-`GET /v1/leaderboards/{board}/{period}` 仅从内存原子缓存读取最新一轮完整构建结果。支持的榜单为 `overall`、`usage`、`cost`、`cache`、`success`、`ttft`，支持的周期为 `today`、`yesterday`、`week`、`month`、`year`、`all`。不支持自定义日期、分页或模型筛选（附加 URL 查询参数会被静默忽略）。
+`GET /v1/leaderboards/{board}/{period}` 仅从内存原子发布的不可变周期快照读取最新一轮完整构建结果。支持的榜单为 `overall`、`usage`、`cost`、`cache`、`success`、`ttft`，支持的周期为 `today`、`yesterday`、`week`、`month`、`year`、`all`。后端快照保留全部合资格席位的完整排名（不再截断前 100 名），支持分页（`limit`、`offset` 或 `page`）、全榜昵称筛选（`q`）与 `ETag` / `304 Not Modified` 条件请求；未识别的附加 URL 查询参数仍会被静默忽略。
 
 ## 响应格式
 
@@ -13,6 +13,30 @@
   "start": "2026-12-31",
   "end": "2027-01-01",
   "generated_at": "2026-12-31T12:00:00Z",
+  "total": 1280,
+  "total_participants": 1280,
+  "offset": 0,
+  "limit": 100,
+  "has_more": true,
+  "summary": {
+    "total": 1280,
+    "leader_client_id": "42",
+    "leader_metric": "9007199254740993",
+    "min_metric": "100",
+    "max_metric": "9007199254740993",
+    "median_metric": "420000"
+  },
+  "top_entries": [
+    {
+      "rank": 1,
+      "client_id": "42",
+      "display_name": "Example",
+      "avatar_id": "1",
+      "avatar_url": "https://avatars.githubusercontent.com/u/583231?v=4",
+      "reporting_clients": ["cpa-usage-keeper", "oh-my-cpa"],
+      "metric": "9007199254740993"
+    }
+  ],
   "entries": [
     {
       "rank": 1,
@@ -27,12 +51,32 @@
 }
 ```
 
+### 查询参数（分页与全榜搜索）
+
+| 参数 | 说明 | 默认值 / 约束 |
+| --- | --- | --- |
+| `limit` | 每页返回条数 | 默认 `100`，允许范围 `1`–`500` |
+| `offset` | 0-based 偏移量 | 默认 `0`，允许范围 `0`–`10,000,000`；与 `page` 互斥 |
+| `page` | 1-based 页码（换算为 `(page - 1) * limit`） | 允许范围 `1`–`1,000,000`；与 `offset` 互斥 |
+| `q` | 按 `display_name` 大小写不敏感子串筛选全榜 | 忽略首尾空白，最长 `100` 个 Unicode 字符；搜索并发受限，过载返回 `503 leaderboard_busy` 与 `Retry-After` |
+
+- 无参请求（或 `offset=0&limit=100` 且无 `q`）默认返回第 1 页前 100 名（兼容旧面板并防止大响应带宽放大），且命中周期快照内的预编码 JSON 与预压缩 gzip 热页缓存，实现零重复序列化与零重复压缩。
+- `total` 为当前筛选条件下命中的总条数；`total_participants` 为该榜未筛选时的全榜参榜总人数；`has_more` 指示是否仍有后续分页；`summary` 携带全榜统计极值与精确中位数（空榜时为 `null`）；`top_entries` 携带该榜前 3 名（空榜时为 `[]`），供分页浏览时保持领奖台与进度条比例一致。
+- 响应附带 `Cache-Control: no-cache` 与弱 `ETag`，支持 `If-None-Match` 命中 `304 Not Modified`（在执行搜索扫描与 JSON 编码前即完成判定）。
 - `start` 包含、`end` 不包含，均为 UTC 日期（`all` 使用 `start: "0001-01-01"`、`end: null`）。
 - `generated_at` 为本轮缓存构建的 UTC 开始时间，而非客户端最后上报时间。
 - `client_id`、`avatar_id` 与 `metric` 均为十进制字符串以保留完整精度；除 `usage` 为整数外，其余指标保留两位小数。`rank` 为 JSON 整数。昵称按纯文本渲染。`avatar_url` 为可空的白名单 GitHub 头像地址（经 GitHub OAuth 同步时为 `https://avatars.githubusercontent.com/...`，不可用时为 `null`）；客户端默认优先展示 `avatar_url`，仅当其为 `null` 或加载失败时回退至内置[头像目录](catalogs.zh.md#头像目录)中的 `avatar_id`。
 - `reporting_clients` 是该席位各上报端最新非空面板标识的去重排序列表，未上报时为 `[]`。该列表不随榜单周期变化，也不参与排名计算；随常规缓存刷新更新。
-- 空榜返回 `200` 与 `entries: []`；所请求周期尚无可用快照时返回 `503`（`leaderboard_unavailable`）；非法 `board` 或 `period` 返回 `400`（`invalid_parameter`），附加查询参数会被静默忽略；超过公开只读限流返回 `429`（`public_read_rate_limited`，附带 `Retry-After` 与 CORS 响应头）。`GET` 请求携带 `Accept-Encoding: gzip`（且 `q≠0`）且响应不小于 `1,024` 字节时自动以 gzip 压缩返回，通过限流的 `GET`/`HEAD` 响应携带 `Vary: Accept-Encoding`。刷新失败的周期保留其旧快照、原始周期边界和 `generated_at`，不阻断其他周期更新。
+- 空榜返回 `200` 与 `entries: []`、`summary: null`、`top_entries: []`；所请求周期尚无可用快照时返回 `503`（`leaderboard_unavailable`）；非法 `board`、`period` 或受控查询参数返回 `400`（`invalid_parameter`），未识别附加查询参数会被静默忽略；超过公开只读限流返回 `429`（`public_read_rate_limited`，附带 `Retry-After` 与 CORS 响应头）。`GET` 请求携带 `Accept-Encoding: gzip`（且 `q≠0`）且响应不小于 `1,024` 字节时自动以 gzip 压缩返回，通过限流的 `GET`/`HEAD` 响应携带 `Vary: Accept-Encoding`。刷新失败的周期保留其旧快照、原始周期边界和 `generated_at`，不阻断其他周期更新。
 - 响应不暴露凭据、摘要、独立的 `github_id` 字段、CPA `server_id`、IP 地址或各分项得分拆解（注：来自 `avatars.githubusercontent.com` 的标准 GitHub `avatar_url` 路径本身可能包含公开的 GitHub 数字用户编号）。
+
+### 单席位跨榜汇总
+
+`GET /v1/leaderboards/{board}/{period}/participants/{client_id}` 直接从同一周期内存快照按 `O(1)` 倒排索引返回指定席位在五个公开展示榜（`usage`、`cost`、`cache`、`success`、`ttft`）中的真实排名、指标、各榜全量统计摘要（`board_summaries`）以及当前 `{board}` 榜首在五个维度上的参考指标（`reference_leader` 与 `reference_metrics`）：
+
+- 支持 `GET`、`HEAD`、`OPTIONS`、公开只读限流、gzip 压缩与 `ETag` / `304 Not Modified`。
+- `client_id` 须为规范正整数（无前导零），非法返回 `400 invalid_parameter`；该席位在所选周期内无任何上榜记录时返回 `404 participant_not_found`。
+- 未进入某个分榜的维度在 `standings` 中显式返回 `null`。前端详情弹窗在任意分页下仅凭此单次轻量请求即可绘制精确五维雷达，无需拉取其余四个完整榜单。
 
 ### 综合总榜明细（`details`）
 
@@ -137,16 +181,17 @@
 
 四个加权项（经门控与护栏后对应 `40`、`28`、`18`、`14` 满分）各自按**四舍五入保留两位小数（`0.01` 分）**后再求和；缺失分项不向其他项重分配权重。
 
-### 舍入、并列与截断
+### 舍入、并列与分页
 
 - `cost`、`cache`、`success` 与 `ttft` 指标在排序与发布前先四舍五入至两位小数，发布值相等即判定并列。
 - 并列采用标准竞争排名（`1, 1, 3`），同分项按稳定的 `client_id` 确定顺序且不改变名次。
-- 每个榜单在完成全部候选与参考样本计算后再截断为 **前 100 名**，不因并列超额展开。
+- 每个榜单在完成全部候选与参考样本计算后**保留全部合资格席位**（仅受系统级候选与内存保护上限约束，不再硬截断前 100 名），HTTP API 通过 `limit` / `offset`（或 `page`）按页输出。
 - 榜单数据来自客户端自主上报，不构成真实性认证或 SLA 性能承诺。
 
 ## Web 前端展示规则
 
-- 前端页面提供全部六个榜单的 `today`、`yesterday`、`week`、`month` 视图（默认 `overall/today`），清晰区分加载、空榜与错误状态；切换或重试失败时，已保留的结果始终保持自身对应的榜单、周期与 `generated_at` 标签。
+- 前端页面提供五个公开榜单（`usage`、`cost`、`cache`、`success`、`ttft`）的 `today`、`yesterday`、`week`、`month` 视图（默认 `usage/today`；后端暂留 `overall` API 供下游迁移），支持服务端分页（可切换每页 `50` / `100` 条、页码导航与跳页、悬停预取目标页与 `/` URL 查询参数同步）以及全榜防抖服务端搜索；清晰区分加载、空榜与错误状态，切换或重试失败时保留结果保持自身榜单、周期与 `generated_at` 标签。
+- 列表进度条比例始终依据全榜 `summary` 真实极值计算，翻页后仍准确反映相对全榜榜首的比例；首屏以外的行与 Bento 卡片启用 `content-visibility: auto` 延迟离屏绘制；点击任意名次选手打开详情弹窗时通过 `O(1)` 单席位跨榜汇总接口渲染精确五维雷达与全榜百分位。
 - 参与者头像默认优先加载经白名单校验的 GitHub `avatar_url`（附带 `referrerpolicy="no-referrer"`）；当 GitHub 头像缺失或加载失败时，依次平滑回退至席位内置头像库 `avatar_id`、目录默认头像与品牌中性图标。
 - 数值列使用等宽数字对齐。Token 与请求数采用紧凑 `K`（`1,000`）、`M`（`1,000,000`）、`B`（`1,000,000,000`）单位，通过精确 `BigInt` 整数缩放后保留两位小数，不经过 JavaScript `Number` 转换 int64 计数。总价始终显示完整美元金额，使用千分位分隔并保留两位小数（`$1,234,567.89`）。悬停提示保留原始精度并标明 `USD`。
 - 耗时在 `ms`、`s`、`m`、`h`、`d` 间自适应切换；正的亚毫秒值显示 `<1 ms`（四舍五入为 `0.00` 时显示 `0 ms`），缺失或非正值显示 `—`。数字与单位以空格分隔（如 `1.20 B`、`99.00 %`、`1.75 s`）。

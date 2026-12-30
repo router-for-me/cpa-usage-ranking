@@ -356,7 +356,10 @@ describe('live leaderboard', () => {
       const usageDialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
       expect(await within(usageDialog).findByRole('heading', { name: 'Field Benchmark' })).toBeVisible()
       await waitFor(() => {
-        const boardCalls = fetcher.mock.calls.filter(([input]) => String(input).includes('leaderboards/'))
+        const boardCalls = fetcher.mock.calls.filter(([input]) => {
+          const url = String(input)
+          return url.includes('leaderboards/') && !url.includes('/participants/')
+        })
         expect(boardCalls).toHaveLength(5)
       })
       await Promise.resolve()
@@ -685,5 +688,277 @@ describe('live leaderboard', () => {
     expect(Array.from(bentoCards[1].querySelectorAll<HTMLElement>('.bento-card-name-group [data-reporting-client]')).map((el) => el.dataset.reportingClient))
       .toEqual(['easy-cliproxyapi'])
     expect(bentoCards[2].querySelector('[data-reporting-clients]')).toBeNull()
+  })
+
+  it('paginates beyond 100 entries, scales progress bars against full-board summary, runs server-side search, and opens O(1) radar for deep ranks', async () => {
+    const topEntries = [
+      { rank: 1, client_id: '1', display_name: 'RankOne', avatar_id: '1', metric: '10000' },
+      { rank: 2, client_id: '2', display_name: 'RankTwo', avatar_id: '1', metric: '8000' },
+      { rank: 3, client_id: '3', display_name: 'RankThree', avatar_id: '1', metric: '6000' },
+    ]
+    const summary = {
+      total: 235,
+      leader_client_id: '1',
+      leader_metric: '10000',
+      min_metric: '10',
+      max_metric: '10000',
+      median_metric: '2000',
+    }
+    const page1Entries = Array.from({ length: 100 }, (_, i) => ({
+      rank: i + 1,
+      client_id: String(i + 1),
+      display_name: i < 3 ? topEntries[i].display_name : `User-${i + 1}`,
+      avatar_id: '1',
+      metric: String(10000 - i * 40),
+    }))
+    const page3Entries = Array.from({ length: 35 }, (_, i) => ({
+      rank: 201 + i,
+      client_id: String(201 + i),
+      display_name: i === 20 ? 'DeepTail-Alpha' : `User-${201 + i}`,
+      avatar_id: '2',
+      metric: i === 20 ? '2500' : String(2000 - i * 10),
+    }))
+
+    const fetcher = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('/participants/221')) {
+        return Promise.resolve(json({
+          period: 'today',
+          start: '2026-12-31',
+          end: '2027-01-01',
+          generated_at: '2026-12-31T12:00:00Z',
+          participant: { client_id: '221', display_name: 'DeepTail-Alpha', avatar_id: '2', reporting_clients: [] },
+          standings: {
+            usage: { rank: 221, metric: '2500' },
+            cost: { rank: 150, metric: '12.50' },
+            cache: null,
+            success: { rank: 40, metric: '99.10' },
+            ttft: { rank: 180, metric: '320.00' },
+          },
+          board_summaries: {
+            usage: summary,
+            cost: { total: 200, leader_client_id: '1', leader_metric: '100.00', min_metric: '0.10', max_metric: '100.00', median_metric: '20.00' },
+            cache: { total: 200, leader_client_id: '1', leader_metric: '95.00', min_metric: '1.00', max_metric: '95.00', median_metric: '50.00' },
+            success: { total: 235, leader_client_id: '1', leader_metric: '99.90', min_metric: '10.00', max_metric: '99.90', median_metric: '90.00' },
+            ttft: { total: 230, leader_client_id: '1', leader_metric: '100.00', min_metric: '100.00', max_metric: '900.00', median_metric: '300.00' },
+          },
+          reference_board: 'usage',
+          reference_leader: { client_id: '1', display_name: 'RankOne', avatar_id: '1', reporting_clients: [] },
+          reference_metrics: { usage: '10000', cost: '100.00', cache: '95.00', success: '99.90', ttft: '100.00' },
+        }))
+      }
+      const parsed = new URL(url, 'http://localhost')
+      const q = parsed.searchParams.get('q') ?? ''
+      const pageNum = Number(parsed.searchParams.get('page') ?? '1')
+      if (q.toLowerCase().includes('deeptail')) {
+        return Promise.resolve(json({
+          ...data,
+          total: 1,
+          total_participants: 235,
+          offset: 0,
+          limit: 100,
+          has_more: false,
+          summary,
+          top_entries: topEntries,
+          entries: [page3Entries[20]],
+        }))
+      }
+      if (pageNum === 3) {
+        return Promise.resolve(json({
+          ...data,
+          total: 235,
+          total_participants: 235,
+          offset: 200,
+          limit: 100,
+          has_more: false,
+          summary,
+          top_entries: topEntries,
+          entries: page3Entries,
+        }))
+      }
+      return Promise.resolve(json({
+        ...data,
+        total: 235,
+        total_participants: 235,
+        offset: 0,
+        limit: 100,
+        has_more: true,
+        summary,
+        top_entries: topEntries,
+        entries: page1Entries,
+      }))
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    const user = userEvent.setup()
+    const { container } = render(<LeaderboardPanel board="usage" period="today" arena />)
+    expect(await screen.findByText('Showing 1–100 of 235')).toBeVisible()
+
+    // 首屏前 12 行不加 deferred，12 行之后启用 content-visibility 延迟类。
+    const rowsPage1 = Array.from(container.querySelectorAll('.leaderboard-row'))
+    expect(rowsPage1[0]).not.toHaveClass('leaderboard-row--deferred')
+    expect(rowsPage1[11]).not.toHaveClass('leaderboard-row--deferred')
+    expect(rowsPage1[12]).toHaveClass('leaderboard-row--deferred')
+    // 移动端分页状态文本不带 aria-hidden，屏幕阅读器可读。
+    const compactStatus = container.querySelector('.pagination-compact-status')!
+    expect(compactStatus).not.toHaveAttribute('aria-hidden')
+
+    // 翻至第 3 页（第 201–235 名）。
+    await user.click(screen.getByRole('button', { name: 'Page 3' }))
+    expect(await screen.findByText('Showing 201–235 of 235')).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Top 3 podium' })).not.toBeInTheDocument()
+
+    // 第 221 名指标为 2500，相对全榜榜首 10000 的进度条比例应精确为 0.250（而不是相对第 3 页最大值）。
+    const deepRow = screen.getByRole('button', { name: 'DeepTail-Alpha' }).closest('tr')!
+    const deepMetricCell = deepRow.querySelector<HTMLElement>('td.metric-value')!
+    expect(deepMetricCell.style.getPropertyValue('--metric-ratio')).toBe('0.250')
+
+    // 点击第 221 名选手：走 O(1) 单席位汇总接口直接渲染五维雷达与精确全榜 Top 95% 徽标，不拉其余 4 个完整榜！
+    const boardCallsBeforeInspect = fetcher.mock.calls.filter(([u]) => !String(u).includes('/participants/') && String(u).includes('/v1/leaderboards/')).length
+    await user.click(screen.getByRole('button', { name: 'DeepTail-Alpha' }))
+    const dialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
+    expect(await within(dialog).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    expect(within(dialog).getByText('Top 95%')).toBeVisible()
+    const tiles = Array.from(dialog.querySelectorAll<HTMLElement>('[data-standing-board]'))
+    expect(within(tiles[0]).getByText('#221')).toBeVisible()
+    expect(within(tiles[1]).getByText('#150')).toBeVisible()
+    expect(within(tiles[2]).getByText('Unranked')).toBeVisible()
+    const boardCallsAfterInspect = fetcher.mock.calls.filter(([u]) => !String(u).includes('/participants/') && String(u).includes('/v1/leaderboards/')).length
+    expect(boardCallsAfterInspect).toBe(boardCallsBeforeInspect)
+    await user.keyboard('{Escape}')
+
+    // 全榜服务端搜索（按 Enter 立即提交）可命中第 221 名并展示匹配范围。
+    const searchbox = screen.getByRole('searchbox', { name: 'Filter participants by name' })
+    await user.type(searchbox, 'DeepTail{Enter}')
+    expect(await screen.findByText('Matched 1 of 235')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'DeepTail-Alpha' })).toBeVisible()
+  })
+
+  it('keeps unfiltered ratio baseline without summary and never treats filtered first pages as complete boards', async () => {
+    // 1. 兼容旧响应（无 summary）：本地筛选到第 2 名时，其进度条仍按未筛选第 1 名为基准（0.100 而非 1.000）。
+    const legacyUsage = {
+      ...data,
+      board: 'usage',
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '1000' },
+        { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: '100' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes('avatars') ? catalog : legacyUsage))))
+    const user = userEvent.setup()
+    const legacyView = render(<LeaderboardPanel board="usage" period="today" arena />)
+    await screen.findByRole('button', { name: 'Beta' })
+    await user.type(screen.getByRole('searchbox', { name: 'Filter participants by name' }), 'Beta')
+    const betaRow = screen.getByRole('button', { name: 'Beta' }).closest('tr')!
+    expect(betaRow.querySelector<HTMLElement>('td.metric-value')!.style.getPropertyValue('--metric-ratio')).toBe('0.100')
+    legacyView.unmount()
+
+    // 2. 当 4 个同周期兄弟榜均在本地新鲜缓存中，而当前页是仅含 1 人的服务端搜索结果时，
+    // 打开详情弹窗仍必须调用单席位汇总接口，不可把单人搜索页误当完整全榜归一化为 1.000。
+    clearLeaderboardCache()
+    const fullSibling = (board: string, metric1: string, metric2: string) => ({
+      ...data,
+      board,
+      total: 2,
+      total_participants: 2,
+      offset: 0,
+      limit: 100,
+      has_more: false,
+      entries: [
+        { rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: metric1 },
+        { rank: 2, client_id: '2', display_name: 'Beta', avatar_id: '2', metric: metric2 },
+      ],
+    })
+    let participantSummaryCalls = 0
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      if (url.includes('/participants/221')) {
+        participantSummaryCalls += 1
+        return Promise.resolve(json({
+          period: 'today',
+          start: '2026-12-31',
+          end: '2027-01-01',
+          generated_at: '2026-12-31T12:00:00Z',
+          participant: { client_id: '221', display_name: 'DeepTail', avatar_id: '2', reporting_clients: [] },
+          standings: {
+            usage: { rank: 221, metric: '2500' },
+            cost: { rank: 20, metric: '50.00' },
+            cache: { rank: 10, metric: '70.00' },
+            success: { rank: 5, metric: '99.00' },
+            ttft: { rank: 15, metric: '150.00' },
+          },
+          board_summaries: {
+            usage: { total: 235, leader_client_id: '1', leader_metric: '10000', min_metric: '10', max_metric: '10000', median_metric: '2000' },
+            cost: { total: 235, leader_client_id: '1', leader_metric: '100.00', min_metric: '1.00', max_metric: '100.00', median_metric: '20.00' },
+            cache: { total: 235, leader_client_id: '1', leader_metric: '90.00', min_metric: '10.00', max_metric: '90.00', median_metric: '50.00' },
+            success: { total: 235, leader_client_id: '1', leader_metric: '99.90', min_metric: '50.00', max_metric: '99.90', median_metric: '95.00' },
+            ttft: { total: 235, leader_client_id: '1', leader_metric: '100.00', min_metric: '100.00', max_metric: '500.00', median_metric: '250.00' },
+          },
+          reference_board: 'usage',
+          reference_leader: { client_id: '1', display_name: 'Alpha', avatar_id: '1', reporting_clients: [] },
+          reference_metrics: { usage: '10000', cost: '100.00', cache: '90.00', success: '99.90', ttft: '100.00' },
+        }))
+      }
+      const parsed = new URL(url, 'http://localhost')
+      const [, board = 'usage'] = parsed.pathname.match(/leaderboards\/([^/]+)\//) ?? []
+      if (board === 'usage' && parsed.searchParams.get('q')) {
+        return Promise.resolve(json({
+          ...data,
+          board: 'usage',
+          total: 1,
+          total_participants: 235,
+          offset: 0,
+          limit: 100,
+          has_more: false,
+          summary: { total: 235, leader_client_id: '1', leader_metric: '10000', min_metric: '10', max_metric: '10000', median_metric: '2000' },
+          top_entries: [{ rank: 1, client_id: '1', display_name: 'Alpha', avatar_id: '1', metric: '10000' }],
+          entries: [{ rank: 221, client_id: '221', display_name: 'DeepTail', avatar_id: '2', metric: '2500' }],
+        }))
+      }
+      return Promise.resolve(json(fullSibling(board, '100', '50')))
+    }))
+
+    // 先预热 4 个兄弟榜为单页完整缓存，再渲染带有服务端搜索词的主榜。
+    const { setCachedLeaderboard } = await import('../../api/leaderboardCache')
+    const now = Date.now()
+    for (const siblingBoard of ['cost', 'cache', 'success', 'ttft'] as const) {
+      const f = fullSibling(siblingBoard, '100.00', '50.00')
+      setCachedLeaderboard({ ...f, board: siblingBoard, period: 'today', summary: null, top_entries: f.entries, query: '' }, now)
+    }
+
+    render(<LeaderboardPanel board="usage" period="today" searchQuery="DeepTail" arena />)
+    await user.click(await screen.findByRole('button', { name: 'DeepTail' }))
+    const dialog = screen.getByRole('dialog', { name: 'Participant metrics inspector' })
+    expect(await within(dialog).findByRole('img', { name: 'Five-axis performance radar chart' })).toBeVisible()
+    expect(participantSummaryCalls).toBe(1)
+    // 2500 / 10000 -> sqrt(0.25) = 0.500，验证未按单条搜索结果错算成 1.000。
+    const usageTileBar = dialog.querySelector<HTMLElement>('[data-standing-board="usage"] .inspector-stat-bar > span')!
+    expect(usageTileBar.style.getPropertyValue('--tile-ratio')).toBe('0.500')
+  })
+
+  it('treats case-only search query changes as matched cache hits without marking previous result', async () => {
+    const fetcher = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('avatars')) return Promise.resolve(json(catalog))
+      return Promise.resolve(json({
+        ...data,
+        total: 1,
+        total_participants: 150,
+        offset: 0,
+        limit: 100,
+        has_more: false,
+        entries: [{ rank: 12, client_id: '12', display_name: 'AlphaNode', avatar_id: '1', metric: '500' }],
+      }))
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    const view = render(<LeaderboardPanel board="usage" period="today" searchQuery="Alpha" arena />)
+    await screen.findByRole('button', { name: 'AlphaNode' })
+    view.rerender(<LeaderboardPanel board="usage" period="today" searchQuery="alpha" arena />)
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Today · Token Usage' })).not.toHaveTextContent('Previous result')
+    })
   })
 })
