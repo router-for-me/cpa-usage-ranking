@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CloseIcon } from '../../components/BoardIcons'
+import { CloseIcon, TrendTriangleIcon } from '../../components/BoardIcons'
 import { exactMetric, formatCount } from '../../formatMetrics'
 import { useSlidingIndicator } from '../../hooks/useKineticMotion'
 import { useI18n } from '../../i18n'
@@ -274,7 +274,8 @@ export function ModelDetailDialog({
                     : item.exactRaw !== null && (item.exactKind === 'count' || item.exactKind === 'currency')
                       ? exactMetric(item.exactRaw, item.exactKind, locale)
                       : undefined
-                  const showDelta = derived.hasPrevious && item.delta !== null
+                  const delta = item.delta
+                  const showDelta = derived.hasPrevious && delta !== null
 
                   return (
                     <div key={item.id} className="insights-model-kpi-card" data-detail-kpi={item.id}>
@@ -282,9 +283,13 @@ export function ModelDetailDialog({
                         <span className="insights-kpi-label">{kpiLabels[item.id]}</span>
                         {showDelta && (
                           <span className={`insights-delta insights-delta--${tone}`}>
-                            {item.delta! > 0 && <span aria-hidden="true">▲ </span>}
-                            {item.delta! < 0 && <span aria-hidden="true">▼ </span>}
-                            {formatDelta(item.delta, item.deltaUnit)}
+                            {delta !== 0 && (
+                              <TrendTriangleIcon
+                                direction={delta > 0 ? 'up' : 'down'}
+                                className="insights-delta-icon"
+                              />
+                            )}
+                            {formatDelta(delta, item.deltaUnit)}
                           </span>
                         )}
                       </div>

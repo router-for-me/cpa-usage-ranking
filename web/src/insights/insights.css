@@ -302,6 +302,7 @@
 .insights-delta {
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 11px;
@@ -309,6 +310,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.insights-delta-icon {
+  display: block;
+  flex: none;
+  width: 0.72em;
+  height: 0.72em;
 }
 
 .insights-delta--up {
@@ -882,11 +890,20 @@
 }
 
 .insights-sort-indicator {
-  font-size: 10px;
+  display: block;
+  flex: none;
+  width: 12px;
+  height: 12px;
   color: var(--subtle);
+  transition: color 140ms ease;
 }
 
-.insights-sort-btn.is-sorted .insights-sort-indicator {
+.insights-sort-btn:hover .insights-sort-indicator {
+  color: var(--muted);
+}
+
+.insights-sort-btn.is-sorted .insights-sort-indicator,
+.insights-sort-btn.is-sorted:hover .insights-sort-indicator {
   color: var(--accent);
 }
 
