@@ -470,12 +470,8 @@ func assertModelsHaveCurrentUsage(t *testing.T, summaries []insights.ModelSummar
 		if err != nil {
 			t.Fatalf("model %s invalid current.total_tokens %q: %v", m.Model, m.Current.TotalTokens, err)
 		}
-		reqs, err := strconv.ParseInt(m.Current.RequestCount, 10, 64)
-		if err != nil {
-			t.Fatalf("model %s invalid current.request_count %q: %v", m.Model, m.Current.RequestCount, err)
-		}
-		if tokens <= 0 && reqs <= 0 {
-			t.Fatalf("model %s in models[] must have current-period usage, got %+v", m.Model, m.Current)
+		if tokens <= 0 {
+			t.Fatalf("model %s in models[] must have positive current total_tokens, got %+v", m.Model, m.Current)
 		}
 	}
 }
@@ -1027,5 +1023,257 @@ func TestUnroundedCostAcrossBucketsPartialDataSinceBucketAndZeroUsageModelDetail
 	}
 	if snapUpdated.ModelsETag(qDefault) == etag1 {
 		t.Fatalf("ETag must change when catalog pricing changes: %q", etag1)
+	}
+}
+
+func TestZeroTokenModelsExcludedAndStrictlyConservedAcrossEndpoints(t *testing.T) {
+	ctx := context.Background()
+	// today = 2026-12-02, closed_before_day = 2026-12-01, current=[2026-11-02..2026-12-02], previous=[2026-10-03..2026-11-01]。
+	db := openInsightsDB(t, "2026-10-01", "2026-12-01")
+	reg := registerCatalog(t, db, `{
+		"currency": "USD",
+		"price_unit": "per_million_tokens",
+		"models": [
+			{"model_name": "model-alpha",            "alias": [], "prices": {"default": {"input": "5",  "output": "25", "cache_read": "0.5", "cache_write": "6.25"}}},
+			{"model_name": "model-beta",             "alias": [], "prices": {"default": {"input": "20", "output": "80", "cache_read": "2",   "cache_write": null}}},
+			{"model_name": "model-unpriced",         "alias": [], "prices": {"default": {"input": null, "output": null, "cache_read": null,  "cache_write": null}}},
+			{"model_name": "model-failed-only",      "alias": [], "prices": {"default": {"input": "1",  "output": "2",  "cache_read": "0.1", "cache_write": null}}},
+			{"model_name": "model-zero-success",     "alias": [], "prices": {"default": {"input": "2",  "output": "4",  "cache_read": "0.2", "cache_write": null}}},
+			{"model_name": "model-prev-pos-cur-zero","alias": [], "prices": {"default": {"input": "3",  "output": "6",  "cache_read": "0.3", "cache_write": null}}}
+		]
+	}`)
+	alphaID, _ := reg.CanonicalID("model-alpha")
+	betaID, _ := reg.CanonicalID("model-beta")
+	unpricedID, _ := reg.CanonicalID("model-unpriced")
+	failedID, _ := reg.CanonicalID("model-failed-only")
+	zeroSuccessID, _ := reg.CanonicalID("model-zero-success")
+	prevOnlyID, _ := reg.CanonicalID("model-prev-pos-cur-zero")
+	insertSeat(t, db, 1, 1001)
+
+	// 上期（2026-10-05 零 token 日、2026-10-10 正向日）：model-alpha 跳过 10-05，first_seen 应为 2026-10-10。
+	insertSummarizedDay(t, db, "2026-10-05", map[int64]reports.Metrics{
+		alphaID:  {TotalTokens: 0, RequestCount: 12, SuccessCount: 0},
+		failedID: {TotalTokens: 0, RequestCount: 50, SuccessCount: 0},
+	})
+	insertSummarizedDay(t, db, "2026-10-10", map[int64]reports.Metrics{
+		alphaID:    {TotalTokens: 400_000, InputTokens: 250_000, OutputTokens: 150_000, RequestCount: 8, SuccessCount: 6},
+		prevOnlyID: {TotalTokens: 300_000, InputTokens: 200_000, OutputTokens: 100_000, RequestCount: 5, SuccessCount: 5},
+	})
+
+	// 本期仅有零 token 行的已汇总封窗日（2026-11-27）：含缺价与有价零 token 模型，overview 仍应输出 "0"/"0.00" 且 final=true。
+	insertSummarizedDay(t, db, "2026-11-27", map[int64]reports.Metrics{
+		failedID:      {TotalTokens: 0, RequestCount: 500, SuccessCount: 0},
+		zeroSuccessID: {TotalTokens: 0, RequestCount: 300, SuccessCount: 300, TTFTSumMS: 3000, TTFTSamples: 300},
+		unpricedID:    {TotalTokens: 0, RequestCount: 100, SuccessCount: 100},
+	})
+
+	// 本期仅缺价正向模型 + 有价零 token 模型日（2026-11-28）：有价零 token 模型被过滤，当天全站 cost 必须为 null。
+	insertSummarizedDay(t, db, "2026-11-28", map[int64]reports.Metrics{
+		unpricedID: {TotalTokens: 500_000, InputTokens: 300_000, OutputTokens: 200_000, RequestCount: 10, SuccessCount: 9},
+		failedID:   {TotalTokens: 0, RequestCount: 2000, SuccessCount: 0},
+	})
+
+	// 本期活跃模型零 token 日（2026-11-29）：model-alpha 与 model-prev-pos-cur-zero 当日零 token。
+	insertSummarizedDay(t, db, "2026-11-29", map[int64]reports.Metrics{
+		alphaID:    {TotalTokens: 0, RequestCount: 9, SuccessCount: 0},
+		prevOnlyID: {TotalTokens: 0, RequestCount: 99, SuccessCount: 99},
+	})
+
+	// 本期主活跃已汇总日（2026-11-30）：正向模型 + 高请求量零 token 模型混存。
+	insertSummarizedDay(t, db, "2026-11-30", map[int64]reports.Metrics{
+		alphaID: {
+			TotalTokens: 2_000_000, InputTokens: 1_500_000, OutputTokens: 500_000,
+			CacheReadTokens: 200_000, RequestCount: 40, SuccessCount: 35,
+			TTFTSumMS: 420.5, TTFTSamples: 35, LatencySumMS: 2100.25, LatencySamples: 35,
+		},
+		betaID: {
+			TotalTokens: 1_000_000, InputTokens: 400_000, OutputTokens: 600_000,
+			RequestCount: 10, SuccessCount: 10,
+			TTFTSumMS: 100.0, TTFTSamples: 10, LatencySumMS: 800.0, LatencySamples: 10,
+		},
+		failedID:      {TotalTokens: 0, RequestCount: 5000, SuccessCount: 0},
+		zeroSuccessID: {TotalTokens: 0, RequestCount: 4000, SuccessCount: 4000, TTFTSumMS: 8000, TTFTSamples: 4000, LatencySumMS: 16000, LatencySamples: 4000},
+	})
+
+	// 今天（2026-12-02，未汇总）：model-alpha 正向用量 + 两个零 token 模型。
+	insertUnsummarizedSeatDay(t, db, "2026-12-02", 1, map[int64]reports.Metrics{
+		alphaID:       {TotalTokens: 500_000, InputTokens: 300_000, OutputTokens: 200_000, RequestCount: 7, SuccessCount: 5, TTFTSumMS: 50, TTFTSamples: 5, LatencySumMS: 250, LatencySamples: 5},
+		failedID:      {TotalTokens: 0, RequestCount: 900, SuccessCount: 0},
+		zeroSuccessID: {TotalTokens: 0, RequestCount: 800, SuccessCount: 800},
+	})
+
+	snap, err := insights.ReadSnapshot(ctx, db.Reader, reg, utcTime("2026-12-02T12:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ov, err := snap.BuildOverview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ovIdxByDay := make(map[string]int, len(ov.Starts))
+	for i, d := range ov.Starts {
+		ovIdxByDay[d] = i
+	}
+	// 2026-11-27（零 token 汇总封窗日）：final=true、显式 "0"/"0.00"；2026-11-28（缺价正向 + 有价零 token）：model_count=1、cost=null。
+	if i := ovIdxByDay["2026-11-27"]; !ov.Final[i] || strVal(ov.Days.TotalTokens[i]) != "0" || strVal(ov.Days.RequestCount[i]) != "0" || strVal(ov.Days.ModelCount[i]) != "0" || strVal(ov.Days.Cost[i]) != "0.00" {
+		t.Fatalf("overview 2026-11-27 mismatch: final=%v tokens=%s req=%s models=%s cost=%s",
+			ov.Final[i], strVal(ov.Days.TotalTokens[i]), strVal(ov.Days.RequestCount[i]), strVal(ov.Days.ModelCount[i]), strVal(ov.Days.Cost[i]))
+	}
+	if i := ovIdxByDay["2026-11-28"]; strVal(ov.Days.ModelCount[i]) != "1" || ov.Days.Cost[i] != nil {
+		t.Fatalf("overview 2026-11-28 unpriced-only active day mismatch: models=%s cost=%s", strVal(ov.Days.ModelCount[i]), strVal(ov.Days.Cost[i]))
+	}
+	if i := ovIdxByDay["2026-11-29"]; strVal(ov.Days.TotalTokens[i]) != "0" || strVal(ov.Days.RequestCount[i]) != "0" || strVal(ov.Days.ModelCount[i]) != "0" {
+		t.Fatalf("overview 2026-11-29 zero-token active-model day mismatch: tokens=%s req=%s models=%s",
+			strVal(ov.Days.TotalTokens[i]), strVal(ov.Days.RequestCount[i]), strVal(ov.Days.ModelCount[i]))
+	}
+
+	alwaysExcluded := map[string]bool{
+		"model-failed-only":  true,
+		"model-zero-success": true,
+	}
+
+	for _, gran := range []string{"day", "week"} {
+		for _, top := range []string{"1", "2", "all"} {
+			for _, rankBy := range []string{"tokens", "requests", "cost"} {
+				q, err := insights.ParseModelsQuery(url.Values{"granularity": {gran}, "top": {top}, "rank_by": {rankBy}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := snap.BuildModels(q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// 零 token 模型不得进入 series 或 models[]（即便 rank_by=requests 且请求数极高）；
+				// model-prev-pos-cur-zero 在 day 粒度下本期仅有零 token 行，必须排除；在 week 粒度下含 10-10 正向日，保留且不含 11-29 的 99 次零 token 请求。
+				for _, s := range res.Series {
+					if alwaysExcluded[s.Model] || (gran == "day" && s.Model == "model-prev-pos-cur-zero") {
+						t.Fatalf("gran=%s top=%s rank_by=%s: zero-token model %s leaked into series", gran, top, rankBy, s.Model)
+					}
+				}
+				sawPrevOnlyInWeek := false
+				for _, m := range res.Models {
+					if alwaysExcluded[m.Model] || (gran == "day" && m.Model == "model-prev-pos-cur-zero") {
+						t.Fatalf("gran=%s top=%s rank_by=%s: zero-token model %s leaked into models[]", gran, top, rankBy, m.Model)
+					}
+					if gran == "week" && m.Model == "model-prev-pos-cur-zero" {
+						sawPrevOnlyInWeek = true
+						if m.Current.TotalTokens != "300000" || m.Current.RequestCount != "5" || m.Current.SuccessCount != "5" {
+							t.Fatalf("gran=week model-prev-pos-cur-zero leaked zero-token day metrics: %+v", m.Current)
+						}
+					}
+				}
+				if gran == "week" && !sawPrevOnlyInWeek {
+					t.Fatalf("gran=week top=%s rank_by=%s: expected model-prev-pos-cur-zero from 2026-10-10 positive day", top, rankBy)
+				}
+				assertModelsHaveCurrentUsage(t, res.Models)
+
+				// 每个桶上 sum(series)+other == total 严格守恒。
+				for i := range res.Starts {
+					assertColumnConservation(t, res, i)
+				}
+
+				// sum(models[].current) == sum(total) 严格守恒（tokens/requests/success/samples）。
+				sumCol := func(col []*string) int64 {
+					var total int64
+					for _, p := range col {
+						if p == nil {
+							continue
+						}
+						v, err := strconv.ParseInt(*p, 10, 64)
+						if err != nil {
+							t.Fatalf("invalid int %q: %v", *p, err)
+						}
+						total += v
+					}
+					return total
+				}
+				var sumTokens, sumReqs, sumSuc, sumTS, sumLS int64
+				for _, m := range res.Models {
+					v, _ := strconv.ParseInt(m.Current.TotalTokens, 10, 64)
+					sumTokens += v
+					v, _ = strconv.ParseInt(m.Current.RequestCount, 10, 64)
+					sumReqs += v
+					v, _ = strconv.ParseInt(m.Current.SuccessCount, 10, 64)
+					sumSuc += v
+					v, _ = strconv.ParseInt(m.Current.TTFTSamples, 10, 64)
+					sumTS += v
+					v, _ = strconv.ParseInt(m.Current.LatencySamples, 10, 64)
+					sumLS += v
+				}
+				if sumTokens != sumCol(res.Total.TotalTokens) ||
+					sumReqs != sumCol(res.Total.RequestCount) ||
+					sumSuc != sumCol(res.Total.SuccessCount) ||
+					sumTS != sumCol(res.Total.TTFTSamples) ||
+					sumLS != sumCol(res.Total.LatencySamples) {
+					t.Fatalf("gran=%s top=%s rank_by=%s: sum(models[].current) != sum(total)", gran, top, rankBy)
+				}
+
+				// day 粒度逐日核对 models.total 与 overview.days 完全一致。
+				if gran == "day" {
+					for i, day := range res.Starts {
+						oi := ovIdxByDay[day]
+						if strVal(res.Total.TotalTokens[i]) != strVal(ov.Days.TotalTokens[oi]) ||
+							strVal(res.Total.RequestCount[i]) != strVal(ov.Days.RequestCount[oi]) ||
+							strVal(res.Total.SuccessCount[i]) != strVal(ov.Days.SuccessCount[oi]) ||
+							strVal(res.Total.TTFTSumMS[i]) != strVal(ov.Days.TTFTSumMS[oi]) ||
+							strVal(res.Total.LatencySumMS[i]) != strVal(ov.Days.LatencySumMS[oi]) ||
+							strVal(res.Total.Cost[i]) != strVal(ov.Days.Cost[oi]) ||
+							res.Final[i] != ov.Final[oi] || res.Partial[i] != ov.Partial[oi] {
+							t.Fatalf("day %s overview vs models.total mismatch (top=%s rank_by=%s)", day, top, rankBy)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 验证仅有零 token 行的已知模型在 BuildModelDetail 返回全零指标与 first_seen=null。
+	for _, tc := range []struct {
+		id   int64
+		name string
+	}{
+		{failedID, "model-failed-only"},
+		{zeroSuccessID, "model-zero-success"},
+	} {
+		for _, gran := range []string{"day", "week"} {
+			detail, err := snap.BuildModelDetail(tc.id, tc.name, insights.ModelDetailQuery{Granularity: gran})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if detail.FirstSeen != nil || detail.Current.TotalTokens != "0" || detail.Current.RequestCount != "0" ||
+				detail.Current.SuccessCount != "0" || detail.Current.TTFTSumMS != "0.000" || strVal(detail.Cost) != "0.00" {
+				t.Fatalf("%s (%s) detail = %+v, want zero metrics and first_seen=null", tc.name, gran, detail)
+			}
+			for i := range detail.Starts {
+				if detail.Buckets.TotalTokens[i] != nil && (*detail.Buckets.TotalTokens[i] != "0" || *detail.Buckets.RequestCount[i] != "0") {
+					t.Fatalf("%s (%s) bucket %d non-zero: tokens=%s req=%s", tc.name, gran, i, strVal(detail.Buckets.TotalTokens[i]), strVal(detail.Buckets.RequestCount[i]))
+				}
+			}
+		}
+	}
+
+	// 上期正向、本期仅零 token 的模型：详情返回 current="0"、previous="300000"、first_seen="2026-10-10"。
+	prevOnlyDetail, err := snap.BuildModelDetail(prevOnlyID, "model-prev-pos-cur-zero", insights.ModelDetailQuery{Granularity: "day"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prevOnlyDetail.Current.TotalTokens != "0" || prevOnlyDetail.Current.RequestCount != "0" ||
+		prevOnlyDetail.CurrentComplete == nil || prevOnlyDetail.CurrentComplete.TotalTokens != "0" ||
+		prevOnlyDetail.Previous == nil || prevOnlyDetail.Previous.TotalTokens != "300000" ||
+		strVal(prevOnlyDetail.FirstSeen) != "2026-10-10" {
+		t.Fatalf("model-prev-pos-cur-zero detail = %+v", prevOnlyDetail)
+	}
+
+	// 活跃模型 model-alpha：跳过零 token 日（2026-10-05、2026-11-29），保留正向日完整请求与成功数。
+	alphaDetail, err := snap.BuildModelDetail(alphaID, "model-alpha", insights.ModelDetailQuery{Granularity: "day"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strVal(alphaDetail.FirstSeen) != "2026-10-10" ||
+		alphaDetail.Current.TotalTokens != "2500000" || alphaDetail.Current.RequestCount != "47" || alphaDetail.Current.SuccessCount != "40" ||
+		alphaDetail.CurrentComplete == nil || alphaDetail.CurrentComplete.TotalTokens != "2000000" || alphaDetail.CurrentComplete.RequestCount != "40" || alphaDetail.CurrentComplete.SuccessCount != "35" ||
+		alphaDetail.Previous == nil || alphaDetail.Previous.TotalTokens != "400000" || alphaDetail.Previous.RequestCount != "8" || alphaDetail.Previous.SuccessCount != "6" {
+		t.Fatalf("model-alpha detail mismatch = %+v", alphaDetail)
 	}
 }

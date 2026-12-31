@@ -236,9 +236,10 @@ func readRawSnapshot(ctx context.Context, reader *sql.DB, windowStart, today str
 		}
 	}
 
-	// first_seen 覆盖 since_day 起全部已汇总历史（不局限于 371 天窗口），再与当前未汇总日合并取最早日期。
+	// first_seen 覆盖 since_day 起全部已汇总历史（不局限于 371 天窗口），
+	// 与快照指标保持同一口径：仅计入 total_tokens > 0 的模型日记录，再与未汇总日合并取最早日期。
 	if sinceDay <= today {
-		fsRows, err := tx.QueryContext(ctx, `SELECT model_id, MIN(day) FROM model_daily_stats WHERE model_id > 0 AND day >= ? AND day <= ? GROUP BY model_id`, sinceDay, today)
+		fsRows, err := tx.QueryContext(ctx, `SELECT model_id, MIN(day) FROM model_daily_stats WHERE model_id > 0 AND total_tokens > 0 AND day >= ? AND day <= ? GROUP BY model_id`, sinceDay, today)
 		if err != nil {
 			return rawSnapshot{}, fmt.Errorf("read model first_seen: %w", err)
 		}
@@ -259,7 +260,7 @@ func readRawSnapshot(ctx context.Context, reader *sql.DB, windowStart, today str
 
 		for day := range raw.unsummarized {
 			for _, item := range raw.days[day] {
-				if item.modelID <= 0 {
+				if item.modelID <= 0 || item.metrics.TotalTokens <= 0 {
 					continue
 				}
 				if existing, ok := raw.firstSeen[item.modelID]; !ok || day < existing {
@@ -291,21 +292,20 @@ func buildSnapshot(raw rawSnapshot, registry *models.Registry, generatedAt, toda
 	}
 
 	days := make(map[string]*DayData, len(raw.days))
-	dayKeys := make([]string, 0, len(raw.days))
+	rawDayKeys := make([]string, 0, len(raw.days))
 	for day := range raw.days {
-		dayKeys = append(dayKeys, day)
+		rawDayKeys = append(rawDayKeys, day)
 	}
-	slices.Sort(dayKeys)
+	slices.Sort(rawDayKeys)
 
-	for _, day := range dayKeys {
+	activeDayKeys := make([]string, 0, len(rawDayKeys))
+	for _, day := range rawDayKeys {
 		rows := raw.days[day]
-		var total reports.Metrics
-		hasTotalRow := false
 		entries := make([]ModelDayEntry, 0, len(rows))
 		for _, r := range rows {
-			if r.modelID == 0 {
-				total = r.metrics
-				hasTotalRow = true
+			// Insights 仅统计产生正向 token 消耗的模型日记录：
+			// model_id=0 仅作已汇总标记，不再直接拷入 dd.Total，避免零 token 模型的请求/耗时混入全站合计。
+			if r.modelID <= 0 || r.metrics.TotalTokens <= 0 {
 				continue
 			}
 			entry := ModelDayEntry{ModelID: r.modelID, Metrics: r.metrics}
@@ -317,6 +317,10 @@ func buildSnapshot(raw rawSnapshot, registry *models.Registry, generatedAt, toda
 			}
 			entries = append(entries, entry)
 		}
+		// 过滤后无有效模型的日期不落入 Days，使空日与仅有零 token 行的日期在响应与快照指纹上完全一致。
+		if len(entries) == 0 {
+			continue
+		}
 		slices.SortFunc(entries, func(a, b ModelDayEntry) int {
 			if a.ModelID < b.ModelID {
 				return -1
@@ -327,17 +331,15 @@ func buildSnapshot(raw rawSnapshot, registry *models.Registry, generatedAt, toda
 			return 0
 		})
 		dd := &DayData{
-			Total:      total,
 			ModelCount: len(entries),
 			Models:     entries,
 		}
+		// 严格按 ModelID 升序由过滤后的模型明细累加 dd.Total，与 BuildModels 保持逐项守恒。
 		for _, entry := range entries {
-			if !hasTotalRow {
-				var ok bool
-				dd.Total, ok = reports.AddMetrics(dd.Total, entry.Metrics)
-				if !ok {
-					return nil, fmt.Errorf("metrics overflow summing models for %s", day)
-				}
+			var ok bool
+			dd.Total, ok = reports.AddMetrics(dd.Total, entry.Metrics)
+			if !ok {
+				return nil, fmt.Errorf("metrics overflow summing models for %s", day)
 			}
 			if entry.HasPrice {
 				dd.TotalCost.Add(entry.Cost)
@@ -347,6 +349,7 @@ func buildSnapshot(raw rawSnapshot, registry *models.Registry, generatedAt, toda
 			}
 		}
 		days[day] = dd
+		activeDayKeys = append(activeDayKeys, day)
 	}
 
 	snap := &Snapshot{
@@ -365,7 +368,7 @@ func buildSnapshot(raw rawSnapshot, registry *models.Registry, generatedAt, toda
 		UnsummarizedDay: raw.unsummarized,
 		Days:            days,
 	}
-	snap.Tag = computeSnapshotTag(snap, raw.models, dayKeys)
+	snap.Tag = computeSnapshotTag(snap, raw.models, activeDayKeys)
 	return snap, nil
 }
 
@@ -409,9 +412,15 @@ func computeSnapshotTag(snap *Snapshot, modelList []rawModelName, dayKeys []stri
 		writeStr(entry.name)
 	}
 
+	// 仅早于封窗水位的未汇总日会影响 IsDayFinal；处于可写窗口内的日期本就非 final，
+	// 避免当今日/昨日仅有零 token 明细时无谓抖动快照指纹与 ETag。
 	unsummarized := make([]string, 0, len(snap.UnsummarizedDay))
-	for day := range snap.UnsummarizedDay {
-		unsummarized = append(unsummarized, day)
+	if snap.ClosedBeforeDay != "" {
+		for day := range snap.UnsummarizedDay {
+			if day < snap.ClosedBeforeDay {
+				unsummarized = append(unsummarized, day)
+			}
+		}
 	}
 	slices.Sort(unsummarized)
 	writeU64(uint64(len(unsummarized)))
