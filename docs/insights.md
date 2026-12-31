@@ -6,7 +6,8 @@ The Insights API exposes anonymous, read-only, site-wide AI usage and performanc
 
 ## Scope and Compatibility
 
-- **Site-wide raw aggregates only**: Insights counts all accepted reports regardless of seat moderation or withdrawal flags, and publishes only the 12 raw metrics plus catalog-based estimated cost (and per-model cache savings). Derived ratios, shares, and period-over-period percentages are computed by callers.
+- **Site-wide raw aggregates only**: Insights aggregates accepted reports across all seats regardless of moderation or withdrawal flags (subject to the positive-token snapshot filter below), and publishes only the 12 raw metrics plus catalog-based estimated cost (and per-model cache savings). Derived ratios, shares, and period-over-period percentages are computed by callers.
+- **Positive-token snapshot filter**: When building the in-memory Insights snapshot, only `(day, model)` daily entries with `total_tokens > 0` are included; zero-token model days (such as pure-failure requests or zero-token responses) are excluded from Insights (positive-token model days retain their full aggregated metrics, including failed requests). All three endpoints (`/v1/insights/overview`, `/v1/insights/models`, and `/v1/insights/models/{model}`)—including daily `days` / `total`, `model_count`, `series`, `other`, `models[]`, `buckets`, and `first_seen`—derive from this filtered snapshot, preserving strict conservation across `overview`, `total`, `series + other`, and `models[].current`. Underlying SQLite storage (`daily_stats`, `model_daily_stats`) and leaderboards are unchanged: all accepted reports remain stored, and leaderboards keep their own eligibility rules.
 - **No headcount or per-seat data**: Seat counts, unique user counts, registration totals, and per-seat breakdowns are never returned by any Insights endpoint.
 - **HTTP methods and headers**: All three endpoints accept `GET`, `HEAD`, and `OPTIONS` (`204 No Content`), share the public read-only CORS headers (`Access-Control-Allow-Origin: *`, `Access-Control-Expose-Headers: ETag, Retry-After`), share the public read rate limit (`429 public_read_rate_limited`), emit `Cache-Control: no-cache` on `200` and `304` responses (error responses such as `400`, `404`, `429`, and `503` keep the global default `Cache-Control: no-store`), and support optional `gzip` response compression for `GET` responses of at least `1,024` bytes (`Vary: Accept-Encoding` is emitted on admitted `GET`/`HEAD` responses).
 - Clients should ignore unknown JSON fields in `/v1` responses.
@@ -33,12 +34,12 @@ All three endpoints use a columnar layout:
 ### `partial` and `final` Semantics
 
 - `partial[i]` is `true` when bucket `i` includes UTC `today` (in progress).
-- `final[i]` is `true` only when every UTC day inside bucket `i` is **raw-usage finalized**: strictly earlier than `report_window.closed_before_day` and with no unsummarized `daily_stats` rows remaining. Closed UTC days with no reports (or only empty reports) finalize with zero usage (`"0"`).
+- `final[i]` is `true` only when every UTC day inside bucket `i` is **raw-usage finalized**: strictly earlier than `report_window.closed_before_day` and with no unsummarized `daily_stats` rows remaining. Closed UTC days with no reports, only empty reports, or only zero-token (`total_tokens = 0`) summarized rows still finalize as explicit zero (`"0"`, `model_count: "0"`, `final: true`).
 - UTC yesterday is `partial: false, final: false` because the reporting window remains open until `D+2 00:00 UTC`.
 - **What can still change even when `final: true`**:
   - `cost` and `cache_savings` (recomputed from the active model catalog; see below).
   - Top-N membership in `series[]` vs `other` (ranked over the entire query window, including today, so rolling dates or open-window reports can move a model between `series` and `other`).
-  - Third-party pollers should revalidate whole responses with `ETag` / `If-None-Match`. Only per-model raw usage inside `final: true` buckets (fetched via `top=all` or `/v1/insights/models/{model}`) is immutable for long-term local archiving. A week bucket spanning `data_since` contains only partial days of that week, so when archiving natural UTC weeks, persist only buckets whose `starts[i] >= data_since` and `final[i]` is `true`.
+  - Third-party pollers should revalidate whole responses with `ETag` / `If-None-Match`. Only per-model raw usage inside `final: true` buckets (fetched via `top=all` or `/v1/insights/models/{model}`) is immutable for long-term local archiving (when upgrading from an earlier server release that included zero-token model days, previously finalized buckets containing zero-token rows retroactively drop those rows, so archives should be refreshed once after upgrading). A week bucket spanning `data_since` contains only partial days of that week, so when archiving natural UTC weeks, persist only buckets whose `starts[i] >= data_since` and `final[i]` is `true`.
 
 ### Cost and Cache Savings (`cost_basis: "current_catalog"`)
 
@@ -105,7 +106,7 @@ Returns bucketed site totals, Top-N model series, an `other` remainder bucket (`
 
 - **Parameter rules**: Unknown parameters are ignored; invalid values, duplicate known parameters, or malformed query strings (such as invalid `%` escapes or `;` separators) return `400 invalid_parameter` without falling back to defaults. Responses echo the effective `granularity`, `top`, and `rank_by`.
 - **Fixed time spans**: `day` always spans the last `30` complete UTC days plus `today` (`31` buckets). `week` always spans the last `52` complete UTC weeks plus the current week (`53` buckets); every bucket starts on a UTC Monday (no clipped first bucket), and `previous` is always `null`.
-- **Current period**: `models[]` includes all models with usage in the query window on or after `data_since`, including models active only today but not those active only in the previous period. `current`, `cost`, and `cache_savings` include today. Summing `models[].current` across models equals the sum of all `total` buckets for each usage metric.
+- **Current period**: `models[]` includes all models with positive-token usage (`total_tokens > 0` on at least one UTC day) in the query window on or after `data_since`, including models active only today but not those active only in the previous period or with only zero-token days. `current`, `cost`, and `cache_savings` include today. Summing `models[].current` across models equals the sum of all `total` buckets for each usage metric.
 - **Top-N selection**: `models[]` is ordered by `rank_by` over the current period, including today. Numeric `top` (`1`–`50`) selects the first N models for `series[]` across all buckets and groups the rest under `other`. With `top=all`, `series[]` includes every model in that order and `other` is `null`.
 - **Period-over-period comparison**: Compare `current_complete` with `previous`, not `current`. For `day`, `current_complete` covers the last `30` complete UTC days (excluding today), and `previous` covers the `30` complete UTC days immediately before them. Both are `MetricsSummary` objects, or both are `null` when any day of the previous period precedes `data_since` or the granularity is `week`.
 
@@ -230,7 +231,7 @@ Returns bucketed usage and a summary for a single model. `current`, `cost`, and 
 
 - `{model}`: Matched case-insensitively against canonical names in the database's `models` table first (preserving access to retired or historically canonical model names), then resolved via the current catalog's aliases and gateway suffixes. Returns `404 model_not_found` if neither matches.
 - `granularity`: `day` (default; last `30` complete UTC days + today = `31` buckets, with 30-day `previous` when covered) or `week` (last `52` complete Monday-start UTC weeks + current week = `53` buckets, `previous` always `null`). Follows the same parameter rules as `GET /v1/insights/models` (unknown parameters ignored; invalid values, duplicates, or malformed query strings return `400 invalid_parameter`).
-- **`first_seen`**: `YYYY-MM-DD | null` — earliest UTC date on or after `data_since` with recorded usage for this model, or `null` when the model is known but has no recorded usage yet.
+- **`first_seen`**: `YYYY-MM-DD | null` — earliest UTC date on or after `data_since` with `total_tokens > 0` for this model, or `null` when the model is known but has no positive-token day yet (for example, no reports or only zero-token days; covered `buckets` and `current` return explicit zeros).
 
 ### Complete Response Example
 
