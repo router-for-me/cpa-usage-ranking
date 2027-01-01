@@ -901,12 +901,8 @@ func TestInsightsModelsOnlyCurrentPeriodAndDetailPrevious(t *testing.T) {
 			if err != nil {
 				t.Fatalf("model %s invalid current.total_tokens %q: %v", item.Model, item.Current.TotalTokens, err)
 			}
-			reqs, err := strconv.ParseInt(item.Current.RequestCount, 10, 64)
-			if err != nil {
-				t.Fatalf("model %s invalid current.request_count %q: %v", item.Model, item.Current.RequestCount, err)
-			}
-			if tokens <= 0 && reqs <= 0 {
-				t.Fatalf("model %s in models[] has zero current usage: %+v", item.Model, item.Current)
+			if tokens <= 0 {
+				t.Fatalf("model %s in models[] must have positive current total_tokens: %+v", item.Model, item.Current)
 			}
 		}
 	}
@@ -953,4 +949,235 @@ func TestInsightsModelsOnlyCurrentPeriodAndDetailPrevious(t *testing.T) {
 		t.Fatalf("partial coverage models[] = %+v", listPartial.Models)
 	}
 	assertCurrentUsage(listPartial.Models)
+}
+
+func TestInsightsHTTPZeroTokenFilteringConservationAndETag(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "http-insights-zero-tokens.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := storage.InitSchema(ctx, db.Writer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`UPDATE insights_state SET since_day = '2026-10-03' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT OR REPLACE INTO report_window(id, closed_before_day) VALUES(1, '2026-12-01')`); err != nil {
+		t.Fatal(err)
+	}
+
+	cat, err := models.LoadBytes([]byte(`{"currency":"USD","price_unit":"per_million_tokens","models":[
+		{"model_name":"model-alpha","alias":[],"prices":{"default":{"input":"5","output":"25","cache_read":"0.5","cache_write":"6.25"}}},
+		{"model_name":"model-failed-only","alias":[],"prices":{"default":{"input":"1","output":"2","cache_read":"0.1","cache_write":null}}},
+		{"model_name":"model-zero-success","alias":[],"prices":{"default":{"input":"2","output":"4","cache_read":"0.2","cache_write":null}}}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.Register(ctx, db.Writer, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alphaID, _ := reg.CanonicalID("model-alpha")
+	failedID, _ := reg.CanonicalID("model-failed-only")
+	zeroSuccessID, _ := reg.CanonicalID("model-zero-success")
+
+	insertModelDaily := func(day string, modelID, total, inp, out, req, suc int64, ttft, lat float64) {
+		if _, err := db.Writer.Exec(`INSERT INTO model_daily_stats(
+			day,model_id,seat_count,user_count,
+			total_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,
+			request_count,success_count,ttft_sum_ms,ttft_samples,latency_sum_ms,latency_samples
+		) VALUES(?,?,2,2,?,?,?,0,0,0,?,?,?,?,?,?)`,
+			day, modelID, total, inp, out, req, suc, ttft, suc, lat, suc,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 2026-11-29：仅有零 token 行的已汇总封窗日（含 (day, 0) 标记与残留 daily_stats）。
+	insertModelDaily("2026-11-29", failedID, 0, 0, 0, 40, 0, 0, 0)
+	insertModelDaily("2026-11-29", 0, 0, 0, 0, 40, 0, 0, 0)
+
+	// 2026-11-30：正向模型（含部分失败请求）与两个零 token 模型混存。
+	insertModelDaily("2026-11-30", alphaID, 1_000_000, 600_000, 400_000, 12, 10, 200.0, 1000.0)
+	insertModelDaily("2026-11-30", failedID, 0, 0, 0, 500, 0, 0, 0)
+	insertModelDaily("2026-11-30", zeroSuccessID, 0, 0, 0, 300, 300, 900.0, 3000.0)
+	insertModelDaily("2026-11-30", 0, 1_000_000, 600_000, 400_000, 812, 310, 1100.0, 4000.0)
+
+	if _, err := db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(1,1001,'550e8400-e29b-41d4-a716-446655440001','seat-1',1,0)`); err != nil {
+		t.Fatal(err)
+	}
+	// 残留 daily_stats 落在已汇总的 2026-11-29，必须被跳过。
+	if _, err := db.Writer.Exec(`INSERT INTO daily_reports(day,client_id,received_at_ms) VALUES('2026-11-29',1,0),('2026-12-02',1,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT INTO daily_stats VALUES
+		('2026-11-29',1,0,999999,600000,399999,0,0,0,99,99,100,99,500,99),
+		('2026-11-29',1,?,999999,600000,399999,0,0,0,99,99,100,99,500,99),
+		('2026-12-02',1,0,200000,120000,80000,0,0,0,25,13,50,13,200,13),
+		('2026-12-02',1,?,200000,120000,80000,0,0,0,5,3,50,3,200,3),
+		('2026-12-02',1,?,0,0,0,0,0,0,10,0,0,0,0,0),
+		('2026-12-02',1,?,0,0,0,0,0,0,10,10,0,10,0,10)`,
+		alphaID, alphaID, failedID, zeroSuccessID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	snap, err := insights.ReadSnapshot(ctx, db.Reader, reg, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &staticInsightsSource{snap: snap}
+
+	publicRead, err := httpserver.NewPublicRead(httpserver.DefaultPublicReadOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := httpserver.NewRouterWithReadiness(quietLogger(), func(context.Context) bool { return true })
+	if err := httpserver.MountInsights(router, src, publicRead); err != nil {
+		t.Fatal(err)
+	}
+
+	getResp := func(path string, inm string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "198.51.100.89:4444"
+		if inm != "" {
+			req.Header.Set("If-None-Match", inm)
+		}
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. /v1/insights/overview：2026-11-29 为显式 "0"/"0.00" 且 final=true；11-30 与 12-02 仅含 model-alpha。
+	ovRec := getResp("/v1/insights/overview", "")
+	if ovRec.Code != http.StatusOK {
+		t.Fatalf("GET overview status=%d body=%q", ovRec.Code, ovRec.Body.String())
+	}
+	var ov insights.OverviewResponse
+	if err := json.Unmarshal(ovRec.Body.Bytes(), &ov); err != nil {
+		t.Fatal(err)
+	}
+	ovIdx := make(map[string]int, len(ov.Starts))
+	for i, d := range ov.Starts {
+		ovIdx[d] = i
+	}
+	if i := ovIdx["2026-11-29"]; !ov.Final[i] || *ov.Days.TotalTokens[i] != "0" || *ov.Days.RequestCount[i] != "0" || *ov.Days.ModelCount[i] != "0" || *ov.Days.Cost[i] != "0.00" {
+		t.Fatalf("HTTP overview 2026-11-29 mismatch: final=%v tokens=%v req=%v models=%v cost=%v",
+			ov.Final[i], ov.Days.TotalTokens[i], ov.Days.RequestCount[i], ov.Days.ModelCount[i], ov.Days.Cost[i])
+	}
+	if i := ovIdx["2026-11-30"]; *ov.Days.TotalTokens[i] != "1000000" || *ov.Days.RequestCount[i] != "12" || *ov.Days.SuccessCount[i] != "10" || *ov.Days.ModelCount[i] != "1" {
+		t.Fatalf("HTTP overview 2026-11-30 leaked zero-token metrics: tokens=%s req=%s suc=%s models=%s",
+			*ov.Days.TotalTokens[i], *ov.Days.RequestCount[i], *ov.Days.SuccessCount[i], *ov.Days.ModelCount[i])
+	}
+	if i := ovIdx["2026-12-02"]; *ov.Days.TotalTokens[i] != "200000" || *ov.Days.RequestCount[i] != "5" || *ov.Days.SuccessCount[i] != "3" || *ov.Days.ModelCount[i] != "1" {
+		t.Fatalf("HTTP overview 2026-12-02 leaked zero-token metrics: tokens=%s req=%s suc=%s models=%s",
+			*ov.Days.TotalTokens[i], *ov.Days.RequestCount[i], *ov.Days.SuccessCount[i], *ov.Days.ModelCount[i])
+	}
+
+	// 2. /v1/insights/models：覆盖 day/week、top=1/all、rank_by=tokens/requests/cost，仅返回 model-alpha 且与 overview 一致。
+	for _, path := range []string{
+		"/v1/insights/models?granularity=day&top=1&rank_by=requests",
+		"/v1/insights/models?granularity=day&top=all&rank_by=cost",
+		"/v1/insights/models?granularity=week&top=1&rank_by=tokens",
+	} {
+		rec := getResp(path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d body=%q", path, rec.Code, rec.Body.String())
+		}
+		var mr insights.ModelsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &mr); err != nil {
+			t.Fatal(err)
+		}
+		if len(mr.Models) != 1 || mr.Models[0].Model != "model-alpha" ||
+			mr.Models[0].Current.TotalTokens != "1200000" || mr.Models[0].Current.RequestCount != "17" || mr.Models[0].Current.SuccessCount != "13" ||
+			len(mr.Series) != 1 || mr.Series[0].Model != "model-alpha" {
+			t.Fatalf("GET %s unexpected models/series: models=%+v series=%+v", path, mr.Models, mr.Series)
+		}
+	}
+
+	// 3. GET /v1/insights/models/{zero-token-model} 返回 200、全零指标与 first_seen=null。
+	for _, path := range []string{
+		"/v1/insights/models/model-failed-only?granularity=day",
+		"/v1/insights/models/model-zero-success?granularity=week",
+	} {
+		rec := getResp(path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d body=%q", path, rec.Code, rec.Body.String())
+		}
+		var dr insights.ModelDetailResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &dr); err != nil {
+			t.Fatal(err)
+		}
+		if dr.FirstSeen != nil || dr.Current.TotalTokens != "0" || dr.Current.RequestCount != "0" || dr.Current.SuccessCount != "0" {
+			t.Fatalf("GET %s expected zero metrics and first_seen=null, got %+v", path, dr)
+		}
+		for i, v := range dr.Buckets.TotalTokens {
+			if v != nil && (*v != "0" || *dr.Buckets.RequestCount[i] != "0") {
+				t.Fatalf("GET %s bucket %d non-zero: tokens=%s req=%s", path, i, *v, *dr.Buckets.RequestCount[i])
+			}
+		}
+	}
+
+	// 4. HTTP ETag 稳定性：向未汇总日追加零 token 记录后 304 仍命中；写入正向 token 后返回 200 与新 ETag。
+	ovETag := ovRec.Header().Get("ETag")
+	modelsETag := getResp("/v1/insights/models?granularity=day", "").Header().Get("ETag")
+	detailETag := getResp("/v1/insights/models/model-failed-only?granularity=day", "").Header().Get("ETag")
+
+	if _, err := db.Writer.Exec(`INSERT INTO clients(id,github_id,server_id,display_name,avatar_id,created_at_ms) VALUES(2,1002,'550e8400-e29b-41d4-a716-446655440002','seat-2',1,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT INTO daily_reports(day,client_id,received_at_ms) VALUES('2026-12-01',2,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.Exec(`INSERT INTO daily_stats VALUES
+		('2026-12-01',2,0,0,0,0,0,0,0,77,0,0,0,0,0),
+		('2026-12-01',2,?,0,0,0,0,0,0,77,0,0,0,0,0)`, failedID); err != nil {
+		t.Fatal(err)
+	}
+	snapAfterZero, err := insights.ReadSnapshot(ctx, db.Reader, reg, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.set(snapAfterZero, nil)
+
+	for _, tc := range []struct {
+		path string
+		etag string
+	}{
+		{"/v1/insights/overview", ovETag},
+		{"/v1/insights/models?granularity=day", modelsETag},
+		{"/v1/insights/models/model-failed-only?granularity=day", detailETag},
+	} {
+		if rec := getResp(tc.path, tc.etag); rec.Code != http.StatusNotModified {
+			t.Fatalf("after adding zero-token row, GET %s with prior ETag got %d, want 304", tc.path, rec.Code)
+		}
+	}
+
+	if _, err := db.Writer.Exec(`UPDATE daily_stats SET total_tokens=100, input_tokens=60, output_tokens=40, success_count=1 WHERE day='2026-12-01' AND client_id=2`); err != nil {
+		t.Fatal(err)
+	}
+	snapAfterPositive, err := insights.ReadSnapshot(ctx, db.Reader, reg, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.set(snapAfterPositive, nil)
+
+	for _, tc := range []struct {
+		path string
+		etag string
+	}{
+		{"/v1/insights/overview", ovETag},
+		{"/v1/insights/models?granularity=day", modelsETag},
+		{"/v1/insights/models/model-failed-only?granularity=day", detailETag},
+	} {
+		rec := getResp(tc.path, tc.etag)
+		if rec.Code != http.StatusOK || rec.Header().Get("ETag") == tc.etag {
+			t.Fatalf("after positive-token update, GET %s status=%d etag=%q (old=%q)", tc.path, rec.Code, rec.Header().Get("ETag"), tc.etag)
+		}
+	}
 }
